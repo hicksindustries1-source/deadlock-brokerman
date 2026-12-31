@@ -1,7 +1,7 @@
 """
 Run with the zip's own Python on Windows: python start_test.py FOLDER MODE [TIMES]
 again   starts the demo TIMES times, closes it, and says how long he took and what went wrong
-names   pictures, screen text, speech and (with a model beside it) the engine, from a folder with foreign letters
+names   pictures, screen text, speech and (with "engine" as third word) the language model, from a folder with foreign letters
 locked  a folder Windows does not let him write in: the window has to say so and stay open
 """
 import ctypes
@@ -106,6 +106,7 @@ def icons():
     assert count > 100, count
     return count
 def words():
+    if len(sys.argv) < 2: return "skipped, only when asked for"
     launcher.get_words(lambda words: None)
     said = e.ENGINE.chat([{"role": "user", "content": "What is the capital of France? One sentence."}], 120)
     e.ENGINE.close()
@@ -124,7 +125,7 @@ step("words", words)
 
 
 def names() -> bool:
-    done = subprocess.run([sys.executable, "-c", NAMES], cwd=APP, capture_output=True, text=True, errors="replace")
+    done = subprocess.run([sys.executable, "-c", NAMES, *sys.argv[3:]], cwd=APP, capture_output=True, text=True, errors="replace")
     said.append(done.stdout + done.stderr[-1500:])
     return "BAD" not in done.stdout and "words ->" in done.stdout
 

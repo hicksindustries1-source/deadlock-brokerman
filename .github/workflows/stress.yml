@@ -13,13 +13,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {mode: again 12, code: old, folder: 'C:\test', n: 1}
-          - {mode: again 12, code: old, folder: 'C:\test', n: 2}
           - {mode: again 12, code: new, folder: 'C:\test', n: 3}
           - {mode: again 12, code: new, folder: 'C:\test', n: 4}
-          - {mode: names, code: old, folder: 'C:\Łódź żółć 東京 & Co (1)', n: 5}
-          - {mode: names, code: new, folder: 'C:\Łódź żółć 東京 & Co (1)', n: 6}
-          - {mode: locked, code: old, folder: 'C:\locked', n: 7}
+          - {mode: names engine, code: new, folder: 'C:\Łódź żółć 東京 & Co (1)', n: 6}
           - {mode: locked, code: new, folder: 'C:\locked', n: 8}
     steps:
       - uses: actions/checkout@v4

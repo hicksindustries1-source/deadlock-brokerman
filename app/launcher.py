@@ -491,7 +491,20 @@ def open_window(args: list[str], trouble: str = "") -> int:
                 metrics = QFontMetrics(row.detail.font())
                 words = metrics.boundingRect(0, 0, 425, 999, Qt.TextFlag.TextWordWrap, row.detail.text())
                 row.detail.setFixedHeight(words.height() + 4)
-            self.adjustSize()
+            # Not adjustSize: it stops at two thirds of the screen, and on a small laptop the words were cut.
+            screen = self.screen().availableGeometry()
+            room = screen.height() - 40  # his title bar
+            for edge, gap in ((26, 8), (16, 3), (10, 0)):
+                self.box.setContentsMargins(34, edge, 34, edge + 2)
+                self.box.setSpacing(gap)
+                self.box.activate()
+                tall = max(self.box.totalHeightForWidth(self.width()), self.box.sizeHint().height())
+                if tall <= room:
+                    break
+            self.setFixedHeight(tall)
+            below = self.frameGeometry().bottom() - screen.bottom()
+            if below > 0:
+                self.move(self.x(), max(screen.top(), self.y() - below))
 
         def closeEvent(self, event):
             event.accept()
