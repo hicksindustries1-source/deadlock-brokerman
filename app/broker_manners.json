@@ -5249,5 +5249,241 @@
       "That's the spirit.",
       "Then stop talking to me and go."
     ]
-  }
+  },
+  "temper": {
+    "_about": "What he says when you cross him or make it right. {n} is the hero's name. Heat goes up or down with it.",
+    "insult": [
+      "Say that again, slower. I like to know what I'm charging for.",
+      "I've thrown out better mouths than yours.",
+      "Words like that go in the ledger.",
+      "My brother talks like that. He's not welcome either.",
+      "Big talk from the wrong side of my counter."
+    ],
+    "threat": [
+      "Threats in my own shop. Bold. Expensive, too.",
+      "Men who said that to me are stock now.",
+      "Careful. The walls here take my side.",
+      "I've got things under this counter that would love to hear that."
+    ],
+    "cops": [
+      "Cops? In here? You just made us both poorer.",
+      "Say that word again and the shutter drops.",
+      "A badge on my corner. Thanks for nothing."
+    ],
+    "steal": [
+      "Nobody walks out of here without paying. Nobody.",
+      "I count everything twice. I counted that.",
+      "Put it back, whatever it is."
+    ],
+    "made_up": [
+      "{n}? There's no match on. You're selling me smoke.",
+      "Nice story. Nobody's fighting. {n}'s fine.",
+      "I pay for news on {n}, not for fairy tales."
+    ],
+    "not_here": [
+      "{n} isn't even in this match. Try harder.",
+      "Funny. I don't see {n} out there."
+    ],
+    "spared": [
+      "I didn't hear that. For you, and only you.",
+      "From anyone else, that would cost.",
+      "I'll let it pass. Rank has its price, and you paid it."
+    ],
+    "sorry": [
+      "Fine. It never happened. One lamp goes out.",
+      "Accepted. I hold grudges, but I also sell them.",
+      "Good. Manners are cheaper than my prices."
+    ],
+    "sorry_again": [
+      "You said that already. Give it a minute.",
+      "One sorry at a time. Let it settle."
+    ],
+    "kind": [
+      "Flattery. It works. Don't tell anyone.",
+      "Careful, I might start to like you.",
+      "That's better. The street's cooling already."
+    ],
+    "bribe": [
+      "A civilised solution. We never argued.",
+      "Souls talk. I listen. We're square on that one.",
+      "Now that's an apology I can count."
+    ],
+    "no_need": [
+      "Keep your Souls. We're on good terms."
+    ]
+  },
+  "town": [
+    [
+      "\\bcoffees?\\b|\\bcaf[eé]s?\\b|\\bespresso\\b|\\blatte\\b|\\btea\\b|\\bbarista\\b",
+      [
+        [
+          "The Last Percolator",
+          "The Last Percolator, on Mott. Forty a cup, and the cup remembers you."
+        ],
+        [
+          "Dead Man's Drip",
+          "Dead Man's Drip, off Canal. The barista passed in '31. Great foam."
+        ],
+        [
+          "Saint Mocha's",
+          "Saint Mocha's, under the bridge. Priciest beans in town. They're blessed."
+        ],
+        [
+          "The Third Eye Roast",
+          "The Third Eye Roast. They know your order before you walk in."
+        ]
+      ]
+    ],
+    [
+      "\\bpizza\\w*|\\bslices?\\b",
+      [
+        [
+          "Fat Lucifer's",
+          "Fat Lucifer's, on Bleecker. The oven's older than the building."
+        ],
+        [
+          "Two Ghost Tony's",
+          "Two Ghost Tony's. Tony makes the dough, and so does Tony."
+        ]
+      ]
+    ],
+    [
+      "\\bbagels?\\b|\\bdelis?\\b|\\bsandwich\\w*|\\bbreakfast\\b|\\bbrunch\\b|\\bpastrami\\b|\\bbaker(?:y|ies)\\b|\\bdon(?:ut|ught)s?\\b",
+      [
+        [
+          "Moe's Afterlife Deli",
+          "Moe's Afterlife Deli, on Orchard. Order the pastrami. Don't ask who's Moe."
+        ],
+        [
+          "The Hollow Bagel",
+          "The Hollow Bagel. Still warm at midnight. Nobody's seen the baker."
+        ]
+      ]
+    ],
+    [
+      "\\brestaurants?\\b|\\bdiners?\\b|\\bdinner\\b|\\blunch\\b|\\bsupper\\b|\\bsteak\\w*|\\bburgers?\\b|\\bfood\\b|\\beat(?:ing)?\\b|\\bhungry\\b|\\bsushi\\b|\\bnoodles?\\b|\\bramen\\b|\\btacos?\\b",
+      [
+        [
+          "The Widow's Table",
+          "The Widow's Table, on Delancey. Six seats. One's always taken."
+        ],
+        [
+          "Grimaldo's",
+          "Grimaldo's, by the docks. Good steak, no windows. Tell them nothing."
+        ],
+        [
+          "Night Owl Noodles",
+          "Night Owl Noodles, in an alley off Canal. The owl takes your order."
+        ]
+      ]
+    ],
+    [
+      "\\bbars?\\b|\\bdrinks?\\b|\\bbeers?\\b|\\bwhisk(?:e?y|ies)\\b|\\bpubs?\\b|\\bcocktails?\\b|\\bspeakeas\\w+|\\bthirsty\\b|\\bwine\\b",
+      [
+        [
+          "The Empty Coffin",
+          "The Empty Coffin, two flights down. Knock four times, then apologise."
+        ],
+        [
+          "Sal's Second Wake",
+          "Sal's Second Wake. Cheap whiskey, and the dead tip well."
+        ],
+        [
+          "The Velvet Hex",
+          "The Velvet Hex, uptown. Dress nice. The mirrors gossip."
+        ]
+      ]
+    ],
+    [
+      "\\bhotels?\\b|\\bmotels?\\b|\\b(?:place|somewhere) to (?:stay|sleep|crash|live)\\b|\\bapartments?\\b|\\bhostels?\\b",
+      [
+        [
+          "The Belgrave Arms",
+          "The Belgrave Arms, off Broadway. Don't take the thirteenth floor. It takes you."
+        ],
+        [
+          "Mrs. Pell's",
+          "Mrs. Pell's boarding house. Clean sheets, and she hears everything."
+        ]
+      ]
+    ],
+    [
+      "\\bbarbers?\\b|\\bhaircuts?\\b|\\btailors?\\b|\\bsuits?\\b|\\bcloth(?:es|ing)\\b|\\bshoes?\\b|\\bhats?\\b|\\bjewell?er\\w*|\\btattoos?\\b",
+      [
+        [
+          "Silk Eddie's",
+          "Silk Eddie's, on Grand. He fits you once, and it fits you forever."
+        ],
+        [
+          "Needle & Bone",
+          "Needle & Bone. Suits, scars, tattoos. Cash only, no reflections."
+        ]
+      ]
+    ],
+    [
+      "\\bdoctors?\\b|\\bpharmac\\w+|\\bhospitals?\\b|\\bdentists?\\b|\\bmedicine\\b|\\bapothecar\\w+",
+      [
+        [
+          "Doc Marrow",
+          "Doc Marrow, over the laundry. No license. Very steady hands."
+        ],
+        [
+          "The Pale Apothecary",
+          "The Pale Apothecary, on Pearl. Half of it's sugar. Ask which half."
+        ]
+      ]
+    ],
+    [
+      "\\bclubs?\\b|\\bjazz\\b|\\bconcerts?\\b|\\bmusic\\b|\\btheat(?:er|re)s?\\b|\\bmovies?\\b|\\bdanc(?:e|ing)\\b|\\bcasinos?\\b|\\bgambl\\w+|\\bpoker\\b|\\bdate night\\b",
+      [
+        [
+          "The Midnight Reed",
+          "The Midnight Reed. Best jazz in the city. The band's been dead since '29."
+        ],
+        [
+          "Lady Luckless",
+          "Lady Luckless, in a cellar on Bowery. The house always haunts."
+        ]
+      ]
+    ],
+    [
+      "\\bbook ?(?:shops?|stores?)\\b|\\blibrar(?:y|ies)\\b|\\bflowers?\\b|\\bflorists?\\b|\\bgifts?\\b|\\bpresents?\\b|\\bsouvenirs?\\b",
+      [
+        [
+          "Quill & Shroud",
+          "Quill & Shroud, on Pearl. Books that read you back. Decent gift wrap."
+        ],
+        [
+          "Marigold & Moss",
+          "Marigold & Moss. Flowers for weddings and graves. Same bouquet."
+        ]
+      ]
+    ],
+    [
+      "\\bgrocer\\w+|\\bmarkets?\\b|\\bbutchers?\\b|\\bpawn ?shops?\\b|\\bbanks?\\b|\\bhardware\\b|\\bsupermarkets?\\b",
+      [
+        [
+          "The Tallow Market",
+          "The Tallow Market, under the tracks. Opens at midnight. Bring exact change."
+        ],
+        [
+          "Uncle Ash",
+          "Uncle Ash, on Bowery. Pays badly, asks nothing. Not family."
+        ]
+      ]
+    ],
+    [
+      "\\bvisiting\\b|\\bsight ?see\\w*|\\btourists?\\b|\\bthings to (?:do|see)\\b|\\bplaces? to (?:go|see|visit|hang)\\b|\\bwhat should i (?:see|do) in\\b|\\bplaces?\\b.*\\b(?:new york|city|town)\\b",
+      [
+        [
+          "Lantern Row",
+          "Lantern Row, after dark. If a lamp winks at you, keep walking."
+        ],
+        [
+          "The Whispering Pier",
+          "The Whispering Pier. Lovely view. Don't answer it."
+        ]
+      ]
+    ]
+  ]
 }

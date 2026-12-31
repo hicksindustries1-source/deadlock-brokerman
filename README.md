@@ -40,6 +40,8 @@ Players don't need any of this: `py -3.12 packaging/build_zip.py . out` builds o
 - **Seasons:** snow and lights in winter, blossoms in spring, a block party in summer, falling leaves in autumn. It follows your PC's date and time zone. The Season button in House rules picks one or turns it off. Nothing falls during a match.
 - **His eyes:** they show where you stand with him. Heat makes him suspicious, then angry. Good intel warms him up.
 - **He boops.** One soft bubble sound per word when he speaks, a rising one when you get paid, a falling one when you take a strike. In a match it is a single short boop. The slider "His boops" in House rules sets the volume, and all the way left turns it off. The sound is made in code; no game audio is used.
+- **Heat moves with how you treat him.** Insults, threats, talk of cops and made-up intel turn it up. An apology, a kind word, good intel, 100 Souls ("smooth it over") or five quiet minutes cool it down. At Heat 2 dirt costs more, at Heat 3 he closes the shutter on deals. Tips stay free at any Heat. Apollo, Mina and a few others get away with more.
+- **He knows places.** Ask him for a coffee shop, a bar or a bed in New York and he names one. The places are made up for this app and are not in the game.
 - **House rules:** switches for everything he does by himself, also for the moving paper and eyes.
 
 ## Keys

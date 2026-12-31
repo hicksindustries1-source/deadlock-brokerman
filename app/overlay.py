@@ -38,7 +38,7 @@ from broker_auto import AutoPilot
 from broker_habits import BuyAdvisor, Habits, PurchaseWatch, reason, speak
 from broker_manners import is_about_the_match, is_feeling
 from broker_mind import LOAD_S, STILL_THINKING, THINKING, ItemJudge, Tongue, is_chat, is_lore
-from broker_deals import JOB_PAY, LOST_BET_S, RIFT_PAY, TAGS, ANYTIME, BackRoom, answers_to, item_price, plan_from, read_tag
+from broker_deals import JOB_PAY, SLIGHTS, LOST_BET_S, RIFT_PAY, TAGS, ANYTIME, BackRoom, answers_to, item_price, plan_from, read_tag
 from agent import (
     GAME_DATA,
     MAP_SUBJECT,
@@ -104,6 +104,7 @@ MATCHUP_CARD_MS = 20000
 FIGHT_CALL_MS = 9000
 SCAN_S, RESCAN_S = 8, 1.5     # looks at your items this often, and sooner to confirm a purchase
 HABITS_RETRY_S = 300  # how long before he asks for your past games again
+COOL_LOOK_MS = 15_000  # how often he checks whether you behaved long enough
 AUTO_LOOK_MS = 2000   # how often he checks whether there is something to say by himself
 STALE_S = 10     # a line that had to wait longer than this is dropped
 BUFFS_EVERY_S = 300
@@ -1063,6 +1064,9 @@ class BrokermanOverlay(QWidget):
         self._auto_timer = QTimer(self)
         self._auto_timer.timeout.connect(self._speak_up)
         self._auto_timer.start(AUTO_LOOK_MS)
+        self._cool_timer = QTimer(self)
+        self._cool_timer.timeout.connect(self._cool_down)
+        self._cool_timer.start(COOL_LOOK_MS)
 
         self.position_corner()
         self.refresh_steam_async()
@@ -1103,7 +1107,7 @@ class BrokermanOverlay(QWidget):
         width = self.panel.width() - PANEL_MARGIN * 2
         self.match_label.setFixedWidth(width)
         self.match_label.setFixedHeight(self.match_label.heightForWidth(width))
-        self.match_label.setVisible(self.rules.isHidden())  # the switches need the room
+        self.match_label.setVisible(self.rules.isHidden() and not self._is_counter_full())  # they need the room
         self.panel.layout().activate()
         self._hold_corner()
 
@@ -1167,7 +1171,7 @@ class BrokermanOverlay(QWidget):
             self.match_label.hide()
         else:
             self._rules_timer.stop()
-            self.match_label.setVisible(bool(self.match_label.text()))
+            self.match_label.setVisible(bool(self.match_label.text()) and not self._is_counter_full())
         for part in (self.note_input, self.log_btn, getattr(getattr(self, "lore", None), "stash_bar", None)):
             if part is not None:
                 part.setVisible(not ruling)
@@ -1948,6 +1952,10 @@ class BrokermanOverlay(QWidget):
         self.counter.layout().activate()
         self._refresh_street()
 
+    def _is_counter_full(self) -> bool:
+        """Four offers only fit on a small screen without the line about the match."""
+        return not self.counter.isHidden() and len(self._offers) > 3
+
     def close_counter(self):
         self.counter.hide()
         self.rules.hide()
@@ -2018,6 +2026,13 @@ class BrokermanOverlay(QWidget):
 
     def take_offer(self, number: int):
         """One click on the counter. Each deal checks Souls and Heat again before it charges."""
+        if number < len(self._offers) and self._offers[number]["key"] == "smooth":
+            made_up = self.back_room.make_up("bribe")
+            if made_up:
+                self._stash_changed(made_up[1])
+                self.toast.show_insight("THE BROKER", made_up[0])
+            self.open_counter()
+            return
         if number >= len(self._offers) or not self._teams:
             self.close_counter()
             return
@@ -2159,6 +2174,10 @@ class BrokermanOverlay(QWidget):
             return True
         room = self.back_room
         room.me = self._who()
+        if self._feel(note):
+            return True
+        if self._name_a_place(note):
+            return True
         if self._answer_plan(note, room.plan_of(note)):
             return True
         if self._answer_plainly(room.plain_ask(note)):
@@ -2198,6 +2217,8 @@ class BrokermanOverlay(QWidget):
                 self.open_counter()
             elif intent in ("deal", "dirt", "bet"):
                 self._deal_by_word(intent, *rest)
+            elif intent == "tap" and self._smells(note, rest[0]):
+                return True
             elif intent == "tap":
                 self._picked = [rest[0]] if self.is_expanded and rest[0] in self._enemies() else self._picked
                 self._sell_tap(*rest)
@@ -2208,6 +2229,8 @@ class BrokermanOverlay(QWidget):
             return True
 
         verdict = _validate_intel(note)
+        if verdict[0] and self._smells(note, verdict[2]):
+            return True
         if verdict[1] == "no_hero" and self._picked:
             note = f"{self._picked[-1]} {note}"  # "keeps diving me", said about the face you picked
             verdict = _validate_intel(note)
@@ -2249,6 +2272,98 @@ class BrokermanOverlay(QWidget):
 
         threading.Thread(target=_worker, daemon=True).start()
         return False  # the line stays in the box until he has paid for it
+
+    # --- His temper ---
+
+    def _feel(self, note: str) -> bool:
+        """Insults, threats and lies turn the Heat up, manners and Souls turn it down. True when that was his answer."""
+        room = self.back_room
+        why = room.why_the_heat(note)
+        if why:
+            self._stop_thinking()
+            self.matchup_card.dismiss()
+            self.toast.show_insight(f"HEAT {room.heat()} OF 3", why)
+            self.tongue.remember(note, why)
+            return True
+        kind = room.weigh(note)
+        if not kind or kind == "insult" and room.plain_ask(note) == "hush" and self._teams:
+            return False  # "shut up" in a match only means quiet
+        if kind in SLIGHTS:
+            says, stash, it_cost = room.take_offence(kind, said=note)
+            self._show_temper(note, says, stash, "Heat went up, and you are offended." if it_cost else
+                              "You let it pass this once, because of who they are.")
+            return True
+        made_up = room.make_up(kind)
+        if not made_up:
+            return False
+        says, stash = made_up
+        self._show_temper(note, says, stash, "You take it well, in your own way.")
+        return True
+
+    def _smells(self, note: str, hero: str) -> bool:
+        """News about a match that is not on, or a hero who is not in it. He pays nothing and gets warmer."""
+        if self.demo:
+            return False
+        playing = None
+        if self._teams:
+            everyone = {self._hero, *self._enemies(), *self._teams.get("allies", [])} - {""}
+            playing = list(everyone) if len(everyone) >= 12 else None  # not while faces are still unread
+        elif self._game.get("phase") in ("HIDEOUT", "MENU", "QUEUE"):
+            playing = []
+        lie = self.back_room.is_made_up(note, hero, playing)
+        if not lie:
+            return False
+        says, stash, _ = self.back_room.take_offence(lie, hero, note)
+        self._show_temper(note, says, stash, "They tried to sell you something that never happened.")
+        return True
+
+    def _show_temper(self, note: str, says: str, stash: dict, why: str):
+        """His line and the Heat at once. In his own words he only adds to it, when the model is there."""
+        self._stop_thinking()
+        self.matchup_card.dismiss()
+        room = self.back_room
+        title = f"HEAT {room.heat()} OF 3" if room.heat() else self._your_title()
+        self._stash_changed(stash)
+        self._say_and_add(title, says, note, [why])
+        self._refresh_street() if self.counter.isHidden() else self.open_counter()
+
+    def _mood_fact(self) -> str:
+        """How the Heat sounds in his own words."""
+        return ("", "They got on your nerves today: be a little short with them.",
+                "You are annoyed with them: cold and clipped, no warmth at all.",
+                "You are furious with them, and the shutter is down. Not one kind word until they apologise.")[self.back_room.heat()]
+
+    def _cool_down(self):
+        """Behave for a while and the street forgets, one lamp at a time."""
+        if not self._intel_busy:  # that sale is about to write the same file
+            stash = self.back_room.cool_down()
+            if stash:
+                self._stash_changed(stash)
+
+    def _name_a_place(self, note: str) -> bool:
+        """"Best coffee shop in New York?" He sends you somewhere, and it has a name."""
+        if _parse_hero_names(note)[0] or is_about_the_match(note):
+            return False
+        name, says = self.back_room.manners.place(note)
+        if not name:
+            return False
+        self._stop_thinking()
+        self.matchup_card.dismiss()
+        self.toast.show_insight("THE BROKER", says, 9000)  # the model would only send you somewhere else
+        self.tongue.remember(note, says)
+        return True
+
+    def _say_and_add(self, title: str, says: str, note: str, facts: list[str]):
+        """His line at once. When the model is there, a remark in his own words comes under it."""
+        room, me = self.back_room, self._who()
+        self.toast.show_insight(title, says, 9000)
+        self.tongue.remember(note, says)
+        if self._may_think() and not self._teams:
+            turn = self.tongue.think(note, me, room.manners.call(me), room.manners.tone(me), [
+                f"You just answered them: {says}", *facts, self._mood_fact(),
+                "Add one more dry remark of your own to that. Name nobody and no other place. Don't repeat yourself.",
+            ], lambda number, said: self.bridge.thought.emit(number, said), False, "some")
+            self._thinking = (turn, note, "", title, [says])
 
     def _tell_last_match(self):
         """"How did I do last game?" Only what the public match history says."""
@@ -2462,6 +2577,7 @@ class BrokermanOverlay(QWidget):
             IN_A_MATCH if self._teams else "There is no match running.",
             *manners.knows(me)[:6],
         ]
+        facts.append(self._mood_fact())
         turn = self.tongue.think(
             note, me, manners.call(me), manners.tone(me), facts,
             lambda number, said: self.bridge.thought.emit(number, said), bool(others), loose,

@@ -13,7 +13,7 @@ from pathlib import Path
 import agent
 import fight_calls
 from broker_habits import with_parts
-from broker_manners import Manners
+from broker_manners import Manners, weigh
 from live_api import write_json
 
 DEALS_PATH = Path(__file__).resolve().parent / "broker_deals.json"
@@ -29,6 +29,13 @@ TAP_PAY = 100           # one tap of intel on a face
 RIFT_PAY = 100
 COOL_AFTER_S = 6 * 3600  # away this long and the street has forgotten you
 LOST_BET_S = 3600       # a bet older than this without a result is paid back
+# Heat follows how you treat him. Tips stay free whatever you call him.
+SLIGHTS = {"insult": 1, "steal": 1, "made_up": 1, "not_here": 1, "threat": 2, "cops": 2}
+PATIENCE = {"Apollo": 2, "Mina": 2, "Rat King": 1, "Lady Geist": 1, "Baba": 1, "Grey Talon": 1, "Seven": 1, "Vindicta": 1}  # lets this many pass
+HEAT_COOLS_S = 300      # behave this long and one lamp goes out
+SORRY_AGAIN_S = 90      # one apology at a time
+KIND_AGAIN_S = 600      # flattery wears off
+JUST_LEFT_S = 900       # talk about a match that ended this recently is still news
 PRACTICE_STASH = {"souls": 500, "heat": 1, "strikes": 0, "intel_sold": 0, "tips_bought": 0}
 
 LANE_ENDS_S = 540       # from here the whole enemy team matters, not only your lane
@@ -53,7 +60,7 @@ FALLBACK_LINES = {
     "free": "The tips are free. The rest costs Souls.",
     "lost": "Ask about a hero, a fight or a deal.",
     "souls": "Sell me intel. That's how you earn Souls.",
-    "heat": "Bad intel and deals bring Heat. Good intel cools it.",
+    "heat": "Insults, lies and deals bring Heat. Good intel and manners cool it.",
     "unclear": "Name a hero and what they did. No charge.",
     "heard": "Heard that one. Bring me something new.",
     "shut": "Shutter's down. Bring me intel first.",
@@ -147,6 +154,12 @@ _TAG_WORDS = (
 )
 
 
+# Old news is still news: "Billy killed me last game". "Billy is dead" with nobody playing is not.
+_WHY_MAD = re.compile(r"\bwhy (?:are|r) (?:you|u) (?:\w+ )?(?:mad|angry|upset|rude|mean|cold|pissed|annoyed)\b|^(?:are|r) (?:you|u) (?:\w+ )?(?:mad|angry|upset|annoyed)\b|^what did i (?:do|say)\b|^what(?:'?s| is) (?:wrong|your problem)$|\bwhy (?:is|do i have|so much|the|did)\b.*\bheat\b|\bhow (?:do|can) i\b.*\b(?:heat|make it up)\b")
+_HAPPENS_NOW = re.compile(r"\b(?:dead|died|dying|missing|low|fed|roaming|rotating|ganking|pushing|respawning|alone|one shot|killed|kills|killing|smoked|solo'?d|ganked|got me|got (?:him|her|them))\b")
+_BACK_THEN = re.compile(r"\b(?:last|previous|yesterday|earlier|before|always|usually|often|every|never|sometimes|keeps?|tends?|when|if|after|can|will|would|games?|match(?:es)?|round|tonight|today|with|using|because|by)\b")
+
+
 def _lore_lines() -> dict:
     try:
         lines = json.loads(LORE_FILE.read_text(encoding="utf-8-sig"))["talk"]
@@ -231,6 +244,9 @@ class BackRoom:
         self.manners, self.me = Manners(), ""  # me: the hero you play, he treats each one differently
         self.said = ""  # what kind of line he said last
         self.book = self._read_book()
+        self._grudge = ""  # what you said to earn it
+        self._slights, self._heat_seen, self._heat_since = 0, 0, time.monotonic()
+        self._sorry_at = self._kind_at = self._left_at = -1e9
         self.new_match("")
 
     # --- Souls, Heat and the book ---
@@ -317,8 +333,87 @@ class BackRoom:
         """A finished match cools the street by one, and an unfinished job lapses for nothing."""
         self.book["job"] = {}
         self.book["last_seen"] = time.time()
+        self._left_at = time.monotonic()
         self._save_book()
         return self._pay(heat=-1)
+
+    # --- His temper ---
+
+    def cool_down(self) -> dict | None:
+        """Called every few seconds. The stash when a lamp just went out by itself, else None."""
+        heat, now = self.heat(), time.monotonic()
+        if heat > self._heat_seen or not heat:
+            self._heat_since = now
+        self._heat_seen = heat
+        if not heat or now - self._heat_since < HEAT_COOLS_S:
+            return None
+        self._heat_since, self._heat_seen, self._slights = now, heat - 1, 0
+        return self._pay(heat=-1)
+
+    def take_offence(self, kind: str, name: str = "", said: str = "") -> tuple[str, dict, bool]:
+        """
+        You insulted, threatened, robbed or lied to him: (what he says, stash, did it cost you).
+        He lets a prince get away with more than the rest.
+        """
+        self._slights += 1
+        own = self.manners.line(self.me, "rude") if kind == "insult" and self._slights == 1 else ""
+        if self._slights <= PATIENCE.get(self.me, 0):
+            told = name and self.manners.on_temper(kind, name)  # what was wrong with the story, at no charge
+            return own or told or self.manners.on_temper("spared"), self.stash(), False
+        self._grudge = said
+        before = self.heat()
+        stash = self._pay(heat=SLIGHTS.get(kind, 1), strikes=1)
+        self._heat_since, self._heat_seen = time.monotonic(), self.heat()  # the clock starts over
+        says = own or self.manners.on_temper(kind, name)
+        after = ""
+        if self.heat() >= agent.MAX_HEAT:
+            after = "Shutter's down." if before < agent.MAX_HEAT else "Shutter stays down."
+        elif self.heat() > before:
+            after = f"Dirt's {self.price()} now." if self.price() > agent.DEAL_COST else "That's one."
+        return f"{says} {after}".strip(), stash, True
+
+    def why_the_heat(self, text: str) -> str:
+        """"Why are you mad?" He tells you, and how to fix it. "" without Heat, or when you asked something else."""
+        if not self.heat() or not _WHY_MAD.search(" ".join(text.lower().split())):
+            return ""
+        what = f'You said "{self._grudge}".' if self._grudge and len(self._grudge.split()) <= 8 else "You know what you said." if self._grudge else "Business brings heat."
+        return f"{what} Say sorry, or put Souls on the counter."
+
+    def make_up(self, kind: str) -> tuple[str, dict] | None:
+        """You said sorry, something nice, or put Souls on the counter. None when there is nothing to make up for."""
+        now, stash = time.monotonic(), self.stash()
+        if not self.heat():
+            return (self.manners.on_temper("no_need"), stash) if kind == "bribe" else None
+        if kind == "bribe":
+            if int(stash.get("souls", 0)) < agent.DEAL_COST:
+                return self.say("short"), stash
+            stash = self._pay(-agent.DEAL_COST, -1)
+        elif kind == "sorry":
+            if now - self._sorry_at < SORRY_AGAIN_S:
+                return self.manners.on_temper("sorry_again"), stash
+            self._sorry_at, stash = now, self._pay(heat=-1)
+        elif self.heat() >= agent.MAX_HEAT or now - self._kind_at < KIND_AGAIN_S:
+            return None  # with the shutter down he wants an apology, not a compliment
+        else:
+            self._kind_at, stash = now, self._pay(heat=-1)
+        self._slights, self._heat_since, self._heat_seen = 0, now, self.heat()
+        return self.manners.on_temper(kind), stash
+
+    def weigh(self, text: str) -> str:
+        """What a line does to his temper. "" when it is about a hero, and not about him."""
+        return "" if agent._parse_hero_names(text)[0] else weigh(text)
+
+    def is_made_up(self, note: str, hero: str, playing: list[str] | None) -> str:
+        """
+        "made_up" for news from a match nobody is playing, "not_here" for a hero who is not in this one.
+        playing: everyone in the match, [] when none is on, None when he cannot tell.
+        """
+        low = note.lower()
+        if playing is None or hero not in agent.GAME_DATA.get("heroes", {}) or not _HAPPENS_NOW.search(low) or _BACK_THEN.search(low):
+            return ""
+        if playing:
+            return "" if hero in playing else "not_here"
+        return "made_up" if time.monotonic() - self._left_at > JUST_LEFT_S else ""
 
     def say(self, key: str) -> str:
         self.said = key
@@ -541,8 +636,9 @@ class BackRoom:
         """What is on the counter right now: [{"key", "label", "open", "foe" or "item"}]."""
         stash, price, shut = self.stash(), self.price(), self.heat() >= agent.MAX_HEAT
         souls, out = int(stash.get("souls", 0)), []
+        smooth = {"key": "smooth", "label": f"Smooth it over • {agent.DEAL_COST}", "open": souls >= agent.DEAL_COST}
         if not in_match:
-            return out
+            return [smooth] if self.heat() else out
         for foe in foes[:2]:
             left = self.next_dirt(foe, me, owned, clock) is not None
             label = f"Dirt on {foe} • {price}" if left else f"{foe}: sold out"
@@ -561,7 +657,9 @@ class BackRoom:
                 "key": "bet", "label": f"Bet {agent.DEAL_COST}, win {BET_WIN}",
                 "open": not shut and souls >= agent.DEAL_COST,
             })
-        return out
+        if shut:
+            return [*out[:3], smooth]  # there are four buttons, and the bet is closed now anyway
+        return [*out, smooth] if self.heat() and len(out) < 4 else out
 
     def counter_line(self, in_match: bool) -> str:
         if not in_match:
