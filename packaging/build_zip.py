@@ -1,0 +1,125 @@
+"""
+Builds the download: python build_zip.py SOURCE_FOLDER OUTPUT_FOLDER [--images]
+
+Takes only the files named below from SOURCE_FOLDER, adds the official Python for Windows and
+the pinned packages, and writes one zip that needs no install. Personal files (Steam ID, notes,
+screenshots, logs) and Valve's pictures are never copied, because nothing is copied by default.
+--images also takes the two pictures in assets, once their origin is cleared.
+"""
+import hashlib
+import io
+import re
+import shutil
+import subprocess
+import sys
+import urllib.request
+import zipfile
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+PYTHON_URL = "https://api.nuget.org/v3-flatcontainer/python/3.12.10/python.3.12.10.nupkg"
+PYTHON_SHA256 = "0eb85c2dfccccf1b17352de4c397f69194035b7d37149eacc16f1147d93de3b8"
+CODE = """overlay.py live_api.py agent.py fight_calls.py broker_deals.py broker_auto.py broker_style.py
+broker_lore.py broker_manners.py broker_ears.py setup_voice.py""".split()
+DATA = """broker_lore.json broker_ties.json broker_manners.json fight_calls.json deadlock_data.json counter_matrix.json
+deadlock_heroes_cache.json demo_match.json voice_pieces.txt""".split()
+FONTS = ["Laila-OFL.txt", "Laila-SemiBold.ttf", "Piedra-OFL.txt", "Piedra-Regular.ttf"]
+IMAGES = ["broker_cutout.jpg", "shop_watermark.jpg"]
+
+# The overlay draws plain windows and uses a local socket. Everything else in Qt is dead weight.
+QT_DLLS = ("Qt6Core", "Qt6Gui", "Qt6Widgets", "Qt6Network", "Qt6Svg", "msvcp140", "vcruntime140", "concrt140")
+QT_BINDINGS = ("QtCore", "QtGui", "QtWidgets", "QtNetwork", "sip")
+QT_PLUGINS = ("platforms", "styles", "imageformats", "iconengines")
+
+
+def fetch_python() -> bytes:
+    cached = HERE / ".cache" / "python.nupkg"
+    if not cached.exists():
+        cached.parent.mkdir(exist_ok=True)
+        with urllib.request.urlopen(PYTHON_URL, timeout=120) as r:
+            cached.write_bytes(r.read())
+    raw = cached.read_bytes()
+    if hashlib.sha256(raw).hexdigest() != PYTHON_SHA256:
+        raise SystemExit("The Python download does not match its known checksum.")
+    return raw
+
+
+def unpack_python(target: Path):
+    skip = ("include/", "libs/", "Lib/test/", "Lib/idlelib/", "Lib/tkinter/", "Lib/lib2to3/", "Lib/turtledemo/", "Lib/ensurepip/")
+    with zipfile.ZipFile(io.BytesIO(fetch_python())) as z:
+        for info in z.infolist():
+            name = info.filename
+            if info.is_dir() or not name.startswith("tools/") or name[6:].startswith(skip):
+                continue
+            out = target / name[6:]
+            out.parent.mkdir(parents=True, exist_ok=True)
+            out.write_bytes(z.read(info))
+
+
+def install_packages(site: Path):
+    subprocess.check_call([
+        sys.executable, "-m", "pip", "install", "-q", "--no-deps", "--no-compile", "--only-binary=:all:",
+        "--platform", "win_amd64", "--python-version", "3.12", "--target", str(site), "--upgrade",
+        "-r", str(HERE / "pinned.txt"),
+    ])
+    qt = site / "PyQt6" / "Qt6"
+    for f in list((qt / "bin").iterdir()):
+        if not f.name.startswith(QT_DLLS):
+            f.unlink()
+        elif f.stem.startswith("Qt6") and f.stem not in QT_DLLS:
+            f.unlink()  # Qt6SvgWidgets and the like
+    for d in list((qt / "plugins").iterdir()):
+        if d.name not in QT_PLUGINS:
+            shutil.rmtree(d)
+    for d in list(qt.iterdir()):
+        if d.is_dir() and d.name not in ("bin", "plugins"):
+            shutil.rmtree(d)
+    for f in list((site / "PyQt6").iterdir()):
+        if f.suffix == ".pyi" or (f.suffix == ".pyd" and f.name.split(".")[0] not in QT_BINDINGS):
+            f.unlink()
+        elif f.name in ("bindings", "uic", "lupdate"):
+            shutil.rmtree(f)
+    for f in (site / "cv2").glob("opencv_videoio_ffmpeg*.dll"):
+        f.unlink()  # video files only, never used here
+    for d in list((site / "numpy").rglob("tests")):
+        shutil.rmtree(d)
+    shutil.rmtree(site / "bin", ignore_errors=True)
+
+
+def main():
+    source, out = Path(sys.argv[1]), Path(sys.argv[2])
+    names = CODE + DATA + [f"assets/fonts/{n}" for n in FONTS]
+    if "--images" in sys.argv:
+        names += [f"assets/{n}" for n in IMAGES]
+    missing = [n for n in names if not (source / n).is_file()]
+    if missing:
+        raise SystemExit(f"Missing from the source folder: {', '.join(missing)}")
+    for n in CODE:  # a new app file that nobody added to the list above would break the download
+        used = re.findall(r"^\s*(?:from|import) (\w+)", (source / n).read_text(encoding="utf-8"), re.M)
+        forgotten = [m for m in used if (source / f"{m}.py").is_file() and f"{m}.py" not in CODE]
+        if forgotten:
+            raise SystemExit(f"{n} needs {', '.join(forgotten)}.py. Add it to CODE.")
+    root = out / "Deadlock-Brokerman"
+    if root.exists():
+        shutil.rmtree(root)
+    root.mkdir(parents=True)
+    unpack_python(root / "python")
+    install_packages(root / "python" / "Lib" / "site-packages")
+    for name in names:
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source / name, root / name)
+    for f in (HERE / "files").iterdir():  # start buttons, first steps, licences
+        text = f.read_text(encoding="utf-8").replace("\r\n", "\n").replace("\n", "\r\n")
+        (root / f.name).write_bytes(text.encode("utf-8"))
+    zip_path = out / "Deadlock-Brokerman-Windows.zip"
+    with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
+        for f in sorted(root.rglob("*")):
+            if f.is_file():
+                z.write(f, f.relative_to(out).as_posix())
+    digest = hashlib.sha256(zip_path.read_bytes()).hexdigest()
+    (out / "SHA256.txt").write_text(f"{digest}  {zip_path.name}\n")
+    print(f"{zip_path}  {zip_path.stat().st_size / 1e6:.1f} MB  {digest}")
+
+
+if __name__ == "__main__":
+    main()

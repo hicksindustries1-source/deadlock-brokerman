@@ -1,0 +1,34 @@
+{
+  "meta": "Deadlock Counter & Fallback Matrix (Dec 2026)",
+  "damage_and_sustain_counters": {
+    "spirit_burst_and_nukes": {
+      "800": ["Extra Spirit", "Mystic Reach"],
+      "1600": ["Spirit Shielding", "Mystic Vulnerability", "Compress Cooldown"],
+      "3200": ["Spirit Resilience", "Counterspell", "Silence Wave"],
+      "6400": ["Boundless Spirit", "Ethereal Shift", "Spellbreaker"]
+    },
+    "gun_and_bullet_carry": {
+      "800": ["Extra Health", "Monster Rounds"],
+      "1600": ["Weapon Shielding", "Active Reload", "Fleetfoot"],
+      "3200": ["Bullet Resilience", "Metal Skin", "Fury Trance"],
+      "6400": ["Plated Armor", "Juggernaut", "Colossus"]
+    },
+    "heavy_lifesteal_and_healing": {
+      "800": ["Restorative Shot", "Melee Lifesteal"],
+      "1600": ["Healbane", "Decay", "Spirit Lifesteal"],
+      "3200": ["Toxic Bullets", "Lifestrike", "Healing Booster"],
+      "6400": ["Leech", "Inhibitor", "Healing Nova"]
+    },
+    "cc_slows_and_tethers": {
+      "800": ["Extra Stamina", "Sprint Boots"],
+      "1600": ["Debuff Reducer", "Reactive Barrier", "Slowing Hex"],
+      "3200": ["Debuff Remover", "Stamina Mastery", "Warp Stone"],
+      "6400": ["Unstoppable", "Dispel Magic", "Vortex Web"]
+    }
+  },
+  "lane_state_fallbacks": {
+    "behind_in_souls": "Down souls: play satchel safe, shove wave.",
+    "even_lane": "Even lane: contest orbs, trade on cooldowns.",
+    "ahead_in_lane": "Up souls: push wave, pressure camps or objective."
+  }
+}

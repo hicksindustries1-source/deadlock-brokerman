@@ -1,0 +1,23 @@
+Deadlock Brokerman is free software under the GNU General Public License v3 (LICENSE.txt).
+Its complete source code is the .py files in this folder.
+
+Included, each under its own licence (full texts are in the python folder):
+Python 3.12.10            PSF License
+PyQt6 6.8.1               GPL v3            https://pypi.org/project/PyQt6/6.8.1/
+Qt 6.8.2                  LGPL v3           https://download.qt.io/archive/qt/6.8/
+PyQt6-sip                 BSD 2-Clause
+NumPy                     BSD 3-Clause (with OpenBLAS)
+OpenCV                    Apache 2.0
+Pillow                    MIT-CMU
+mss                       MIT
+pytesseract               Apache 2.0
+packaging                 Apache 2.0 or BSD 2-Clause
+Fonts Piedra and Laila    SIL Open Font License 1.1 (assets/fonts)
+
+Downloaded only if you set up voice:
+sherpa-onnx and its GigaSpeech Zipformer model   Apache 2.0
+python-sounddevice with PortAudio                MIT
+
+Hero and item pictures are downloaded from the public deadlock-api.com on first start.
+They belong to Valve. Builds and counters come from match data on deadlock-api.com.
+Not affiliated with Valve.

@@ -1,0 +1,103 @@
+{
+  "about": "Every line the Brokerman says as a character. Edit anything, then restart the overlay. These lines are fan-written with AI help, not Valve's. No line in this file changes a tip.",
+  "sources": [
+    "https://deadlock.wiki/The_Broker",
+    "https://deadlock.wiki/Lore",
+    "https://deadlock.wiki/Minor_characters",
+    "https://deadlock.wiki/Curiosity_Dealer",
+    "https://deadlock.wiki/Maelstrom"
+  ],
+  "limits": "In a match only 'titles' (up to 3 words), 'loading' (up to 5) and 'openers' (up to 12, on the full card) are used. 'talk' is what he answers when you type to him. Everything else is for the hideout, the queue, after the match and his shop panel. {hero} and {foes} are filled in.",
+  "face": {
+    "about": "Which part of assets/broker_cutout.jpg to show, and where the eyes are, as fractions of the picture. If the eyes are not bright there, he gets no glow.",
+    "crop": [0.155, 0.12, 0.30, 0.40],
+    "eyes": [[0.278, 0.316], [0.330, 0.312]]
+  },
+  "greeting": {
+    "first": ["New face. You weren't followed? Good. Shop's open."],
+    "soon": ["Back already? Act like we just met.", "You again. The street's watching. Come in."],
+    "back": ["There you are. I kept your spot at the counter.", "Look who's back on Broadway. Door's open, keep it down.", "My brother sells to tourists. I sell to you."],
+    "late": ["Past midnight. Now it's a respectable hour.", "Late one. Good. Fewer badges about."]
+  },
+  "hideout": [
+    "No crowd, no cops. Take your time.",
+    "Nice and quiet in here. Let's talk about your build.",
+    "My brother's place has a sign out front. Amateur.",
+    "Ask me now. Once the Ritual starts I keep it short.",
+    "Browse all you like. You saw nothing, I sold nothing."
+  ],
+  "queue": [
+    "Waiting on a street? Get your names ready.",
+    "Two Patrons, one wish, and me in the middle.",
+    "They'll find you a fight. I'll find you an edge."
+  ],
+  "loading": ["Collar up. Here we go."],
+  "match_over": [
+    "Street's clear. See anything worth selling? I pay Souls.",
+    "All done. Tell me what beat you, I'll pay for it."
+  ],
+  "won": ["You won it. I never doubted my merchandise.", "One Patron down. Pleasure doing business."],
+  "lost": ["Rough night. No refunds, but the next tip's a good one.", "They got us. Sell me what you saw and we get even."],
+  "left_match": ["Slipped out the back? The door's still open."],
+  "hero_any": ["{hero}, huh? I can work with {hero}.", "{hero}. Good. I've got something behind the counter for you."],
+  "hero": {
+    "Abrams": "Abrams. That book's worth plenty. Don't leave it on my counter.",
+    "Apollo": "Apollo. Your old man's a warlord. His credit's still no good here.",
+    "Baba": "Baba. Turn the Urn to the wall. It's seen enough.",
+    "Calico": "Calico. You quit the Baxters and found me. Trading up.",
+    "Celeste": "Celeste. Coney Island never paid you what tonight could.",
+    "Deadman Danny": "Danny. Fairfax know you shop here? Didn't think so.",
+    "Drifter": "Drifter. The vampires want your head. I want exact change.",
+    "Dynamo": "Dynamo. Buy something, win, go home to Marla.",
+    "Graves": "Graves. Keep that hand of yours off the merchandise.",
+    "Grey Talon": "Grey Talon. Hathorne's on your list. I've got arrows on mine.",
+    "Haze": "Haze. OSIC, right? This is an antique shop. Strictly antiques.",
+    "Holliday": "Holliday. The Troubadour? Never heard the name. Shop's open.",
+    "Infernus": "Infernus. Jezebel's can spare you for one night.",
+    "Ivy": "Ivy. You folded the Mendozas. Remind me never to short you.",
+    "Lady Geist": "Lady Geist. Everything has a price. Oathkeeper, I don't touch.",
+    "Lash": "Lash. This isn't the Bear Pit. Out here they bring friends.",
+    "McGinnis": "McGinnis. Leave the Fairfax badge at the door.",
+    "Mina": "Mina. Viscount of New York? Titles cost extra.",
+    "Mirage": "Mirage. You guard an ambassador. Tonight, guard yourself.",
+    "Mo & Krill": "Mo & Krill. Tunnel Rats use the back door. You know the knock.",
+    "Nurse Harrow": "Harrow. You treated my brother's kid. I don't forget that.",
+    "Paige": "Paige. One wish, one brother to find. Let's get you there.",
+    "Paradox": "Paradox. I've counted the stock. I'll count it again after.",
+    "Pocket": "Pocket. No Fairfax names on my receipts. No receipts.",
+    "Seven": "Seven. Lost Whisper couldn't hold you. I didn't see a thing.",
+    "Shiv": "Shiv. The Baxters hunt monsters. I sell to both sides.",
+    "The Doorman": "Doorman. The Baroness can hold its own door tonight.",
+    "Vindicta": "Vindicta. Dead, and still keeping a list. I respect the paperwork.",
+    "Viscous": "Viscous. Long way from the Deep. Mind the carpet.",
+    "Vyper": "Vyper. You robbed my brother? Pull up a chair.",
+    "Warden": "Warden. A lifetime of training for this. Don't buy cheap now.",
+    "Wraith": "Wraith. Next poker night, clean my brother out for me.",
+    "Yamato": "Yamato. The Seventh Moon wants America. Start with one street."
+  },
+  "openers": [
+    "{hero} against {foes}. You didn't hear it here.",
+    "{foes}, is it? Lean in, {hero}.",
+    "Eyes front, {hero}. Here's how you handle {foes}."
+  ],
+  "titles": ["PSST", "LEAN IN", "OFF THE BOOKS", "ON THE QUIET"],
+  "heat": [
+    "Street's cool. We can talk.",
+    "One badge on the corner. Keep it down.",
+    "Two patrol cars. Make it good or walk.",
+    "Shutter's down. Bring me real intel and I'll open up."
+  ],
+  "talk": {
+    "about": "What he answers when you type to him. He picks one line from each list.",
+    "hello": ["Evening. You weren't followed?", "Keep your voice down. What do you need?", "You again. Good. Talk."],
+    "thanks": ["Don't mention it. I mean that.", "Thank me with intel."],
+    "free": ["Free? My brother gives out flyers. I give tips.", "Tips are on the house. Souls you earn."],
+    "lost": ["Ask me about a hero, a fight or a deal.", "Speak plainly. A hero, a fight or a deal?"],
+    "souls": ["Sell me intel, do a job, or win a bet."],
+    "heat": ["Deals and bad intel bring Heat. Good intel cools it."],
+    "unclear": ["Name a hero and what they did. No charge."],
+    "heard": ["Heard that one. Bring me something new.", "Old news. I pay for fresh."],
+    "shut": ["Shutter's down. Bring me intel first."],
+    "short": ["You're short on Souls. Sell me something."]
+  }
+}

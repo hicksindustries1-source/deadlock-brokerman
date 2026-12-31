@@ -1,0 +1,523 @@
+"""
+The Brokerman's back room: deals, jobs, bets, intel and what he remembers about your rivals.
+
+No Qt, no network and no local model in here, so every answer is instant. Tips on the F9 and F6
+cards never depend on this file: Souls and Heat only gate the extras sold below.
+"""
+import json
+import random
+import re
+import time
+from pathlib import Path
+
+import agent
+import fight_calls
+from broker_manners import Manners
+from live_api import write_json
+
+DEALS_PATH = Path(__file__).resolve().parent / "broker_deals.json"
+LORE_FILE = Path(__file__).resolve().parent / "broker_lore.json"
+# What he says out of courtesy differs per hero. What tells you how things work stays the same for all.
+PERSONAL = {"hello": "hello", "thanks": "thanks", "shut": "refuse", "short": "refuse"}
+
+HEAT_SURCHARGE = 50     # added to agent.DEAL_COST at Heat 2
+BET_WIN = 250           # paid back on a 100 Soul bet that comes in
+BET_CLOSES_S = 600      # no bets on a match that is half decided
+JOB_PAY = 300
+TAP_PAY = 100           # one tap of intel on a face
+RIFT_PAY = 100
+COOL_AFTER_S = 6 * 3600  # away this long and the street has forgotten you
+LOST_BET_S = 3600       # a bet older than this without a result is paid back
+PRACTICE_STASH = {"souls": 500, "heat": 1, "strikes": 0, "intel_sold": 0, "tips_bought": 0}
+
+LANE_ENDS_S = 540       # from here the whole enemy team matters, not only your lane
+MID_STAGE_S = 540
+LATE_STAGE_S = 1200
+GEAR_KNOWN_S = 240      # with no item seen by now, he cannot tell what you own
+
+# What a tap means: (words on the button, words next to the name)
+TAGS = {
+    "got_me": ("Got me", "got you"),
+    "got_them": ("Got 'em", "you got them"),
+    "fed": ("Fed", "fed"),
+    "roams": ("Roams", "roaming"),
+}
+DANGER_TAGS = {"got_me": 3, "fed": 2, "roams": 1}
+
+FALLBACK_LINES = {
+    "hello": "Evening. What do you need?",
+    "thanks": "Don't mention it. Really.",
+    "free": "The tips are free. The rest costs Souls.",
+    "lost": "Ask about a hero, a fight or a deal.",
+    "souls": "Sell me intel. That's how you earn Souls.",
+    "heat": "Bad intel and deals bring Heat. Good intel cools it.",
+    "unclear": "Name a hero and what they did. No charge.",
+    "heard": "Heard that one. Bring me something new.",
+    "shut": "Shutter's down. Bring me intel first.",
+    "short": "You're short on Souls. Sell me something.",
+}
+
+_INTENTS = (
+    ("free", r"\bfree\b|\bgive me souls\b"),
+    ("rift", r"\brift\b"),
+    ("mid", r"\bmid ?-?boss\b|\brejuv"),
+    ("urn", r"\burn\b"),
+    ("fight", r"\bfight\b"),
+    ("deal", r"\bdeals?\b|\bdirt\b|\bbet\b|\bjobs?\b|\bsell me\b"),
+    ("heat", r"\bheat\b|\bcops?\b"),
+    ("souls", r"\bsouls\b"),
+)
+_QUESTION = re.compile(
+    r"\?|^(?:vs|versus|against|what|whats|how|who|when|where|which|should|can|could|do|does|is|any|got any|give|help|tell|show|tips?)\b"
+)
+_GOSSIP = re.compile(r"^who(?:'?s| is| am)\b|\bthink (?:of|about)\b|\b(?:tell|got|know)\b.*\bstory\b|\bgossip\b|\brumou?rs?\b")
+_TAG_WORDS = (
+    ("got_me", r"\b(?:killed|kills|killing|got|gets|ganked|solo'?d|smoked|destroy\w*|wreck\w*) (?:me|us)\b|\b(?:killed|died) (?:by|to)\b"),
+    ("got_them", r"\b(?:i|we)(?:'?ve| have)? (?:just )?(?:killed|got|smoked|solo'?d|beat)\b|\bis dead\b"),
+    ("fed", r"\bfed\b|\bstrong\b|\bsnowball\w*|\bahead\b|\brich\b"),
+    ("roams", r"\broam\w*|\brotat\w*|\bgank\w*|\bmissing\b|\bflank\w*"),
+)
+
+
+def _lore_lines() -> dict:
+    try:
+        lines = json.loads(LORE_FILE.read_text(encoding="utf-8-sig"))["talk"]
+        return lines if isinstance(lines, dict) else {}
+    except (OSError, ValueError, KeyError, TypeError, RecursionError):
+        return {}
+
+
+def read_tag(note: str) -> str:
+    """'Mina killed me on green' -> 'got_me'. "" when the note says nothing he can act on."""
+    low = note.lower()
+    return next((tag for tag, words in _TAG_WORDS if re.search(words, low)), "")
+
+
+def item_price(item: str) -> int:
+    for group, items in agent.GAME_DATA.get("shop_items", {}).items():
+        if item in items:
+            return int(group.split("_")[0])
+    return 0
+
+
+def _stage_of(clock) -> str:
+    if clock is None or clock < MID_STAGE_S:
+        return "Lane"
+    return "Mid" if clock < LATE_STAGE_S else "Late"
+
+
+def _build(hero: str) -> dict[str, list[str]]:
+    spikes = agent.GAME_DATA.get("heroes", {}).get(hero, {}).get("spikes", "")
+    return {stage: agent._split_items(items) for stage, items in agent._split_numbered(spikes)}
+
+
+def next_buy(hero: str, owned, clock) -> tuple[str, int]:
+    """
+    The next item of the standard build he has not seen on you, or ("", 0). Quiet when a match is
+    well under way and no item was ever read: then he cannot know what you already have.
+    """
+    if clock is not None and clock > GEAR_KNOWN_S and not owned:
+        return "", 0
+    build, stages = _build(hero), ["Lane", "Mid", "Late"]
+    for stage in stages[stages.index(_stage_of(clock)):]:
+        for item in build.get(stage, []):
+            if item not in owned:
+                return item, item_price(item)
+    return "", 0
+
+
+def answers_to(foe: str, me: str, owned=(), clock=None) -> list[str]:
+    """Every order he has against this enemy, best first: items you can use, then how to stand."""
+    data = fight_calls.DATA.get("heroes", {}).get(foe)
+    if not data:
+        return ["Play around their cooldowns."]
+    rich = clock is not None and clock >= fight_calls.BIG_ITEM_FROM_S
+    orders = []
+    for item, order in data["items"]:
+        cost = fight_calls.DATA["items"][item]
+        if not fight_calls.suits(me, item) or (cost >= fight_calls.BIG_ITEM_COST and not rich):
+            continue
+        orders.append(order if item in owned else order.replace(item, f"{item} ({cost})", 1))
+    return orders + list(data["lines"])
+
+
+class BackRoom:
+    def __init__(self, practice: bool = False):
+        self.practice = practice  # the demo: play money, and nothing is saved
+        self._practice_stash = dict(PRACTICE_STASH)
+        self._lines, self._last = _lore_lines(), {}
+        self.manners, self.me = Manners(), ""  # me: the hero you play, he treats each one differently
+        self.said = ""  # what kind of line he said last
+        self.book = self._read_book()
+        self.new_match("")
+
+    # --- Souls, Heat and the book ---
+
+    def stash(self) -> dict:
+        return dict(self._practice_stash) if self.practice else agent.get_stash_status()
+
+    def heat(self) -> int:
+        return max(0, min(agent.MAX_HEAT, int(self.stash().get("heat", 0))))
+
+    def _pay(self, souls: int = 0, heat: int = 0, **counts) -> dict:
+        stash = self.stash()
+        stash["souls"] = max(0, int(stash.get("souls", 0)) + souls)
+        stash["heat"] = max(0, min(agent.MAX_HEAT, int(stash.get("heat", 0)) + heat))
+        for key, more in counts.items():
+            stash[key] = int(stash.get(key, 0)) + more
+        if self.practice:
+            self._practice_stash = dict(stash)
+        else:
+            agent._save_json(agent.STASH_PATH, stash)
+        return stash
+
+    def keep_practice(self, stash: dict):
+        """The demo sold a note: its play money lives here."""
+        self._practice_stash = dict(stash)
+
+    def _read_book(self) -> dict:
+        empty = {"rivals": {}, "bet": {}, "job": {}, "last_seen": 0.0}
+        if self.practice:
+            return empty
+        try:
+            data = json.loads(DEALS_PATH.read_text(encoding="utf-8"))
+        except (OSError, ValueError, RecursionError):
+            data = None
+        if not isinstance(data, dict):
+            # First time: what you sold him before already says who your rivals are.
+            for hero, notes in agent._load_json(agent.PATCHES_PATH, {}).items():
+                for note in notes if isinstance(notes, list) else []:
+                    tag = read_tag(str(note.get("tip", ""))) if isinstance(note, dict) else ""
+                    if tag in ("got_me", "got_them"):
+                        counts = empty["rivals"].setdefault(hero, {})
+                        counts[tag] = counts.get(tag, 0) + 1
+            return empty
+        book = {key: data[key] if isinstance(data.get(key), type(value)) else value for key, value in empty.items()}
+        book["rivals"] = {
+            hero: {t: n for t, n in counts.items() if isinstance(n, int) and not isinstance(n, bool)}
+            for hero, counts in book["rivals"].items() if isinstance(counts, dict)
+        }
+        bet, job = book["bet"], book["job"]
+        if not (isinstance(bet.get("match_id"), str) and isinstance(bet.get("at"), (int, float))
+                and isinstance(bet.get("stake"), int)):
+            book["bet"] = {}
+        if not isinstance(job.get("item"), str):
+            book["job"] = {}
+        return book
+
+    def _save_book(self):
+        if self.practice:
+            return
+        try:
+            write_json(DEALS_PATH, self.book)
+        except OSError as e:
+            print(f"[broker_deals] Could not save the book: {e}", flush=True)
+
+    def open_shop(self) -> dict:
+        """Once per start. Long away means the Heat is gone."""
+        away = time.time() - float(self.book["last_seen"] or 0)
+        cooled = self.book["last_seen"] and away > COOL_AFTER_S and self.heat() > 0
+        self.book["last_seen"] = time.time()
+        self._save_book()
+        return self._pay(heat=-agent.MAX_HEAT) if cooled else self.stash()
+
+    def new_match(self, match_id: str):
+        self.match_id = match_id
+        if match_id and self.book["job"].get("match_id") not in (match_id, "?"):
+            self.book["job"] = {}  # left over from a match he never saw end
+        self.marks: dict[str, set[str]] = {}
+        self.taps: dict[tuple[str, str], int] = {}
+        self.sold: dict[str, list[str]] = {}  # hero -> dirt already bought this match
+        self.told: set[str] = set()           # notes already paid for
+        self.last_rift: tuple[int, str] | None = None  # (which one, "won" or "lost")
+
+    def match_over(self) -> dict:
+        """A finished match cools the street by one, and an unfinished job lapses for nothing."""
+        self.book["job"] = {}
+        self.book["last_seen"] = time.time()
+        self._save_book()
+        return self._pay(heat=-1)
+
+    def say(self, key: str) -> str:
+        self.said = key
+        own = self.manners.line(self.me, PERSONAL[key]) if key in PERSONAL else ""
+        if own:
+            return own
+        return self.plain_line(key)
+
+    def plain_line(self, key: str) -> str:
+        """The same for every hero: in the panel it has to say what is wrong."""
+        lines = self._lines.get(key)
+        lines = [x for x in lines if isinstance(x, str) and x.strip()] if isinstance(lines, list) else []
+        fresh = [x for x in lines if x != self._last.get(key)] or lines
+        self._last[key] = random.choice(fresh) if fresh else FALLBACK_LINES[key]
+        return self._last[key]
+
+    # --- Who matters ---
+
+    def targets(self, lane_foes: list[str], enemies: list[str], clock) -> list[str]:
+        """The two enemies his orders are about: your lane first, later the ones who hurt you most."""
+        if lane_foes and (clock is None or clock < LANE_ENDS_S):
+            return lane_foes[:2]
+        weights = fight_calls.DATA.get("kind_weight", {}).get("rift", {})
+        heroes = fight_calls.DATA.get("heroes", {})
+
+        def _danger(name: str) -> tuple:
+            marked = max((DANGER_TAGS.get(tag, 0) for tag in self.marks.get(name, ())), default=0)
+            return -marked, -weights.get(heroes.get(name, {}).get("kind", ""), 0)
+
+        return sorted(enemies, key=_danger)[:2]
+
+    def dangerous(self) -> list[str]:
+        """Enemies you told him about this match, the worst first. Fight calls lead with them."""
+        worst = {n: max(DANGER_TAGS.get(t, 0) for t in tags) for n, tags in self.marks.items() if tags}
+        return sorted((n for n, danger in worst.items() if danger), key=lambda n: -worst[n])
+
+    def note_on(self, name: str) -> str:
+        """Two words for next to a name on the F9 card."""
+        tags = self.marks.get(name, ())
+        return next((TAGS[t][1] for t in ("got_me", "fed", "roams") if t in tags), "")
+
+    def history(self, name: str) -> str:
+        """Your record against them over earlier matches, "" when there is none."""
+        counts = self.book["rivals"].get(name, {})
+        me, them = counts.get("got_me", 0), counts.get("got_them", 0)
+
+        def _times(n: int) -> str:
+            return {1: "once", 2: "twice"}.get(n, f"{n} times")
+
+        if me and them:
+            return f"{name} got you {_times(me)}. You got them {_times(them)}."
+        if me:
+            return f"{name} got you {_times(me)}. Settle up."
+        if them:
+            return f"You got {name} {_times(them)}. Do it again."
+        return ""
+
+    def worst_rival(self, enemies: list[str]) -> str:
+        """Who on the other team has your number, from earlier matches. "" when nobody does."""
+        def _debt(name: str) -> int:
+            counts = self.book["rivals"].get(name, {})
+            return counts.get("got_me", 0) - counts.get("got_them", 0)
+
+        name = max(enemies, key=_debt, default="")
+        return name if name and _debt(name) >= 2 else ""
+
+    # --- Intel ---
+
+    def tap(self, hero: str, tag: str, me: str, owned, clock) -> tuple[str, str, dict]:
+        """
+        One tap on a face. Pays once per hero and kind in a match. Each time they get you again he
+        moves on to his next answer, so the advice changes when the first one is not enough.
+        Returns (title, order, stash).
+        """
+        times = self.taps[(hero, tag)] = self.taps.get((hero, tag), 0) + 1
+        self.marks.setdefault(hero, set()).add(tag)
+        if tag in ("got_me", "got_them"):
+            counts = self.book["rivals"].setdefault(hero, {})
+            counts[tag] = counts.get(tag, 0) + 1
+            self._save_book()
+        stash = self._pay(TAP_PAY, -1, intel_sold=1) if times == 1 else self.stash()
+        orders = answers_to(hero, me, owned, clock)
+        data = fight_calls.DATA.get("heroes", {}).get(hero, {})
+        if tag == "got_them":
+            order = "Good. Same again."
+            self.marks[hero] -= {"got_me", "fed"}
+        elif tag == "roams":
+            order = (data.get("lines") or orders)[(times - 1) % max(1, len(data.get("lines") or orders))]
+        else:
+            order = orders[(times - 1) % len(orders)]
+        title = f"{hero} • +{TAP_PAY} Souls" if times == 1 else hero
+        return title, order, stash
+
+    def read_note(self, note: str, hero: str) -> str:
+        """A typed note counts like a tap for his orders. Returns the tag it carried."""
+        tag = read_tag(note)
+        if tag and hero in agent.GAME_DATA.get("heroes", {}):
+            self.marks.setdefault(hero, set()).add(tag)
+            if tag in ("got_me", "got_them"):
+                counts = self.book["rivals"].setdefault(hero, {})
+                counts[tag] = counts.get(tag, 0) + 1
+                self._save_book()
+            if tag == "got_them":
+                self.marks[hero] -= {"got_me", "fed"}
+        return tag
+
+    def heard_before(self, note: str) -> bool:
+        """True for the same words again: this match, or among the last five he keeps on a hero."""
+        key = " ".join(re.findall(r"\w+", note.lower()))
+        if key in self.told:
+            return True
+        patches = {} if self.practice else agent._load_json(agent.PATCHES_PATH, {})
+        return any(
+            isinstance(old, dict) and " ".join(re.findall(r"\w+", str(old.get("tip", "")).lower())) == key
+            for notes in patches.values() if isinstance(notes, list) for old in notes
+        )
+
+    def remember(self, note: str):
+        self.told.add(" ".join(re.findall(r"\w+", note.lower())))
+
+    def rift_result(self, number: int, won: bool) -> dict:
+        self.last_rift = (number, "won" if won else "lost")
+        return self._pay(RIFT_PAY, -1, intel_sold=1)
+
+    # --- Talking to him ---
+
+    def understand(self, text: str) -> tuple[str, list[str]]:
+        """
+        What you typed: ("intel", []) to sell it, ("ask", heroes) for the F9 card,
+        ("tap", [hero, tag]), ("dirt", [hero]), ("bet", []), ("gossip", [hero] or []) for who somebody
+        is, ("rift" | "mid" | "urn" | "fight" | "deal", []), or ("say", [his line]).
+        """
+        low = " ".join(text.lower().split())
+        words = low.split()
+        heroes = agent._parse_hero_names(text)[0]
+        if len(words) <= 3 and not heroes:
+            if re.match(r"(?:hey+|hi+|hello|yo+|sup|howdy|evening|good evening)\b", low):
+                return "say", [self.say("hello")]
+            if re.match(r"(?:thanks|thank you|thx|ty|cheers|nice one)\b", low):
+                return "say", [self.say("thanks")]
+        if len(words) <= 2 and len(heroes) == 1 and read_tag(text):
+            return "tap", [heroes[0], read_tag(text)]  # "haze fed"
+        if len(heroes) == 1 and re.search(r"\bdirt on\b", low):
+            return "dirt", heroes
+        if not heroes and re.search(r"\bbet on (?:me|us|it|this)\b|\b(?:place|put|make|take) (?:a|the|my) bet\b", low):
+            return "bet", []
+        if _GOSSIP.search(low) and (heroes or re.search(r"\b(?:me|i|my|story|gossip)\b", low)):
+            return "gossip", heroes[:1]
+        asks = bool(_QUESTION.search(low)) or len(words) <= 2
+        begs = not heroes and re.search(r"\bfree\b|\b(?:make|cut|got|want|let'?s) (?:me |us |a )*deal\b", low)
+        if not asks and not begs:
+            return "intel", []
+        if agent._validate_intel(text)[1] in ("insult", "brother"):
+            return "intel", []  # he has an answer for those
+        if heroes:
+            return "ask", heroes[:2]
+        for intent, pattern in _INTENTS:
+            if re.search(pattern, low):
+                return ("say", [self.say(intent)]) if intent in ("free", "heat", "souls") else (intent, [])
+        if re.search(r"\b(?:do|buy|build|item|items|tips?|help|now|next|counter|play)\b", low):
+            return "ask", []
+        return "say", [self.say("lost")]
+
+    # --- The counter ---
+
+    def price(self) -> int:
+        return agent.DEAL_COST + (HEAT_SURCHARGE if self.heat() >= agent.MAX_HEAT - 1 else 0)
+
+    def _dirt_pages(self, foe: str, me: str, owned, clock) -> list[tuple[str, list[str]]]:
+        """(name of the page, its orders): facts from the same match data as the builds."""
+        data = agent.GAME_DATA.get("heroes", {}).get(foe, {})
+        stage = _stage_of(clock)
+        items = [i for i in _build(foe).get(stage, [])][-2:]
+        orders = answers_to(foe, me, owned, clock)
+        pages = []
+        if items:
+            soon = {"Lane": "early", "Mid": "mid game", "Late": "late"}[stage]
+            pages.append((stage, [f"They buy {' and '.join(items)} {soon}."] + orders[1:2]))
+        first = re.search(r"Max (\d) first", data.get("ap", ""))
+        names = dict(re.findall(r"(\d): ([^|]+?)\s*(?:\||$)", data.get("abilities", "")))
+        if first and first.group(1) in names:
+            pages.append(("skills", [f"{names[first.group(1)]} gets maxed first."] + orders[2:3]))
+        return pages
+
+    def next_dirt(self, foe: str, me: str, owned, clock) -> tuple[str, list[str]] | None:
+        return next((p for p in self._dirt_pages(foe, me, owned, clock) if p[0] not in self.sold.get(foe, [])), None)
+
+    def _job_item(self, me: str, foes: list[str], owned) -> str:
+        """A counter players of this hero really buy, else the next item of the build."""
+        data = agent.GAME_DATA.get("heroes", {}).get(me, {})
+        if not data:
+            return ""
+        for _, item in agent._extra_buys(data, foes)[0]:
+            if item not in owned:
+                return item
+        return next((i for s in ("Mid", "Late") for i in _build(me).get(s, []) if i not in owned), "")
+
+    def offers(self, me: str, foes: list[str], owned, clock, in_match: bool, can_bet: bool) -> list[dict]:
+        """What is on the counter right now: [{"key", "label", "open", "foe" or "item"}]."""
+        stash, price, shut = self.stash(), self.price(), self.heat() >= agent.MAX_HEAT
+        souls, out = int(stash.get("souls", 0)), []
+        if not in_match:
+            return out
+        for foe in foes[:2]:
+            left = self.next_dirt(foe, me, owned, clock) is not None
+            label = f"Dirt on {foe} • {price}" if left else f"{foe}: sold out"
+            out.append({"key": "dirt", "label": label, "open": left and not shut and souls >= price, "foe": foe})
+        job = self.book["job"]
+        if job and not job.get("auto"):
+            out.append({"key": "job", "label": f"Job taken: {job['item']}", "open": False, "item": job["item"]})
+        else:
+            item = self._job_item(me, foes, owned)
+            if item:
+                out.append({"key": "job", "label": f"Job: {item} • pays {JOB_PAY}", "open": True, "item": item})
+        if self.book["bet"]:
+            out.append({"key": "bet", "label": f"Bet's on: {BET_WIN} if you win", "open": False})
+        elif can_bet and clock is not None and clock < BET_CLOSES_S:
+            out.append({
+                "key": "bet", "label": f"Bet {agent.DEAL_COST}, win {BET_WIN}",
+                "open": not shut and souls >= agent.DEAL_COST,
+            })
+        return out
+
+    def counter_line(self, in_match: bool) -> str:
+        if not in_match:
+            return "The good stuff comes out when the match starts."
+        if self.heat() >= agent.MAX_HEAT:
+            return self.plain_line("shut")
+        if int(self.stash().get("souls", 0)) < self.price():
+            return self.plain_line("short")
+        return "What'll it be?"
+
+    def buy_dirt(self, foe: str, me: str, owned, clock) -> tuple[str, list[str], dict]:
+        """Returns (title, orders, stash). Charges only when there is something to hand over."""
+        stash, price = self.stash(), self.price()
+        page = self.next_dirt(foe, me, owned, clock)
+        if self.heat() >= agent.MAX_HEAT:
+            return "TOO MUCH HEAT", [self.say("shut")], stash
+        if int(stash.get("souls", 0)) < price:
+            return "SHORT ON SOULS", [self.say("short")], stash
+        if page is None:
+            return "THE BROKER", [f"That's all I've got on {foe}."], stash
+        self.sold.setdefault(foe, []).append(page[0])
+        return f"Dirt on {foe}", page[1], self._pay(-price, 1, tips_bought=1)
+
+    def take_job(self, item: str, auto: bool = False) -> tuple[str, list[str]]:
+        """auto: he gave it out himself, so the next one may replace it."""
+        self.book["job"] = {"item": item, "match_id": self.match_id, "auto": auto}
+        self._save_book()
+        cost = item_price(item)
+        return "ON THE BOOKS", [f"Get {item}{f' ({cost})' if cost else ''}. I pay {JOB_PAY}."]
+
+    def check_job(self, items) -> tuple[str, dict] | None:
+        """(item, stash) when the job's item was just seen on you."""
+        item = self.book["job"].get("item")
+        if not item or item not in items:
+            return None
+        self.book["job"] = {}
+        self._save_book()
+        return item, self._pay(JOB_PAY, -1)
+
+    def place_bet(self) -> tuple[str, list[str], dict]:
+        stash = self.stash()
+        if self.book["bet"] or not self.match_id or int(stash.get("souls", 0)) < agent.DEAL_COST:
+            if self.book["bet"]:
+                return "THE BROKER", ["One bet at a time."], stash
+            return "SHORT ON SOULS", [self.say("short")], stash
+        self.book["bet"] = {"match_id": self.match_id, "stake": agent.DEAL_COST, "at": time.time()}
+        stash = self._pay(-agent.DEAL_COST)
+        self._save_book()
+        return "BET'S ON", [f"Win it and I pay {BET_WIN}."], stash
+
+    def settle_bet(self, match_id: str, won: bool | None) -> tuple[str, dict] | None:
+        """won=None: the result never turned up, so the stake goes back. None when no such bet is open."""
+        bet = self.book["bet"]
+        if not bet or bet["match_id"] != str(match_id):
+            return None
+        self.book["bet"] = {}
+        self._save_book()
+        if won is None:
+            return f"Never heard how it ended. Your {bet['stake']} is back.", self._pay(bet["stake"])
+        if won:
+            return f"You backed yourself. {BET_WIN} Souls.", self._pay(BET_WIN)
+        return f"House wins. {bet['stake']} Souls gone.", self.stash()

@@ -1,0 +1,40 @@
+{
+  "note": "Made-up demo match for 'overlay.py --demo'. Not a real game. Account IDs are placeholders. elapsed_seconds is the game clock when the demo starts.",
+  "match_id": "DEMO",
+  "account_id": 1,
+  "elapsed_seconds": 258,
+  "items": [
+    "Extra Spirit",
+    "Rapid Rounds",
+    "Restorative Shot",
+    "Mystic Burst"
+  ],
+  "heroes": {
+    "63": "Mina",
+    "50": "Pocket",
+    "6": "Abrams",
+    "11": "Dynamo",
+    "2": "Seven",
+    "20": "Ivy",
+    "13": "Haze",
+    "31": "Lash",
+    "15": "Bebop",
+    "7": "Wraith",
+    "1": "Infernus",
+    "3": "Vindicta"
+  },
+  "players": [
+    {"account_id": 1, "team": 0, "assigned_lane": 1, "hero_id": 63},
+    {"account_id": 2, "team": 0, "assigned_lane": 1, "hero_id": 50},
+    {"account_id": 3, "team": 0, "assigned_lane": 4, "hero_id": 6},
+    {"account_id": 4, "team": 0, "assigned_lane": 4, "hero_id": 11},
+    {"account_id": 5, "team": 0, "assigned_lane": 6, "hero_id": 2},
+    {"account_id": 6, "team": 0, "assigned_lane": 6, "hero_id": 20},
+    {"account_id": 7, "team": 1, "assigned_lane": 1, "hero_id": 13},
+    {"account_id": 8, "team": 1, "assigned_lane": 1, "hero_id": 31},
+    {"account_id": 9, "team": 1, "assigned_lane": 4, "hero_id": 15},
+    {"account_id": 10, "team": 1, "assigned_lane": 4, "hero_id": 7},
+    {"account_id": 11, "team": 1, "assigned_lane": 6, "hero_id": 1},
+    {"account_id": 12, "team": 1, "assigned_lane": 6, "hero_id": 3}
+  ]
+}

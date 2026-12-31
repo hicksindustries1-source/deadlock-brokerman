@@ -1,0 +1,1292 @@
+{
+  "meta": "The Broker's calls for the Rift and the Mid-Boss. Checked 2026-12-30 against the current game data on api.deadlock-api.com and the 11-30-2026 patch notes. Items are listed best first. Edit freely, then restart the overlay.",
+  "rift_windows_s": [
+    [
+      600,
+      720
+    ],
+    [
+      960,
+      1200
+    ],
+    [
+      1320,
+      1680
+    ]
+  ],
+  "items": {
+    "Unstoppable": 6400,
+    "Spellbreaker": 6400,
+    "Decay": 3200,
+    "Knockdown": 3200,
+    "Metal Skin": 3200,
+    "Disarming Hex": 3200,
+    "Silence Wave": 3200,
+    "Spirit Resilience": 3200,
+    "Bullet Resilience": 3200,
+    "Dispel Magic": 3200,
+    "Counterspell": 3200,
+    "Weapon Shielding": 1600,
+    "Spirit Shielding": 1600,
+    "Reactive Barrier": 1600,
+    "Healbane": 1600,
+    "Slowing Hex": 1600,
+    "Debuff Reducer": 1600,
+    "Return Fire": 1600
+  },
+  "active_items": [
+    "Unstoppable",
+    "Decay",
+    "Knockdown",
+    "Metal Skin",
+    "Disarming Hex",
+    "Silence Wave",
+    "Dispel Magic",
+    "Slowing Hex",
+    "Return Fire"
+  ],
+  "rarely_bought_note": "Counters a hero's own players almost never buy: under 2% of their matches and under a quarter of what other heroes buy. Oracle+ matches, Nov 30 to Dec 30, 2026. The calls skip these.",
+  "rarely_bought": {
+    "Abrams": [
+      "Decay",
+      "Knockdown",
+      "Weapon Shielding",
+      "Inhibitor"
+    ],
+    "Apollo": [
+      "Decay",
+      "Knockdown",
+      "Inhibitor"
+    ],
+    "Baba": [
+      "Decay",
+      "Silence Wave",
+      "Inhibitor"
+    ],
+    "Bebop": [
+      "Decay",
+      "Weapon Shielding"
+    ],
+    "Billy": [
+      "Decay",
+      "Knockdown",
+      "Weapon Shielding"
+    ],
+    "Calico": [
+      "Decay",
+      "Weapon Shielding",
+      "Return Fire",
+      "Inhibitor"
+    ],
+    "Celeste": [
+      "Decay",
+      "Knockdown",
+      "Silence Wave",
+      "Inhibitor"
+    ],
+    "Deadman Danny": [
+      "Decay",
+      "Return Fire",
+      "Rebuttal",
+      "Witchmail"
+    ],
+    "Drifter": [
+      "Decay",
+      "Knockdown",
+      "Weapon Shielding",
+      "Witchmail"
+    ],
+    "Dynamo": [
+      "Decay",
+      "Counterspell",
+      "Weapon Shielding",
+      "Inhibitor"
+    ],
+    "Graves": [
+      "Decay",
+      "Return Fire",
+      "Witchmail"
+    ],
+    "Grey Talon": [
+      "Unstoppable",
+      "Decay",
+      "Knockdown",
+      "Bullet Resilience",
+      "Weapon Shielding",
+      "Slowing Hex",
+      "Return Fire",
+      "Inhibitor",
+      "Plated Armor",
+      "Witchmail"
+    ],
+    "Haze": [
+      "Decay",
+      "Knockdown",
+      "Disarming Hex",
+      "Bullet Resilience",
+      "Dispel Magic",
+      "Weapon Shielding",
+      "Healbane",
+      "Return Fire",
+      "Rebuttal",
+      "Witchmail"
+    ],
+    "Holliday": [
+      "Unstoppable",
+      "Decay",
+      "Bullet Resilience",
+      "Weapon Shielding",
+      "Return Fire",
+      "Inhibitor",
+      "Witchmail"
+    ],
+    "Infernus": [
+      "Decay",
+      "Knockdown",
+      "Witchmail"
+    ],
+    "Ivy": [
+      "Unstoppable",
+      "Counterspell",
+      "Weapon Shielding",
+      "Spirit Shielding"
+    ],
+    "Kelvin": [
+      "Weapon Shielding",
+      "Spirit Shielding",
+      "Inhibitor"
+    ],
+    "Lady Geist": [
+      "Unstoppable",
+      "Decay",
+      "Knockdown",
+      "Disarming Hex",
+      "Silence Wave",
+      "Weapon Shielding",
+      "Spirit Shielding",
+      "Reactive Barrier",
+      "Slowing Hex",
+      "Inhibitor"
+    ],
+    "Lash": [
+      "Decay",
+      "Knockdown",
+      "Bullet Resilience",
+      "Weapon Shielding",
+      "Spirit Shielding",
+      "Return Fire",
+      "Inhibitor",
+      "Witchmail"
+    ],
+    "McGinnis": [
+      "Decay",
+      "Weapon Shielding"
+    ],
+    "Mina": [
+      "Unstoppable",
+      "Decay",
+      "Knockdown",
+      "Disarming Hex",
+      "Silence Wave",
+      "Spirit Resilience",
+      "Bullet Resilience",
+      "Return Fire",
+      "Inhibitor",
+      "Plated Armor",
+      "Rebuttal",
+      "Witchmail"
+    ],
+    "Mirage": [
+      "Decay",
+      "Knockdown",
+      "Silence Wave",
+      "Weapon Shielding",
+      "Return Fire",
+      "Witchmail"
+    ],
+    "Mo & Krill": [
+      "Counterspell",
+      "Inhibitor"
+    ],
+    "Nurse Harrow": [
+      "Bullet Resilience",
+      "Return Fire",
+      "Inhibitor",
+      "Plated Armor",
+      "Witchmail"
+    ],
+    "Paige": [
+      "Unstoppable",
+      "Bullet Resilience",
+      "Dispel Magic",
+      "Return Fire",
+      "Inhibitor",
+      "Plated Armor",
+      "Witchmail"
+    ],
+    "Paradox": [
+      "Unstoppable",
+      "Decay",
+      "Bullet Resilience",
+      "Weapon Shielding",
+      "Return Fire",
+      "Inhibitor",
+      "Plated Armor",
+      "Witchmail"
+    ],
+    "Pocket": [
+      "Unstoppable",
+      "Decay",
+      "Knockdown",
+      "Metal Skin",
+      "Disarming Hex",
+      "Spirit Resilience",
+      "Bullet Resilience",
+      "Counterspell",
+      "Weapon Shielding",
+      "Slowing Hex",
+      "Return Fire",
+      "Inhibitor",
+      "Plated Armor",
+      "Rebuttal",
+      "Witchmail"
+    ],
+    "Rat King": [
+      "Decay",
+      "Silence Wave",
+      "Weapon Shielding"
+    ],
+    "Rem": [
+      "Unstoppable",
+      "Spellbreaker",
+      "Metal Skin",
+      "Spirit Resilience",
+      "Bullet Resilience",
+      "Dispel Magic",
+      "Counterspell",
+      "Weapon Shielding",
+      "Debuff Reducer",
+      "Return Fire",
+      "Inhibitor",
+      "Plated Armor",
+      "Witchmail"
+    ],
+    "Seven": [
+      "Decay",
+      "Knockdown",
+      "Disarming Hex",
+      "Silence Wave",
+      "Weapon Shielding",
+      "Slowing Hex",
+      "Return Fire",
+      "Inhibitor",
+      "Witchmail"
+    ],
+    "Shiv": [
+      "Knockdown",
+      "Silence Wave",
+      "Inhibitor"
+    ],
+    "Silver": [
+      "Decay"
+    ],
+    "Sinclair": [
+      "Bullet Resilience",
+      "Weapon Shielding",
+      "Return Fire",
+      "Inhibitor",
+      "Plated Armor",
+      "Witchmail"
+    ],
+    "Solomon": [
+      "Unstoppable",
+      "Decay",
+      "Weapon Shielding",
+      "Inhibitor",
+      "Plated Armor"
+    ],
+    "The Doorman": [
+      "Metal Skin",
+      "Bullet Resilience",
+      "Return Fire",
+      "Plated Armor",
+      "Witchmail"
+    ],
+    "Venator": [
+      "Decay",
+      "Knockdown",
+      "Disarming Hex",
+      "Silence Wave",
+      "Weapon Shielding",
+      "Healbane",
+      "Slowing Hex",
+      "Witchmail"
+    ],
+    "Victor": [
+      "Unstoppable",
+      "Decay",
+      "Knockdown",
+      "Disarming Hex",
+      "Silence Wave",
+      "Weapon Shielding",
+      "Slowing Hex",
+      "Inhibitor"
+    ],
+    "Vindicta": [
+      "Knockdown",
+      "Silence Wave",
+      "Bullet Resilience",
+      "Weapon Shielding",
+      "Slowing Hex",
+      "Return Fire",
+      "Inhibitor",
+      "Plated Armor",
+      "Rebuttal",
+      "Witchmail"
+    ],
+    "Violet": [
+      "Unstoppable",
+      "Return Fire",
+      "Inhibitor"
+    ],
+    "Viscous": [
+      "Unstoppable",
+      "Inhibitor"
+    ],
+    "Vyper": [
+      "Decay",
+      "Knockdown",
+      "Disarming Hex",
+      "Witchmail"
+    ],
+    "Warden": [
+      "Decay",
+      "Knockdown",
+      "Disarming Hex",
+      "Silence Wave",
+      "Weapon Shielding"
+    ],
+    "Wraith": [
+      "Decay",
+      "Knockdown",
+      "Disarming Hex",
+      "Silence Wave",
+      "Bullet Resilience",
+      "Slowing Hex",
+      "Return Fire",
+      "Rebuttal",
+      "Witchmail"
+    ],
+    "Yamato": [
+      "Unstoppable",
+      "Decay",
+      "Knockdown",
+      "Inhibitor"
+    ]
+  },
+  "kind_weight": {
+    "urn": {
+      "lockdown": 9,
+      "zone": 8,
+      "pick": 7,
+      "dive": 7,
+      "gun": 6,
+      "snipe": 5
+    },
+    "rift": {
+      "lockdown": 9,
+      "zone": 8,
+      "pick": 7,
+      "dive": 7,
+      "gun": 6,
+      "snipe": 5
+    },
+    "mid": {
+      "lockdown": 10,
+      "zone": 9,
+      "gun": 7,
+      "pick": 6,
+      "dive": 6,
+      "snipe": 4
+    }
+  },
+  "pairs": {
+    "dive": [
+      "{a} and {b} hunt strays. Stay paired.",
+      "Watch your back. {a} and {b} flank.",
+      "Walk in pairs. {a} and {b} prowl."
+    ],
+    "lockdown": [
+      "Spread out. {a} and {b} punish clumps.",
+      "Never stack up on {a} and {b}."
+    ],
+    "pick": [
+      "{a} and {b} grab people. Stay close.",
+      "Don't walk first into {a} and {b}."
+    ],
+    "snipe": [
+      "{a} and {b} shoot long. Hug cover.",
+      "Use cover. {a} and {b} have range."
+    ],
+    "zone": [
+      "Don't stand still for {a} and {b}.",
+      "{a} and {b} cover ground. Stay wide."
+    ],
+    "gun": [
+      "Fight {a} and {b} around corners.",
+      "{a} and {b} want sightlines. Use cover."
+    ]
+  },
+  "openers": {
+    "Abrams": "Seismic Impact",
+    "Baba": "Feed The Birds",
+    "Billy": "Chain Gang",
+    "Dynamo": "Singularity",
+    "Haze": "Bullet Dance",
+    "Infernus": "Concussive Combustion",
+    "Kelvin": "Frozen Shelter",
+    "Lash": "Death Slam",
+    "McGinnis": "Heavy Barrage",
+    "Mina": "Nox Nostra",
+    "Nurse Harrow": "Lurking Terrors",
+    "Paige": "Rallying Charge",
+    "Rat King": "Rule, Ratannia!",
+    "Rem": "Naptime",
+    "Seven": "Storm Cloud",
+    "Viscous": "Goo Ball",
+    "Warden": "Last Stand"
+  },
+  "basics": {
+    "urn": [
+      "Melee the runner. The Urn drops.",
+      "The runner can't parry. Punch first.",
+      "Two run it. One clears ahead."
+    ],
+    "rift": [
+      "Clear the ring first. Then claim.",
+      "One enemy inside blocks your claim.",
+      "Shove your wave, then hold the ring."
+    ],
+    "mid": [
+      "Three crystals. One heavy melee each.",
+      "Track their team before you start.",
+      "Leave someone ready to punch crystals."
+    ]
+  },
+  "last_rift": {
+    "won": [
+      "You took the last one. Same again.",
+      "Last one was yours. Repeat it."
+    ],
+    "lost": [
+      "They took the last one. Get there first.",
+      "Last one was theirs. Go in together."
+    ]
+  },
+  "standing": {
+    "count": ["Nobody", "One", "Two", "Three", "Four", "Five", "Six"],
+    "rift": {
+      "ahead": ["You're {n}k up. Take the ring.", "{n}k ahead. Force the ring."],
+      "behind": ["You're {n}k down. Pick one off.", "{n}k behind. Don't walk in first."],
+      "they_are_down": ["{n} of theirs down. Take the ring.", "{n} down. Get in the ring."],
+      "we_are_down": ["{n} of ours down. Wait."]
+    },
+    "mid": {
+      "ahead": ["You're {n}k up. Take the pit.", "{n}k ahead. Force the pit."],
+      "behind": ["You're {n}k down. Don't start it.", "{n}k behind. Get a pick first."],
+      "they_are_down": ["{n} of theirs down. Pit, now.", "{n} down. Take the pit now."],
+      "we_are_down": ["{n} of ours down. Leave the pit."]
+    }
+  },
+  "heroes": {
+    "Abrams": {
+      "kind": "lockdown",
+      "ability": "Seismic Impact",
+      "lines": [
+        "Abrams drops in. Don't clump.",
+        "Stay off the walls near Abrams."
+      ],
+      "items": [
+        [
+          "Decay",
+          "Decay on Abrams. Less healing."
+        ],
+        [
+          "Reactive Barrier",
+          "Reactive Barrier for the wall stun."
+        ]
+      ]
+    },
+    "Apollo": {
+      "kind": "pick",
+      "ability": "Itani Lo Sahn",
+      "lines": [
+        "Don't line up for Apollo's slash.",
+        "Apollo's slash is long. Spread wide."
+      ],
+      "items": [
+        [
+          "Slowing Hex",
+          "Slowing Hex stops Apollo's lunges."
+        ],
+        [
+          "Spirit Shielding",
+          "Spirit Shielding for Apollo."
+        ]
+      ]
+    },
+    "Baba": {
+      "kind": "lockdown",
+      "ability": "Feed The Birds",
+      "lines": [
+        "Spread out before Baba's birds land.",
+        "Baba hexes groups. Keep your distance."
+      ],
+      "items": []
+    },
+    "Bebop": {
+      "kind": "pick",
+      "ability": "Grapple Arm",
+      "lines": [
+        "Bebop hooks strays. Stay behind cover.",
+        "Hyper Beam sweeps. Break line of sight."
+      ],
+      "items": [
+        [
+          "Knockdown",
+          "Knockdown stops Hyper Beam."
+        ]
+      ]
+    },
+    "Billy": {
+      "kind": "lockdown",
+      "ability": "Chain Gang",
+      "lines": [
+        "Billy chains groups. Break line of sight.",
+        "Stay wide. Billy chains whoever's close."
+      ],
+      "items": [
+        [
+          "Weapon Shielding",
+          "Weapon Shielding for Billy's bat."
+        ],
+        [
+          "Reactive Barrier",
+          "Reactive Barrier for Chain Gang."
+        ]
+      ]
+    },
+    "Calico": {
+      "kind": "dive",
+      "ability": "Return to Shadows",
+      "lines": [
+        "Calico comes from the shadows. Stay paired.",
+        "Watch your back for Calico."
+      ],
+      "items": [
+        [
+          "Slowing Hex",
+          "Slowing Hex. No more running."
+        ],
+        [
+          "Spirit Shielding",
+          "Spirit Shielding for Calico's bombs."
+        ],
+        [
+          "Healbane",
+          "Healbane on Calico."
+        ]
+      ]
+    },
+    "Celeste": {
+      "kind": "zone",
+      "ability": "Shining Wonder",
+      "lines": [
+        "Celeste's orb bounces. Spread out.",
+        "Don't stand close. Celeste's orb bounces."
+      ],
+      "items": [
+        [
+          "Spirit Resilience",
+          "Spirit Resilience for Celeste."
+        ]
+      ]
+    },
+    "Deadman Danny": {
+      "kind": "pick",
+      "ability": "Close The Deal",
+      "lines": [
+        "Danny grabs the wounded. Stay healthy.",
+        "Hurt? Stay away from Danny."
+      ],
+      "items": [
+        [
+          "Knockdown",
+          "Knockdown the jetpack."
+        ],
+        [
+          "Metal Skin",
+          "Metal Skin for Danny."
+        ],
+        [
+          "Bullet Resilience",
+          "Bullet Resilience for Danny."
+        ]
+      ]
+    },
+    "Drifter": {
+      "kind": "dive",
+      "ability": "Eternal Night",
+      "lines": [
+        "Drifter hunts loners. Stay paired.",
+        "Eternal Night? Back up to your team."
+      ],
+      "items": [
+        [
+          "Metal Skin",
+          "Metal Skin for Drifter."
+        ],
+        [
+          "Weapon Shielding",
+          "Weapon Shielding for Drifter."
+        ]
+      ]
+    },
+    "Dynamo": {
+      "kind": "lockdown",
+      "ability": "Singularity",
+      "lines": [
+        "Spread out. Singularity takes a clump.",
+        "Find Dynamo first. Then go in."
+      ],
+      "items": [
+        [
+          "Unstoppable",
+          "Unstoppable before Singularity hits."
+        ],
+        [
+          "Reactive Barrier",
+          "Reactive Barrier for Singularity."
+        ],
+        [
+          "Knockdown",
+          "Knockdown stops Dynamo's Aurora."
+        ]
+      ]
+    },
+    "Graves": {
+      "kind": "zone",
+      "ability": "Borrowed Decree",
+      "lines": [
+        "Don't cross Graves's hands. Go around.",
+        "Graves wants a long fight. Refuse it."
+      ],
+      "items": [
+        [
+          "Disarming Hex",
+          "Disarming Hex on Graves."
+        ]
+      ]
+    },
+    "Grey Talon": {
+      "kind": "snipe",
+      "ability": "Guided Owl",
+      "lines": [
+        "Guided Owl finds clumps. Spread out.",
+        "Talon shoots from range. Hug cover."
+      ],
+      "items": [
+        [
+          "Knockdown",
+          "Knockdown when Talon goes up."
+        ],
+        [
+          "Spirit Shielding",
+          "Spirit Shielding for Charged Shot."
+        ]
+      ]
+    },
+    "Haze": {
+      "kind": "gun",
+      "ability": "Bullet Dance",
+      "lines": [
+        "Bullet Dance needs you close. Back off.",
+        "Haze goes invisible. Stay grouped."
+      ],
+      "items": [
+        [
+          "Metal Skin",
+          "Metal Skin when Bullet Dance starts."
+        ],
+        [
+          "Reactive Barrier",
+          "Reactive Barrier for Sleep Dagger."
+        ]
+      ]
+    },
+    "Holliday": {
+      "kind": "pick",
+      "ability": "Spirit Lasso",
+      "lines": [
+        "Holliday drags one out. Stay close.",
+        "Dodge the Lasso, then fight."
+      ],
+      "items": [
+        [
+          "Reactive Barrier",
+          "Reactive Barrier for the Lasso."
+        ],
+        [
+          "Counterspell",
+          "Counterspell the Lasso."
+        ]
+      ]
+    },
+    "Infernus": {
+      "kind": "lockdown",
+      "ability": "Concussive Combustion",
+      "lines": [
+        "Infernus runs in burning? Back off.",
+        "Infernus blows up on a delay. Leave."
+      ],
+      "items": [
+        [
+          "Dispel Magic",
+          "Dispel Magic puts out Afterburn."
+        ],
+        [
+          "Disarming Hex",
+          "Disarming Hex stops Afterburn stacking."
+        ],
+        [
+          "Unstoppable",
+          "Unstoppable before Infernus blows."
+        ]
+      ]
+    },
+    "Ivy": {
+      "kind": "zone",
+      "ability": "Air Drop",
+      "lines": [
+        "Look up. Ivy drops people in.",
+        "Watch the sky for Ivy."
+      ],
+      "items": [
+        [
+          "Healbane",
+          "Healbane on Ivy."
+        ]
+      ]
+    },
+    "Kelvin": {
+      "kind": "zone",
+      "ability": "Frozen Shelter",
+      "lines": [
+        "Kelvin's dome heals them. Wait it out.",
+        "Dome up? Hold outside, then hit."
+      ],
+      "items": [
+        [
+          "Healbane",
+          "Healbane on Kelvin."
+        ],
+        [
+          "Decay",
+          "Decay on Kelvin. Less healing."
+        ]
+      ]
+    },
+    "Lady Geist": {
+      "kind": "zone",
+      "ability": "Soul Exchange",
+      "lines": [
+        "Low on health, Geist swaps. Finish fast.",
+        "Burst Geist. Don't leave a sliver."
+      ],
+      "items": [
+        [
+          "Silence Wave",
+          "Silence Wave when Geist gets low."
+        ],
+        [
+          "Spirit Resilience",
+          "Spirit Resilience for Geist."
+        ]
+      ]
+    },
+    "Lash": {
+      "kind": "lockdown",
+      "ability": "Death Slam",
+      "lines": [
+        "Lash above? Break line of sight.",
+        "Lash lifts groups. Spread out."
+      ],
+      "items": [
+        [
+          "Counterspell",
+          "Counterspell the Death Slam."
+        ],
+        [
+          "Unstoppable",
+          "Unstoppable before Death Slam."
+        ],
+        [
+          "Knockdown",
+          "Knockdown when Lash goes up."
+        ],
+        [
+          "Reactive Barrier",
+          "Reactive Barrier for Death Slam."
+        ]
+      ]
+    },
+    "McGinnis": {
+      "kind": "zone",
+      "ability": "Heavy Barrage",
+      "lines": [
+        "Barrage coming? Step out, then return.",
+        "Shoot the turrets before you step in."
+      ],
+      "items": [
+        [
+          "Knockdown",
+          "Knockdown McGinnis during Heavy Barrage."
+        ]
+      ]
+    },
+    "Mina": {
+      "kind": "dive",
+      "ability": "Nox Nostra",
+      "lines": [
+        "Bats mean silence. Cast before they land.",
+        "Mina picks off strays. Stay paired."
+      ],
+      "items": [
+        [
+          "Slowing Hex",
+          "Slowing Hex stops Mina's escape."
+        ],
+        [
+          "Spirit Shielding",
+          "Spirit Shielding for Mina's bite."
+        ],
+        [
+          "Reactive Barrier",
+          "Reactive Barrier for Mina's silence."
+        ]
+      ]
+    },
+    "Mirage": {
+      "kind": "dive",
+      "ability": "Traveler",
+      "lines": [
+        "Mirage teleports in. Shoot to stop it.",
+        "Mirage missing? Expect a teleport."
+      ],
+      "items": [
+        [
+          "Dispel Magic",
+          "Dispel Magic wipes the marks."
+        ],
+        [
+          "Slowing Hex",
+          "Slowing Hex on Mirage."
+        ],
+        [
+          "Healbane",
+          "Healbane on Mirage."
+        ]
+      ]
+    },
+    "Mo & Krill": {
+      "kind": "pick",
+      "ability": "Combo",
+      "lines": [
+        "Mo holds one of you. Stay close.",
+        "See dirt moving? That's Mo. Group up."
+      ],
+      "items": [
+        [
+          "Reactive Barrier",
+          "Reactive Barrier for Combo."
+        ],
+        [
+          "Decay",
+          "Decay on Mo. Less healing."
+        ]
+      ]
+    },
+    "Nurse Harrow": {
+      "kind": "lockdown",
+      "ability": "Lurking Terrors",
+      "lines": [
+        "Harrow opens the bag? Look away.",
+        "Turn your back on Harrow's bag."
+      ],
+      "items": [
+        [
+          "Healbane",
+          "Healbane on Nurse Harrow."
+        ],
+        [
+          "Knockdown",
+          "Knockdown stops Lurking Terrors."
+        ]
+      ]
+    },
+    "Paige": {
+      "kind": "zone",
+      "ability": "Rallying Charge",
+      "lines": [
+        "Paige roots groups. Keep moving.",
+        "Step off Paige's circle. It roots."
+      ],
+      "items": [
+        [
+          "Dispel Magic",
+          "Dispel Magic breaks Paige's root."
+        ],
+        [
+          "Counterspell",
+          "Counterspell Paige's root."
+        ]
+      ]
+    },
+    "Paradox": {
+      "kind": "pick",
+      "ability": "Paradoxical Swap",
+      "lines": [
+        "Paradox swaps one out. Stay close.",
+        "Don't stand alone near Paradox."
+      ],
+      "items": [
+        [
+          "Debuff Reducer",
+          "Debuff Reducer. Never stand alone."
+        ],
+        [
+          "Spirit Shielding",
+          "Spirit Shielding for the Carbine."
+        ]
+      ]
+    },
+    "Pocket": {
+      "kind": "zone",
+      "ability": "Affliction",
+      "lines": [
+        "Pocket hits everyone close. Spread out.",
+        "Suitcase means burst. Step back."
+      ],
+      "items": [
+        [
+          "Slowing Hex",
+          "Slowing Hex stops Flying Cloak."
+        ],
+        [
+          "Spirit Shielding",
+          "Spirit Shielding for Pocket."
+        ]
+      ]
+    },
+    "Rat King": {
+      "kind": "zone",
+      "ability": "Rule, Ratannia!",
+      "lines": [
+        "Fight Rat King away from the banner.",
+        "Banner down? Back off and wait."
+      ],
+      "items": [
+        [
+          "Metal Skin",
+          "Metal Skin for Rat King."
+        ],
+        [
+          "Disarming Hex",
+          "Disarming Hex on Rat King."
+        ]
+      ]
+    },
+    "Rem": {
+      "kind": "lockdown",
+      "ability": "Naptime",
+      "lines": [
+        "Rem's gaze goes through walls. Move.",
+        "Get out of Rem's gaze. It sleeps."
+      ],
+      "items": [
+        [
+          "Reactive Barrier",
+          "Reactive Barrier for Naptime."
+        ],
+        [
+          "Healbane",
+          "Healbane on Rem."
+        ]
+      ]
+    },
+    "Seven": {
+      "kind": "zone",
+      "ability": "Storm Cloud",
+      "lines": [
+        "Storm Cloud needs sight. Use cover.",
+        "Storm Cloud up? Get behind something."
+      ],
+      "items": [
+        [
+          "Knockdown",
+          "Knockdown stops Storm Cloud."
+        ],
+        [
+          "Spellbreaker",
+          "Spellbreaker for Seven."
+        ]
+      ]
+    },
+    "Shiv": {
+      "kind": "dive",
+      "ability": "Killing Blow",
+      "lines": [
+        "Shiv executes the wounded. Leave when low.",
+        "Low on health? Stay clear of Shiv."
+      ],
+      "items": [
+        [
+          "Dispel Magic",
+          "Dispel Magic clears Shiv's bleed."
+        ],
+        [
+          "Slowing Hex",
+          "Slowing Hex on Shiv."
+        ]
+      ]
+    },
+    "Silver": {
+      "kind": "gun",
+      "ability": "Lycan Curse",
+      "lines": [
+        "Wolf form? Back off till it ends.",
+        "Don't feed the wolf. Kite Silver."
+      ],
+      "items": [
+        [
+          "Metal Skin",
+          "Metal Skin for Silver."
+        ],
+        [
+          "Disarming Hex",
+          "Disarming Hex on Silver."
+        ],
+        [
+          "Weapon Shielding",
+          "Weapon Shielding for Silver."
+        ]
+      ]
+    },
+    "Sinclair": {
+      "kind": "pick",
+      "ability": "Audience Participation",
+      "lines": [
+        "Sinclair copies ults. Expect yours back.",
+        "Rabbit Hex hits groups. Spread out."
+      ],
+      "items": [
+        [
+          "Spirit Shielding",
+          "Spirit Shielding. Dodge the bolt's return."
+        ],
+        [
+          "Counterspell",
+          "Counterspell Rabbit Hex."
+        ]
+      ]
+    },
+    "Solomon": {
+      "kind": "zone",
+      "ability": "Develop Queen",
+      "lines": [
+        "Stay off Solomon's squares.",
+        "Solomon's rooks root. Step aside."
+      ],
+      "items": [
+        [
+          "Counterspell",
+          "Counterspell Solomon's rooks."
+        ],
+        [
+          "Dispel Magic",
+          "Dispel Magic breaks the rook root."
+        ]
+      ]
+    },
+    "The Doorman": {
+      "kind": "pick",
+      "ability": "Hotel Guest",
+      "lines": [
+        "Doorman removes one. Bring a partner.",
+        "Never go solo. Doorman removes people."
+      ],
+      "items": []
+    },
+    "Venator": {
+      "kind": "gun",
+      "ability": "Ira Domini",
+      "lines": [
+        "Venator executes the low. Hug cover.",
+        "Ira Domini up? Break line of sight."
+      ],
+      "items": [
+        [
+          "Bullet Resilience",
+          "Bullet Resilience. Watch for traps."
+        ],
+        [
+          "Disarming Hex",
+          "Disarming Hex during Ira Domini."
+        ],
+        [
+          "Metal Skin",
+          "Metal Skin for Ira Domini."
+        ]
+      ]
+    },
+    "Victor": {
+      "kind": "zone",
+      "ability": "Shocking Reanimation",
+      "lines": [
+        "Victor gets back up. Step away first.",
+        "Kill Victor, then clear the area."
+      ],
+      "items": [
+        [
+          "Healbane",
+          "Healbane on Victor."
+        ],
+        [
+          "Decay",
+          "Decay on Victor. Less healing."
+        ]
+      ]
+    },
+    "Vindicta": {
+      "kind": "snipe",
+      "ability": "Assassinate",
+      "lines": [
+        "Vindicta finishes the low. Hug cover.",
+        "Look up. Vindicta wants the angle."
+      ],
+      "items": [
+        [
+          "Knockdown",
+          "Knockdown when Vindicta flies."
+        ],
+        [
+          "Spirit Shielding",
+          "Spirit Shielding for Vindicta."
+        ]
+      ]
+    },
+    "Violet": {
+      "kind": "lockdown",
+      "ability": "Abstract Landscape",
+      "lines": [
+        "Violet's ink silences leavers. Stay out.",
+        "Break Violet's line of sight."
+      ],
+      "items": []
+    },
+    "Viscous": {
+      "kind": "lockdown",
+      "ability": "Goo Ball",
+      "lines": [
+        "Goo Ball rolling? Clear out, come back.",
+        "Hold your ground after Goo Ball."
+      ],
+      "items": [
+        [
+          "Reactive Barrier",
+          "Reactive Barrier for Goo Ball."
+        ]
+      ]
+    },
+    "Vyper": {
+      "kind": "dive",
+      "ability": "Petrifying Bola",
+      "lines": [
+        "Dodge Vyper's Bola. Direct hits petrify.",
+        "Vyper slides in low. Watch the ramps."
+      ],
+      "items": [
+        [
+          "Return Fire",
+          "Return Fire, then Metal Skin."
+        ],
+        [
+          "Weapon Shielding",
+          "Weapon Shielding for Vyper's gun."
+        ],
+        [
+          "Spirit Shielding",
+          "Spirit Shielding for Vyper's venom."
+        ]
+      ]
+    },
+    "Warden": {
+      "kind": "lockdown",
+      "ability": "Last Stand",
+      "lines": [
+        "Warden charging up? Walk away.",
+        "Last Stand heals off you. Leave."
+      ],
+      "items": [
+        [
+          "Unstoppable",
+          "Unstoppable before Binding Word."
+        ],
+        [
+          "Dispel Magic",
+          "Dispel Magic breaks Binding Word."
+        ]
+      ]
+    },
+    "Wraith": {
+      "kind": "pick",
+      "ability": "Telekinesis",
+      "lines": [
+        "Wraith lifts one of you. Stay close.",
+        "Wraith wants you alone. Group up."
+      ],
+      "items": [
+        [
+          "Reactive Barrier",
+          "Reactive Barrier beats Telekinesis."
+        ],
+        [
+          "Knockdown",
+          "Knockdown on Wraith."
+        ],
+        [
+          "Slowing Hex",
+          "Slowing Hex on Wraith."
+        ]
+      ]
+    },
+    "Yamato": {
+      "kind": "dive",
+      "ability": "Shadow Transformation",
+      "lines": [
+        "Shadow form? Run till it ends.",
+        "Yamato dives the back. Stay paired."
+      ],
+      "items": [
+        [
+          "Spirit Shielding",
+          "Spirit Shielding for Yamato."
+        ],
+        [
+          "Decay",
+          "Decay on Yamato. Less healing."
+        ]
+      ]
+    }
+  }
+}

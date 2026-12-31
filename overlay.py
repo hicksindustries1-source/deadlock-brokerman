@@ -1,0 +1,2099 @@
+import ctypes
+import html
+import json
+import os
+import re
+import sys
+import threading
+import time
+import traceback
+from pathlib import Path
+
+from live_api import (
+    MATCH_PHASES,
+    GameStateReader,
+    TopBarReader,
+    build_current_match,
+    detect_items_in_slots,
+    detect_logged_in_steam32_id,
+    fetch_active_match,
+    fetch_listed_match,
+    load_demo_match,
+    get_api_status,
+    get_steam_match_history,
+    grab_deadlock_frame,
+    ocr_loading_hero_from_screen,
+    normalize_steam32_id,
+    write_json,
+)
+
+import cv2  # after live_api, which limits how many cores it may use
+
+from fight_calls import DATA as FIGHT_DATA, build_fight_call, call_order
+from broker_auto import AutoPilot
+from broker_manners import is_about_the_match, is_feeling
+from broker_deals import JOB_PAY, LOST_BET_S, RIFT_PAY, TAGS, BackRoom, answers_to, item_price, next_buy, read_tag
+from agent import (
+    GAME_DATA,
+    MAP_SUBJECT,
+    _parse_hero_names,
+    _validate_intel,
+    build_matchup_card,
+    get_steam_ledger_summary,
+    get_stash_status,
+    submit_match_intel,
+)
+
+# Prefer PyQt6, while supporting common Qt6/Qt5 installations used on Windows.
+try:
+    from PyQt6.QtCore import Qt, QPoint, QTimer, pyqtSignal, QObject, QPropertyAnimation, QEasingCurve
+    from PyQt6.QtGui import QPixmap, QPainter, QColor
+    from PyQt6.QtWidgets import (
+        QApplication, QWidget, QVBoxLayout, QHBoxLayout,
+        QLabel, QPushButton, QLineEdit, QGraphicsOpacityEffect
+    )
+    _WindowType = Qt.WindowType
+    _WidgetAttribute = Qt.WidgetAttribute
+    _EasingType = QEasingCurve.Type
+    _AspectRatio = Qt.AspectRatioMode.KeepAspectRatio
+    _AspectExpand = Qt.AspectRatioMode.KeepAspectRatioByExpanding
+    _Transform = Qt.TransformationMode.SmoothTransformation
+    _AlignTop = Qt.AlignmentFlag.AlignTop
+    _PlainText = Qt.TextFormat.PlainText
+    _AntiAlias = QPainter.RenderHint.Antialiasing
+except ImportError:
+    try:
+        from PySide6.QtCore import Qt, QPoint, QTimer, Signal as pyqtSignal, QObject, QPropertyAnimation, QEasingCurve
+        from PySide6.QtGui import QPixmap, QPainter, QColor
+        from PySide6.QtWidgets import (
+            QApplication, QWidget, QVBoxLayout, QHBoxLayout,
+            QLabel, QPushButton, QLineEdit, QGraphicsOpacityEffect
+        )
+        _WindowType = Qt.WindowType
+        _WidgetAttribute = Qt.WidgetAttribute
+        _EasingType = QEasingCurve.Type
+        _AspectRatio = Qt.AspectRatioMode.KeepAspectRatio
+        _AspectExpand = Qt.AspectRatioMode.KeepAspectRatioByExpanding
+        _Transform = Qt.TransformationMode.SmoothTransformation
+        _AlignTop = Qt.AlignmentFlag.AlignTop
+        _PlainText = Qt.TextFormat.PlainText
+        _AntiAlias = QPainter.RenderHint.Antialiasing
+    except ImportError:
+        from PyQt5.QtCore import Qt, QPoint, QTimer, pyqtSignal, QObject, QPropertyAnimation, QEasingCurve
+        from PyQt5.QtGui import QPixmap, QPainter, QColor
+        from PyQt5.QtWidgets import (
+            QApplication, QWidget, QVBoxLayout, QHBoxLayout,
+            QLabel, QPushButton, QLineEdit, QGraphicsOpacityEffect
+        )
+        _WindowType = Qt
+        _WidgetAttribute = Qt
+        _EasingType = QEasingCurve
+        _AspectRatio = Qt.KeepAspectRatio
+        _AspectExpand = Qt.KeepAspectRatioByExpanding
+        _Transform = Qt.SmoothTransformation
+        _AlignTop = Qt.AlignTop
+        _PlainText = Qt.PlainText
+        _AntiAlias = QPainter.Antialiasing
+
+import broker_style as style  # after Qt: it uses the binding loaded above
+
+ASSETS_DIR = Path(__file__).resolve().parent / "assets"
+SHOP_WATERMARK = ASSETS_DIR / "shop_watermark.jpg"
+BROKER_CUTOUT = ASSETS_DIR / "broker_cutout.jpg"
+
+TOAST_MAX_WORDS = 90  # fits counters for both lane enemies
+TOAST_MS_PER_WORD = 280
+PANEL_MARGIN = 20
+QUICK_CARD_MS = 8000
+MATCHUP_CARD_MS = 20000
+FIGHT_CALL_MS = 9000
+AUTO_LOOK_MS = 2000   # how often he checks whether there is something to say by himself
+STRIP_STEP_MS = 600   # how long each face stays lit while you hold the key
+STRIP_FIRST_MS = 800  # the first one a little longer, to find it
+# Lets fight calls use souls and deaths read off the top bar. Off until it is checked against
+# more real match screenshots: so far it was measured on one.
+READ_STANDING = False
+STANDING_WAIT_MS = 400  # a call never waits longer than this for the reading
+
+PLACE_FILE = Path(__file__).resolve().parent / "broker_place.json"  # where the user dragged him to
+ERROR_LOG = Path(__file__).resolve().parent / "overlay_errors.log"
+ERROR_LOG_MAX_BYTES = 200_000
+
+# Windows virtual key codes
+HOTKEYS = {"F6": 0x75, "F8": 0x77, "F9": 0x78, "F10": 0x79}
+VK_ALT = 0x12
+HOTKEY_POLL_S = 0.02
+HOLD_KEY, HOLD_S = "F9", 0.45  # a tap asks, holding it this long sells
+# After this many looks at a running match with a face still unknown, one picture of the bar is
+# saved, so a skin, a wrong size or a wrong colour can be found. It stays on this PC.
+TOPBAR_DEBUG = Path(__file__).resolve().parent / "topbar_debug.png"
+TOPBAR_DEBUG_AFTER = 20
+BET_WAITS_S = (20, 40, 60, 120)  # the public API lists a match a while after it ends
+RIFT_WINDOWS = FIGHT_DATA.get("rift_windows_s", [])
+RIFT_ASK_S = 300  # how long he asks who took the Rift
+
+# Seconds on the match clock, title, line. Checked 2026-12-30 against the game's own data and the
+# 11-30-2026 patch. The Mid-Boss is up from 0:00, and the Rift opens at a random moment inside its
+# window. A line of None is a fight call, built from the teams when its moment comes.
+MATCH_CALLS = [
+    (0,    "THE BROKER",  "Clock's running, kid."),
+    (270,  "THE BROKER",  "Buffs in thirty. Move."),
+    (450,  "THE BROKER",  "Sinner's opens in thirty."),
+    (480,  "THE BROKER",  "Split up. Sharing costs souls now."),
+    (540,  "THE BROKER",  "Urn and buffs in one minute."),
+    (585,  "rift", None),
+    (840,  "THE BROKER",  "Urn and buffs in one minute."),
+    (945,  "rift", None),
+    (1140, "THE BROKER",  "Urn and buffs in one minute."),
+    (1260, "mid", None),
+    (1305, "rift", None),
+    (1440, "THE BROKER",  "Urn and buffs in one minute."),
+    (1650, "mid", None),
+    (1740, "THE BROKER",  "Urn and buffs in one minute."),
+    (2040, "THE BROKER",  "Urn and buffs in one minute."),
+]
+SHOP_DOOR = "DeadlockBrokermanOverlay"  # name one running copy answers to
+
+SHOP_ITEM_PATTERN = re.compile(
+    r"\b(" + "|".join(
+        re.escape(item)
+        for item in sorted(
+            (i for items in GAME_DATA.get("shop_items", {}).values() for i in items), key=len, reverse=True
+        )
+    ) + r")\b"
+    if GAME_DATA.get("shop_items") else r"((?!))"  # no item list: match nothing
+)
+
+
+def log_error(kind, value, tb):
+    """
+    pythonw has no console, and Qt closes the whole program on an unhandled error in a slot.
+    With this as the hook, the error lands in overlay_errors.log and the overlay stays up.
+    """
+    text = "".join(traceback.format_exception(kind, value, tb))
+    print(text, flush=True)
+    try:
+        too_big = ERROR_LOG.exists() and ERROR_LOG.stat().st_size > ERROR_LOG_MAX_BYTES
+        with open(ERROR_LOG, "w" if too_big else "a", encoding="utf-8") as f:  # start over, keep the newest
+            f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')}\n{text}\n")
+    except OSError:
+        pass
+
+
+def _global_point(event):
+    return event.globalPosition().toPoint() if hasattr(event, "globalPosition") else event.globalPos()
+
+
+class OverlayBridge(QObject):
+    """Safely bridges background threads & global hotkeys to the Qt UI thread."""
+    toggle_panel = pyqtSignal()
+    trigger_matchup = pyqtSignal()
+    hold_started = pyqtSignal()
+    hold_ended = pyqtSignal()
+    trigger_toast = pyqtSignal(str, str)
+    trigger_fight_call = pyqtSignal()
+    restart_clock = pyqtSignal()
+    fight_call_due = pyqtSignal(str, int)
+    standing_seen = pyqtSignal(int, dict)
+    steam_status_ready = pyqtSignal(str)
+    match_detected = pyqtSignal(dict)
+    game_state_changed = pyqtSignal(dict)
+    teams_seen = pyqtSignal(dict)
+    items_detected = pyqtSignal(list)
+    status_changed = pyqtSignal(str, str)
+    intel_result = pyqtSignal(str, dict)
+    stash_changed = pyqtSignal(dict)
+    bet_settled = pyqtSignal(str, int)
+
+
+def _screen_area(near=None):
+    """Usable area of the screen this rectangle is on, else of the main screen."""
+    screen = QApplication.screenAt(near.center()) if near is not None else None
+    return (screen or QApplication.primaryScreen()).availableGeometry()
+
+
+class NoirPanel(QWidget):
+    """Panel that blends the desaturated Chinatown shop watermark smoothly behind the UI."""
+    def __init__(self, img_path: Path, parent=None):
+        super().__init__(parent)
+        self._bg_pix = QPixmap(str(img_path)) if img_path.exists() else QPixmap()
+        if not self._bg_pix.isNull():
+            img = self._bg_pix.toImage()
+            gray_fmt = img.Format.Format_Grayscale8 if hasattr(img, "Format") else 24
+            self._bg_pix = QPixmap.fromImage(img.convertToFormat(gray_fmt))
+        self._scaled = QPixmap()  # for the current panel size; it is repainted with every letter typed
+        self._scaled_for = None
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setRenderHint(_AntiAlias)
+
+        rect = self.rect()
+        style.draw_paper(self, painter, seed=2)
+
+        # Subtle monochrome watermark stretched gently across the background
+        if not self._bg_pix.isNull():
+            painter.save()
+            painter.setOpacity(0.10)  # Tweak 0.05–0.20 to taste
+            painter.setClipRect(rect.adjusted(8, 8, -8, -8))  # inside the torn edge
+            if self._scaled_for != rect.size():
+                self._scaled_for = rect.size()
+                self._scaled = self._bg_pix.scaled(rect.size(), _AspectExpand, _Transform)
+            scaled = self._scaled
+            x = (rect.width() - scaled.width()) // 2
+            y = (rect.height() - scaled.height()) // 2
+            painter.drawPixmap(x, y, scaled)
+            painter.restore()
+
+        super().paintEvent(event)
+
+
+class LoreToast(QWidget):
+    """Click-through, auto-fading card sitting cleanly below the main panel."""
+    def __init__(self):
+        super().__init__()
+        self.anchor_widget = None
+        self.card_widget = None
+        self.is_showing_orders = False
+        self._aside = ""  # for the next card only
+
+        self.setWindowFlags(
+            _WindowType.FramelessWindowHint
+            | _WindowType.WindowStaysOnTopHint
+            | _WindowType.Tool
+            | _WindowType.WindowTransparentForInput
+        )
+        self.setAttribute(_WidgetAttribute.WA_TranslucentBackground)
+        self.setAttribute(_WidgetAttribute.WA_ShowWithoutActivating)
+        self.setFixedWidth(400)
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+
+        self.card = style.Paper(seed=1)
+
+        card_row = QHBoxLayout(self.card)
+        card_row.setContentsMargins(18, 14, 18, 14)
+        card_row.setSpacing(12)
+        card_row.setAlignment(_AlignTop)
+
+        if BROKER_CUTOUT.exists():
+            self.broker_pic = QLabel()
+            pix = QPixmap(str(BROKER_CUTOUT)).scaled(64, 64, _AspectRatio, _Transform)
+            self.broker_pic.setPixmap(pix)
+            self.broker_pic.setFixedSize(pix.size())
+            card_row.addWidget(self.broker_pic)
+
+        text_col = QVBoxLayout()
+        text_col.setSpacing(3)
+
+        self.title_label = style.Poster("THE BROKER")
+
+        self.body_label = style.OrderLabel(SHOP_ITEM_PATTERN)
+        self.body_label.setWordWrap(True)
+        self.body_label.setStyleSheet(style.text_css(15))
+
+        text_col.addWidget(self.title_label)
+        text_col.addWidget(self.body_label)
+        self.aside_label = QLabel("")  # his remark, small, always under the tip
+        self.aside_label.setTextFormat(_PlainText)
+        self.aside_label.setWordWrap(True)
+        self.aside_label.setStyleSheet(style.text_css(13, style.FADED))
+        self.aside_label.hide()
+        text_col.addWidget(self.aside_label)
+        card_row.addLayout(text_col, stretch=1)
+
+        layout.addWidget(self.card)
+
+        self.opacity_effect = QGraphicsOpacityEffect(self)
+        self.setGraphicsEffect(self.opacity_effect)
+
+        self.fade_anim = QPropertyAnimation(self.opacity_effect, b"opacity")
+        self.fade_anim.setDuration(250)
+        self.fade_anim.setEasingCurve(_EasingType.InOutQuad)
+        self.fade_anim.finished.connect(self._hide_after_fade)
+
+        self.hide_timer = QTimer(self)
+        self.hide_timer.setSingleShot(True)
+        self.hide_timer.timeout.connect(self.fade_out)
+
+    def show_orders(self, title: str, orders: list[str], aside: str = ""):
+        """A fight call: one or two short orders, one per line, in larger type."""
+        self._aside = aside
+        self.show_insight(title, orders[0], FIGHT_CALL_MS, orders[1:])
+
+    def show_insight(self, title: str, message: str, duration_ms: int = 6000, more_lines: list[str] | None = None):
+        clean = " ".join(str(message).replace("\n", " ").split())
+        words = clean.split()
+        short_msg = " ".join(words[:TOAST_MAX_WORDS]) + ("..." if len(words) > TOAST_MAX_WORDS else "")
+        duration_ms = max(duration_ms, min(len(words), TOAST_MAX_WORDS) * TOAST_MS_PER_WORD)
+
+        self.title_label.setText(str(title).upper())
+        big = self.is_showing_orders = more_lines is not None
+        self.body_label.setStyleSheet(style.text_css(18 if big else 15))
+        self.body_label.setText("\n".join([short_msg] + (more_lines or [])))
+
+        text_width = self.width() - (18 + 18 + 64 + 12)
+        self.body_label.setFixedWidth(text_width)
+        self.body_label.adjustSize()
+        aside, self._aside = self._aside, ""
+        self.aside_label.setVisible(bool(aside))
+        aside_h = 0
+        if aside:
+            self.aside_label.setText(aside)
+            self.aside_label.setFixedWidth(text_width)
+            aside_h = self.aside_label.heightForWidth(text_width)
+            self.aside_label.setFixedHeight(aside_h)
+            aside_h += 3  # the gap above it
+
+        needed_h = max(88, self.title_label.sizeHint().height() + self.body_label.height() + aside_h + 34)
+        self.card.setMinimumHeight(needed_h)
+        self.setMinimumHeight(needed_h)
+        self.adjustSize()
+
+        self.avoid_card()
+        self.show()
+        self.fade_anim.stop()
+        self.fade_anim.setStartValue(0.0)
+        self.fade_anim.setEndValue(1.0)
+        self.fade_anim.start()
+        self.hide_timer.start(duration_ms)
+
+    def avoid_card(self):
+        """Sit under the overlay, or in the nearest spot on screen that covers neither it nor the F9 card."""
+        gap = 14
+        taken = [
+            w.frameGeometry() for w in (self.anchor_widget, self.card_widget) if w is not None and w.isVisible()
+        ]
+        corner = taken[0] if taken else None
+        screen = _screen_area(corner)
+        width, height = self.width(), self.height()
+        right_x = screen.right() - width - 24
+        spots = [] if corner else [(right_x, screen.top() + 110)]
+        for area in taken:
+            x = area.right() + 1 - width
+            spots += [(x, area.bottom() + gap)]
+        for area in taken:
+            spots += [(area.left() - width - gap, area.top()), (area.right() + gap, area.top())]
+
+        def _clamped(spot):
+            x = max(screen.left() + 12, min(spot[0], screen.right() - width - 12))
+            return x, max(screen.top() + 12, min(spot[1], screen.bottom() - height - 12))
+
+        def _is_free(spot):
+            place = self.geometry()
+            place.moveTo(*spot)
+            return not any(place.intersects(area) for area in taken)
+
+        spots = [_clamped(spot) for spot in spots]
+        free = next((spot for spot in spots if _is_free(spot)), None)
+        if free is None and corner:  # no room for all three: never cover the buttons
+            taken = [corner]
+            free = next((spot for spot in spots if _is_free(spot)), None)
+        self.move(*(free or spots[0]))
+
+    def fade_out(self):
+        self.hide_timer.stop()
+        self.fade_anim.stop()
+        self.fade_anim.setStartValue(1.0)
+        self.fade_anim.setEndValue(0.0)
+        self.fade_anim.start()
+
+    def _hide_after_fade(self):
+        if self.fade_anim.endValue() == 0.0:
+            self.hide()
+
+
+class MatchupCard(QWidget):
+    """Click-through F9 card from local data. First press: one order per enemy. Second: the full play."""
+    def __init__(self, anchor_widget: QWidget):
+        super().__init__()
+        self.anchor_widget = anchor_widget
+        self._quick_html = ""
+        self._about = None
+        self._stage = "hidden"  # hidden -> quick -> full -> hidden
+        self._pic = None
+
+        self.setWindowFlags(
+            _WindowType.FramelessWindowHint
+            | _WindowType.WindowStaysOnTopHint
+            | _WindowType.Tool
+            | _WindowType.WindowTransparentForInput
+        )
+        self.setAttribute(_WidgetAttribute.WA_TranslucentBackground)
+        self.setAttribute(_WidgetAttribute.WA_ShowWithoutActivating)
+        self.setFixedWidth(400)
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        self.card = style.Paper(seed=4)
+        layout.addWidget(self.card)
+
+        text_w = self.width() - 40
+        column = QVBoxLayout(self.card)
+        column.setContentsMargins(20, 14, 20, 14)
+        column.setSpacing(8)
+        top_row = QHBoxLayout()
+        top_row.setSpacing(10)
+        self.head = QLabel("")
+        self.head.setStyleSheet(style.text_css(17))
+        self.head.setWordWrap(True)
+        self.head.setFixedWidth(text_w)
+        if BROKER_CUTOUT.exists():
+            pic = QLabel()
+            pix = QPixmap(str(BROKER_CUTOUT)).scaled(56, 56, _AspectRatio, _Transform)
+            pic.setPixmap(pix)
+            pic.setFixedSize(pix.size())
+            top_row.addWidget(pic)
+            self._pic = pic
+            self.head.setFixedWidth(text_w - pix.width() - 10)
+        top_row.addWidget(self.head)
+        self.body = QLabel("")
+        self.body.setWordWrap(True)
+        self.body.setStyleSheet(style.text_css(13))
+        self.body.setAlignment(_AlignTop)
+        self.body.setFixedWidth(text_w)
+        column.addLayout(top_row)
+        column.addWidget(self.body)
+
+        self.hide_timer = QTimer(self)
+        self.hide_timer.setSingleShot(True)
+        self.hide_timer.timeout.connect(self._dismiss)
+
+    def dismiss(self):
+        self._dismiss()
+
+    def _dismiss(self):
+        self.hide_timer.stop()
+        self._stage = "hidden"
+        self.hide()
+
+    def warm_up(self, card: dict):
+        """Loads the faces, icons and lettering ahead, so the first press of a match is as fast as any."""
+        if self._stage == "hidden":
+            self.body.setText(self._to_quick_html(card))
+            self.body.grab()
+
+    def _to_quick_html(self, card: dict) -> str:
+        """One short order per lane enemy: their face, what to do, and the item to look for."""
+        dpr = self.devicePixelRatioF()
+        notes = card.get("notes") or {}
+
+        def _row(name: str, order: str) -> str:
+            item = next(iter(SHOP_ITEM_PATTERN.findall(order)), "")
+            face, icon = style.picture(name, 46, dpr), style.picture(item, 34, dpr) if item else ""
+            cells = [
+                f'<td width="54" valign="middle">{face}</td>' if face else "",
+                f'<td valign="middle" style="font-size:17px;">'
+                f'<span style="font-size:13px;">{style.paint(name, style.DANGER)}'
+                f'{style.paint(" • " + notes[name], style.FADED) if notes.get(name) else ""}</span><br>'
+                f'{style.paint_items(order, SHOP_ITEM_PATTERN)}</td>',
+                f'<td width="40" align="right" valign="middle">{icon}</td>' if icon else "",
+            ]
+            return f'<table width="100%" cellspacing="0" cellpadding="2"><tr>{"".join(cells)}</tr></table>'
+
+        rows = [_row(name, order) for name, order in card["quick"]]
+        rows += [_row(name, "Not in my ledger.") for name in card["enemies_missing"][:2]]
+        if not rows and card.get("unseen"):
+            rows.append('<p style="margin:0 0 4px 0; font-size:17px;">Can\'t see their faces yet.</p>')
+        item, cost = card.get("next_buy") or ("", 0)
+        if item:
+            icon = style.picture(item, 34, dpr)
+            rows.append(
+                '<table width="100%" cellspacing="0" cellpadding="2"><tr><td valign="middle" style="font-size:15px;">'
+                f'<span style="color:{style.FADED};">Next buy</span> {style.paint_items(item, SHOP_ITEM_PATTERN)}'
+                f'{f" ({cost})" if cost else ""}</td>'
+                + (f'<td width="40" align="right" valign="middle">{icon}</td>' if icon else "") + "</tr></table>"
+            )
+        if rows and card.get("aside"):  # his remark, small, always under the tips
+            rows.append(
+                f'<p style="margin:5px 2px 0 2px; font-size:13px; color:{style.FADED};">'
+                f'{html.escape(card["aside"])}</p>'
+            )
+        return "".join(rows) or '<p style="margin:0; font-size:17px;">Pick a hero. Then ask me.</p>'
+
+    @staticmethod
+    def _to_html(card: dict) -> tuple[str, str]:
+        """(what he says next to his picture, the rest of it)"""
+        red, dim = style.DANGER, style.FADED
+
+        _paint = style.paint
+
+        def _say(text: str, gap: int = 5) -> str:
+            return f'<p style="margin:0 0 {gap}px 0;">{text}</p>'
+
+        def _and(parts: list[str]) -> str:
+            return " and ".join(parts) if len(parts) < 3 else f"{', '.join(parts[:-1])} and {parts[-1]}"
+
+        def _paint_items(text: str) -> str:
+            return style.paint_items(text, SHOP_ITEM_PATTERN)
+
+        hero = card["hero"] or card["hero_missing"]
+        foes = [name for name, _ in card["enemies"]] + card["enemies_missing"]
+        if not hero and not foes:
+            return "Nobody here yet.", _say("Pick a hero. I'll do your shopping.")
+
+        painted_foes = _and([_paint(name, red) for name in foes])
+        if card["opener"]:
+            head = card["opener"].format(hero=_paint(hero, style.LIME), foes=painted_foes)
+        elif not foes:
+            head = f"{_paint(hero, style.LIME)}, huh? Here's your list."
+        else:
+            head = f"So it's {painted_foes} across the street."
+
+        out = []
+        for name, line in card["enemies"]:
+            out.append(_say(_paint(name, red) + _paint_items(line[len(name):])))
+        for name in card["enemies_missing"]:
+            out.append(_say(
+                f"{_paint(name, red)}? Not in my ledger. Play around their cooldowns."
+            ))
+        if card["enemies_extra"]:
+            out.append(_say(
+                f'<span style="color:{dim};">Two at a time, kid. '
+                f'Ask me about {html.escape(_and(card["enemies_extra"]))} after.</span>'
+            ))
+        if not foes and card.get("unseen"):
+            out.append(_say("Can't see their faces yet. I'll name them when I do."))
+
+        if card["hero"]:
+            rule = '<hr style="background-color:#4a4b40;" width="100%">'
+            out.append(rule)
+            leads = {"Lane": "Open with", "Mid": "Then get", "Late": "Finish with"}
+            for stage, items in card["build"]:
+                lead = leads.get(stage, "Get")
+                out.append(_say(f"{lead} {_paint_items(_and(items.split(', ')))}.", 3))
+            if card["counters"]:
+                buys = [f"{_paint_items(item)} for {_paint(foe, red)}" for foe, item in card["counters"]]
+                out.append(_say(f"Squeeze in {_and(buys)}.", 3))
+            if card["situations"]:
+                out.append(_say(" ".join(
+                    f"{html.escape(cue)} {_paint_items(item)}." for cue, item in card["situations"]
+                ), 3))
+            if not card["build"]:
+                out.append(_say("No shopping list for you. Buy what kills them."))
+            out.append(rule)
+            if card["unlock"]:
+                steps = [f"{_paint(num, style.LIME)} {html.escape(name)}".strip() for num, name in card["unlock"]]
+                out.append(_say(f"Learn {', then '.join(steps[:2])}, {', '.join(steps[2:])}.".replace(", .", "."), 3))
+            if card["ap"]:
+                out.append(_say(html.escape(card["ap"]), 0))
+        elif card["hero_missing"]:
+            out.append(_say(f"{_paint(hero, style.LIME)} ain't in my ledger, so no shopping list."))
+        else:
+            out.append(_say("Can't tell who you're running yet, so no shopping list."))
+        return head, "".join(out)
+
+    @staticmethod
+    def _about_whom(card: dict) -> tuple:
+        """What makes it the same card: a new item on you must not send the second press back to page one."""
+        return card["hero"], [name for name, _ in card["quick"]], card["enemies_missing"]
+
+    def next_stage(self, card: dict) -> str:
+        """What the next press would show: "quick", "full" or "hidden"."""
+        if self._stage == "hidden" or self._about_whom(card) != self._about:
+            return "quick"
+        return "full" if self._stage == "quick" and (card["hero"] or card["enemies"]) else "hidden"
+
+    def toggle_card(self, card: dict):
+        """Each press on the same matchup moves on: quick order, full play, hidden."""
+        stage = self.next_stage(card)
+        self._about = self._about_whom(card)
+        if stage == "hidden":
+            self._dismiss()
+            return
+        self._stage = stage
+        self._quick_html = quick_html = self._to_quick_html(card)
+        full = stage == "full"
+        head, body = self._to_html(card) if full else ("", quick_html)
+        self.head.setVisible(full)
+        if self._pic:
+            self._pic.setVisible(full)
+        room = _screen_area(self.anchor_widget.frameGeometry()).height()
+        for size in (13, 12, 11):  # smaller letters only when a small screen would cut the card off
+            self.body.setStyleSheet(style.text_css(size))
+            for label, text in ((self.head, head), (self.body, body)):
+                label.setText(text)
+                # Measure without the last card's fixed height, or the card could only ever grow.
+                label.setMinimumHeight(0)
+                label.setMaximumHeight(16777215)
+                label.ensurePolished()
+                label.setFixedHeight(max(0, label.heightForWidth(label.width())))
+            self.card.layout().activate()
+            height = self.card.sizeHint().height()
+            if height <= room or not full:
+                break
+        self.setFixedHeight(height)
+        self.place()
+        self.show()
+        self.hide_timer.start(MATCHUP_CARD_MS if full else QUICK_CARD_MS)
+
+    def place(self):
+        geo = self.anchor_widget.frameGeometry()
+        screen = _screen_area(geo)
+        if self.anchor_widget.is_expanded:
+            # Beside the open panel, on whichever side has room.
+            x, y = geo.left() - self.width() - 14, geo.top()
+            if x < screen.left():
+                x = geo.right() + 14
+        else:
+            x, y = geo.right() - self.width(), geo.bottom() + 14
+        x = max(screen.left(), min(x, screen.right() - self.width()))
+        y = max(screen.top(), min(y, screen.bottom() - self.height()))
+        self.move(x, y)
+
+
+class RivalStrip(QWidget):
+    """
+    "Who got you?" while the key is held: the enemy faces light up one after the other, and letting go
+    picks the lit one. Click-through and never focused, so it works in the middle of a fight.
+    """
+    FACE, SLOTS = 46, 7  # six enemies and a way out
+
+    def __init__(self, anchor_widget: QWidget):
+        super().__init__()
+        self.anchor_widget = anchor_widget
+        self.names: list[str] = []
+        self.at = 0
+        self.setWindowFlags(
+            _WindowType.FramelessWindowHint
+            | _WindowType.WindowStaysOnTopHint
+            | _WindowType.Tool
+            | _WindowType.WindowTransparentForInput
+        )
+        self.setAttribute(_WidgetAttribute.WA_TranslucentBackground)
+        self.setAttribute(_WidgetAttribute.WA_ShowWithoutActivating)
+        self.setFixedSize(400, 128)
+        self.step_timer = QTimer(self)
+        self.step_timer.setSingleShot(True)
+        self.step_timer.timeout.connect(self._step)
+
+    def start(self, names: list[str]):
+        self.names, self.at = list(names)[: self.SLOTS - 1], 0
+        geo, screen = self.anchor_widget.frameGeometry(), _screen_area(self.anchor_widget.frameGeometry())
+        x, y = geo.right() + 1 - self.width(), geo.bottom() + 14
+        if self.anchor_widget.is_expanded:  # beside the open panel, on whichever side has room
+            x, y = geo.left() - self.width() - 14, geo.top()
+            if x < screen.left():
+                x = geo.right() + 14
+        self.move(
+            max(screen.left(), min(x, screen.right() - self.width())),
+            max(screen.top(), min(y, screen.bottom() - self.height())),
+        )
+        self.update()
+        self.show()
+        self.step_timer.start(STRIP_FIRST_MS)
+
+    def _step(self):
+        """On to the next face. After the last one comes the way out, and there it stays."""
+        self.at = min(self.at + 1, len(self.names))
+        self.update()
+        if self.at < len(self.names):
+            self.step_timer.start(STRIP_STEP_MS)
+
+    def stop(self) -> str:
+        """Closes it. Returns the lit enemy, or "" for the way out."""
+        lit = self.names[self.at] if self.isVisible() and self.at < len(self.names) else ""
+        self.step_timer.stop()
+        self.hide()
+        return lit
+
+    def paintEvent(self, _event):
+        painter = QPainter(self)
+        painter.setRenderHint(_AntiAlias)
+        style.draw_paper(self, painter, seed=5)
+        style.draw_lineup(painter, self.rect().adjusted(18, 8, -18, -12), self.names, self.at, self.SLOTS,
+                          self.FACE, self.devicePixelRatioF())
+        painter.end()
+
+
+class BrokermanOverlay(QWidget):
+    """In-lore Deadlock Brokerman counter — deals, tips, intel economy, and whispers."""
+    def __init__(self, bridge: OverlayBridge, toast: LoreToast, demo: bool = False):
+        super().__init__()
+        self.ears = None  # broker_ears.py, when speech is set up and switched on
+        self.demo = demo
+        self._live_match_id = ""
+        # Who is playing. Read from the game, never typed.
+        self._hero = ""
+        self._lane: list[str] = []      # the enemies in your lane, when known
+        self._picked: list[str] = []    # enemies whose faces were clicked
+        self._card_foes: list[str] | None = None  # who the open F9 card is about, when you asked by name
+        self._owned: set[str] = set()   # every item seen on you this match
+        self._asked_rift = -1           # the last Rift whose result he asked for
+        self.back_room = BackRoom(practice=demo)
+        self.bridge = bridge
+        self.toast = toast
+        self.is_expanded = False
+        self._drag_pos = None
+        self._corner = (0, 0)  # top-right corner, where the user left it
+        self._clock_cancel = threading.Event()
+        self._clock_key = None
+        self.last_match_signature = None
+        # Latest state from the game's log. The poll threads use _latest_game; _game and
+        # _listed_match belong to the UI thread.
+        self._latest_game: dict = {}
+        self._poll_wake = threading.Event()
+        self._unlisted_polls = 0
+        self._listed_id = ""
+        self._game: dict = {}
+        self._listed_match: dict = {}
+        self._seen_teams: dict = {}
+        self._teams_cleared = 0  # counts up when the screen drops the teams, so the reader sends them again
+        self.last_detected_items: list[str] = []
+        # For fight calls: the newest teams, and when 0:00 was (None while the clock is unknown).
+        self._teams: dict = {}
+        self._clock_zero: float | None = None
+        self._top_bar = None  # the TopBarReader that knows this match's portraits
+        self._standing: dict = {}  # souls and deaths for the newest call, see TopBarReader.standing
+        self._waiting_call: tuple = ()  # (number, objective, clock) of a call waiting for them
+        self._calls_made = 0
+        self._shown_fight = ""
+        self.matchup_card = MatchupCard(self)
+        self.toast.card_widget = self.matchup_card
+        self.strip = RivalStrip(self)
+        # Standard mode: he speaks up by himself while the panel is closed. The panel is manual mode.
+        self.auto = AutoPilot(at for at, _, _ in MATCH_CALLS)
+        self.matches_seen = 0
+        self._last_busy = 0.0       # when something of his was last on screen
+        self._seen_since = 0.0      # when this match's enemies were first known
+
+        self.setWindowFlags(
+            _WindowType.FramelessWindowHint
+            | _WindowType.WindowStaysOnTopHint
+            | _WindowType.Tool
+        )
+        self.setAttribute(_WidgetAttribute.WA_TranslucentBackground)
+
+        self.root_layout = QVBoxLayout(self)
+        self.root_layout.setContentsMargins(0, 0, 0, 0)
+
+        # --- Minimized Pill ---
+        self.pill_btn = style.Tab("BROKERMAN • DEMO MATCH" if demo else "BROKERMAN")
+        self.pill_btn.clicked.connect(self.toggle)
+
+        # --- Expanded Panel (blended monochrome watermark) ---
+        self.panel = NoirPanel(SHOP_WATERMARK)
+        self.panel.setObjectName("BrokerPanel")
+        self.panel.setFixedWidth(340)
+        self.panel.setStyleSheet("background: transparent; border: none;")
+
+        p_layout = QVBoxLayout(self.panel)
+        p_layout.setContentsMargins(PANEL_MARGIN, 14, PANEL_MARGIN, 18)
+        p_layout.setSpacing(8)
+
+        # Header
+        header = QHBoxLayout()
+        title = QVBoxLayout()
+        title.setSpacing(0)
+        title.addWidget(style.Poster("THE", 15, style.CREAM, tilt=-3))
+        title.addWidget(style.Poster("BROKERMAN", 31, tilt=-3))
+        self.header_pic = QLabel()
+        if BROKER_CUTOUT.exists():
+            pix = QPixmap(str(BROKER_CUTOUT)).scaled(54, 54, _AspectRatio, _Transform)
+            self.header_pic.setPixmap(pix)
+            self.header_pic.setFixedSize(pix.size())
+        else:
+            self.header_pic.hide()
+
+        close_btn = QPushButton("–")
+        close_btn.setFixedSize(24, 24)
+        close_btn.setToolTip("Step back")
+        close_btn.clicked.connect(self.toggle)
+
+        quit_btn = QPushButton("✕")
+        quit_btn.setFixedSize(24, 24)
+        quit_btn.setToolTip("Close shop")
+        for button in (close_btn, quit_btn):
+            button.setStyleSheet(f"""
+                QPushButton {{ color: {style.FADED}; background: transparent; border: none; font-size: 15px; }}
+                QPushButton:hover {{ color: {style.DANGER}; }}
+            """)
+        quit_btn.clicked.connect(QApplication.quit)
+
+        header.setSpacing(10)
+        header.addWidget(self.header_pic)
+        header.addLayout(title)
+        header.addStretch()
+        header.addWidget(close_btn, 0, _AlignTop)
+        header.addWidget(quit_btn, 0, _AlignTop)
+
+        # Stash / Heat / Ledger status
+        stash = self.back_room.open_shop()
+        heat = min(3, stash.get("heat", 0))
+        self.steam_label = QLabel(f"Stash: {stash.get('souls', 0)} Souls | Heat {heat}/3")
+        self.steam_label.setWordWrap(True)
+        self.steam_label.setStyleSheet(style.text_css(13, style.FADED))
+
+        # Connection problems only (API down, no Steam ID); hidden when all is well
+        self.status_label = QLabel("")
+        self.status_label.setWordWrap(True)
+        self.status_label.setStyleSheet(style.text_css(13, style.DANGER))
+        self.status_label.hide()
+
+        # Which match is on screen: live, last match (old) or demo
+        self.match_label = QLabel("")
+        self.match_label.setWordWrap(True)
+        self.match_label.hide()
+
+        # Who is playing, as faces, and what he has on the one you picked
+        self.street = style.Street(self.pick_foe)
+        self.street.hide()
+        self.dossier = QLabel("")
+        self.dossier.setWordWrap(True)
+        self.dossier.setStyleSheet(style.text_css(14))
+        self.dossier.setFixedWidth(self.panel.width() - PANEL_MARGIN * 2)
+        self.dossier.hide()
+
+        # One tap of intel on the picked enemy
+        self.taps_row = QWidget()
+        taps = QHBoxLayout(self.taps_row)
+        taps.setContentsMargins(0, 0, 0, 0)
+        taps.setSpacing(4)
+        for i, (tag, (words, _)) in enumerate(TAGS.items()):
+            button = style.PaperButton(words, size=14, seed=10 + i)
+            button.clicked.connect(lambda _=False, t=tag: self.tap_intel(t))
+            taps.addWidget(button, 1)
+        self.taps_row.hide()
+
+        # Who took the Rift
+        self.rift_row = QWidget()
+        rift = QHBoxLayout(self.rift_row)
+        rift.setContentsMargins(0, 0, 0, 0)
+        rift.setSpacing(4)
+        for words, won, seed in (("We took it", True, 15), ("They did", False, 16)):
+            button = style.PaperButton(words, size=14, seed=seed)
+            button.clicked.connect(lambda _=False, w=won: self.tell_rift(w))
+            rift.addWidget(button, 1)
+        self.rift_row.hide()
+
+        fight_btn = style.PaperButton("Next fight?", seed=6)
+        fight_btn.clicked.connect(self.show_fight_call)
+        card_btn = style.PaperButton("What do I do?", style.LIME, style.INK, 19, seed=7)
+        card_btn.clicked.connect(lambda: self.show_matchup_card())
+        pop_btn = style.PaperButton("Make a deal", seed=8)
+        pop_btn.clicked.connect(self.open_counter)
+
+        # The counter: what he sells under it. Takes the place of the buttons while it is open.
+        self.counter = QWidget()
+        counter = QVBoxLayout(self.counter)
+        counter.setContentsMargins(0, 0, 0, 0)
+        counter.setSpacing(8)
+        self.counter_label = QLabel("")
+        self.counter_label.setWordWrap(True)
+        self.counter_label.setStyleSheet(style.text_css(15))
+        self.counter_label.setFixedWidth(self.panel.width() - PANEL_MARGIN * 2)
+        counter.addWidget(self.counter_label)
+        self.offer_btns = []
+        for i in range(4):
+            button = style.PaperButton("", size=16, seed=20 + i)
+            button.clicked.connect(lambda _=False, n=i: self.take_offer(n))
+            counter.addWidget(button)
+            self.offer_btns.append(button)
+        back_btn = style.PaperButton("Never mind", style.LIME, style.INK, 15, seed=24)
+        back_btn.clicked.connect(self.close_counter)
+        counter.addWidget(back_btn)
+        self.counter.hide()
+        self._offers: list[dict] = []
+
+        # Talk to him: ask, or sell what you saw
+        self.note_input = QLineEdit()
+        self.note_input.setPlaceholderText("Ask me, or sell me intel")
+        self.note_input.setMaxLength(200)
+        self.note_input.setStyleSheet(style.input_css())
+        self.note_input.returnPressed.connect(self.save_quick_note)
+        log_btn = style.PaperButton("Talk", seed=9)
+        log_btn.clicked.connect(self.save_quick_note)
+        self.log_btn = log_btn
+        self._intel_busy = False
+
+        for part in (header, self.match_label, self.steam_label, self.status_label,
+                     self.street, self.dossier, self.taps_row, self.rift_row):
+            p_layout.addLayout(part) if part is header else p_layout.addWidget(part)
+        self.asks = QWidget()  # the two rows the counter replaces
+        asks = QVBoxLayout(self.asks)
+        asks.setContentsMargins(0, 0, 0, 0)
+        asks.setSpacing(8)
+        asks.addWidget(card_btn)
+        pair = QHBoxLayout()
+        pair.setSpacing(8)
+        pair.addWidget(fight_btn, 1)
+        pair.addWidget(pop_btn, 1)
+        asks.addLayout(pair)
+        p_layout.addWidget(self.asks)
+        p_layout.addWidget(self.counter)
+        talk = QHBoxLayout()
+        talk.setSpacing(8)
+        talk.addWidget(self.note_input, 1)
+        talk.addWidget(log_btn, 0)
+        p_layout.addLayout(talk)
+
+        self.root_layout.addWidget(self.pill_btn)
+        self.root_layout.addWidget(self.panel)
+        self.panel.hide()
+
+        self._warm_timer = QTimer(self)
+        self._warm_timer.setSingleShot(True)
+        self._warm_timer.timeout.connect(self._warm_card)
+        self._warm_timer.start(400)
+        # The clock moves on by itself: lanes end, and a Rift window closes.
+        self._street_timer = QTimer(self)
+        self._street_timer.timeout.connect(lambda: self.is_expanded and self._teams and self._refresh_street())
+        self._street_timer.start(5000)
+
+        self._auto_timer = QTimer(self)
+        self._auto_timer.timeout.connect(self._speak_up)
+        self._auto_timer.start(AUTO_LOOK_MS)
+
+        self.position_corner()
+        self.refresh_steam_async()
+
+        self.steam32_id = self._load_steam_id()
+        self.bridge.match_detected.connect(self._on_match_polled)
+        self.bridge.game_state_changed.connect(self._on_game_state)
+        self.bridge.teams_seen.connect(self._on_teams_seen)
+        self.bridge.items_detected.connect(self._on_items_detected)
+        self.bridge.status_changed.connect(self._on_status_changed)
+        self.bridge.intel_result.connect(self._on_intel_result)
+        self.bridge.bet_settled.connect(self._on_bet_settled)
+        self.bridge.fight_call_due.connect(self._say_fight_call)
+        self.bridge.standing_seen.connect(self._on_standing_seen)
+        if self.demo:
+            self._start_demo()
+        else:
+            self.start_game_state_poller()
+            self.start_live_match_poller()
+            self.start_team_reader()
+            self.start_item_scanner_poller()
+            self._settle_bet()
+
+    def _start_demo(self):
+        """Loads the saved match. Starts no pollers, so nothing here touches the network."""
+        info = load_demo_match()
+        if not info:
+            self._show_match_banner("DEMO: demo_match.json is missing or damaged", style.DANGER)
+            return
+        self._on_match_detected(info)
+        self._on_items_detected(info.get("items", []))
+
+    def _show_match_banner(self, text: str, color: str):
+        self.match_label.setText(text)
+        self.match_label.setStyleSheet(style.text_css(12, color))
+        # Reserve the wrapped height and grow the window in place, so a second line is not clipped
+        width = self.panel.width() - PANEL_MARGIN * 2
+        self.match_label.setFixedWidth(width)
+        self.match_label.setFixedHeight(self.match_label.heightForWidth(width))
+        self.match_label.show()
+        self.panel.layout().activate()
+        self._hold_corner()
+
+    # --- Who is playing ---
+
+    def _enemies(self) -> list[str]:
+        """Everyone seen on the other team, your lane first."""
+        return list(dict.fromkeys(self._lane + list(self._teams.get("enemies", []))))
+
+    def _clock(self) -> float | None:
+        return None if self._clock_zero is None else time.time() - self._clock_zero
+
+    def _targets(self) -> list[str]:
+        return self._picked or self.back_room.targets(self._lane, self._enemies(), self._clock())
+
+    def _card_facts(self, foes: list[str] | None = None) -> dict:
+        """The F9 card's facts, with what he noticed this match."""
+        foes = self._targets() if foes is None else foes
+        card = build_matchup_card(self._hero, ", ".join(foes))
+        card["unseen"] = bool(self._teams) and not foes
+        card["next_buy"] = next_buy(self._hero, self._owned, self._clock())
+        card["notes"] = {name: self.back_room.note_on(name) for name in foes}
+        return card
+
+    def pick_foe(self, name: str):
+        """A face was clicked. The newest two count."""
+        self._picked = [n for n in self._picked if n != name] if name in self._picked else (self._picked + [name])[-2:]
+        self._card_foes = None
+        self.close_counter() if self.counter.isHidden() else self.open_counter()
+
+    def _refresh_street(self):
+        """Faces, what he has on the picked one, and the taps that fit the moment."""
+        enemies, in_match = self._enemies(), bool(self._teams)
+        self._picked = [name for name in self._picked if name in enemies]
+        self.street.show_match(
+            self._hero, enemies, self._lane, self._picked, self.back_room.dangerous(), in_match
+        )
+        self.street.setVisible(in_match or bool(self._hero))
+        rival = self.back_room.worst_rival(enemies)
+        number = self._rift_to_ask()
+        if not in_match:
+            text = ""
+        elif self._picked:
+            text = self.back_room.history(self._picked[-1]) or self._remark("known", self._picked[-1])
+            text = text or f"{self._picked[-1]}. What did they do?"
+        elif number is not None:
+            text = "Who took the Rift?"
+        elif not enemies:
+            text = "Can't see their faces yet. Your build still stands."
+        elif rival:
+            text = self.back_room.history(rival)
+        else:
+            text = f"Your lane: {' and '.join(self._lane[:2])}." if self._lane else "Point at a face. I'll tell you."
+        self.dossier.setText(text)
+        self.dossier.setFixedHeight(self.dossier.heightForWidth(self.dossier.width()) if text else 0)
+        dealing = not self.counter.isHidden()
+        self.dossier.setVisible(bool(text) and not dealing)
+        self.taps_row.setVisible(in_match and bool(self._picked) and not dealing)
+        self.rift_row.setVisible(in_match and not self._picked and number is not None and not dealing)
+        self.panel.layout().activate()
+        self._hold_corner()
+
+    def _rift_to_ask(self) -> int | None:
+        """The Rift whose window closed in the last minutes, while he has not heard who took it."""
+        clock = self._clock()
+        if clock is None or self._teams.get("game_mode") in self.NO_TIMER_MODES:
+            return None
+        for number, (_, last) in enumerate(RIFT_WINDOWS):
+            if last <= clock < last + RIFT_ASK_S and number > self._asked_rift:
+                return number
+        return None
+
+    def _load_steam_id(self) -> str:
+        # 1. Auto-detect active logged-in Steam account
+        detected = detect_logged_in_steam32_id()
+        if detected:
+            return detected
+
+        # 2. Fallback to saved steam_profile.json
+        profile_path = Path(__file__).parent / "steam_profile.json"
+        if profile_path.exists():
+            try:
+                data = json.loads(profile_path.read_text(encoding="utf-8"))
+                return normalize_steam32_id(data.get("steam_account_id", ""))
+            except Exception:
+                pass
+        return ""
+
+    def start_game_state_poller(self):
+        """Follows the game's own log once a second, so state changes do not wait for the API."""
+        def _watch():
+            reader = GameStateReader()
+            while True:
+                try:
+                    game = reader.poll()
+                    if game != self._latest_game:
+                        self._latest_game = game
+                        self.bridge.game_state_changed.emit(game)
+                        self._poll_wake.set()
+                except Exception as e:
+                    print(f"[overlay] Reading the game state failed, retrying: {e!r}", flush=True)
+                time.sleep(1)
+
+        threading.Thread(target=_watch, daemon=True).start()
+
+    def start_team_reader(self):
+        """Reads both teams off the top of the screen. Works in bot and custom matches too."""
+        def _read():
+            reader, match_key, scans, sent, cleared = TopBarReader(), None, 0, None, 0
+            warmed_up = not READ_STANDING
+            while True:
+                time.sleep(3 if scans < 60 else 10)
+                try:
+                    game = self._latest_game
+                    if game.get("phase") not in MATCH_PHASES or game["mode"] == "Sandbox":
+                        if match_key == "?":
+                            match_key = None  # a match without an ID cannot be recognised again
+                        continue
+                    key = game["match_id"] or "?"
+                    if cleared != self._teams_cleared:
+                        cleared, sent = self._teams_cleared, None
+                        if key == "?":
+                            match_key = None
+                    if match_key is None or (key != match_key and match_key != "?"):
+                        reader, scans, sent = TopBarReader(), 0, None
+                    match_key = key
+                    self._top_bar = reader
+                    if not reader.is_complete():
+                        scans += 1
+                        frame = grab_deadlock_frame()
+                        reader.scan(frame)
+                        if scans == TOPBAR_DEBUG_AFTER and frame is not None and not reader.is_complete():
+                            cv2.imwrite(str(TOPBAR_DEBUG), frame[: max(1, frame.shape[0] // 8)])
+                    teams = reader.teams(game["hero"] or self._hero)
+                    if teams:
+                        if not warmed_up:  # the first reading takes half a second, too long for a call
+                            warmed_up = True
+                            reader.standing(game["hero"], grab_deadlock_frame())
+                        teams.update(match_id=game["match_id"], complete=reader.is_complete())
+                        if teams != sent:
+                            sent = teams
+                            self.bridge.teams_seen.emit(dict(teams))
+                except Exception as e:
+                    print(f"[overlay] Reading the teams failed, retrying: {e!r}", flush=True)
+
+        threading.Thread(target=_read, daemon=True).start()
+
+    def start_live_match_poller(self):
+        def _poll():
+            failures = 0
+            self._poll_wake.wait(3)  # let the game's log answer first
+            while True:
+                problem = ""
+                try:
+                    problem = self._poll_match_once()
+                except Exception as e:
+                    problem = "error"
+                    print(f"[overlay] Match poll failed, retrying: {e!r}", flush=True)
+
+                failures = failures + 1 if problem in ("down", "limited", "error") else 0
+                # One dropped request is noise; only speak up when it repeats.
+                if not problem or problem in ("no_steam", "no_log") or failures >= 2:
+                    self.bridge.status_changed.emit(*self.STATUS_MESSAGES[problem])
+                # 5s normally, then 10s, 20s, 30s while the API is struggling.
+                # A match the public list does not have is unlikely to appear later, so ask less often.
+                delay = 30 if self._unlisted_polls > 12 else 5 * 2 ** min(max(failures - 1, 0), 3)
+                # A change in the game cuts the wait short, unless the API asked for a pause.
+                if failures:
+                    time.sleep(min(30, delay))
+                else:
+                    self._poll_wake.wait(delay)
+                self._poll_wake.clear()
+
+        threading.Thread(target=_poll, daemon=True).start()
+
+    # problem -> (short tag on the pill, message in the panel)
+    STATUS_MESSAGES = {
+        "": ("", ""),
+        "no_steam": (
+            "NO STEAM ID",
+            "No Steam ID. Sign in to Steam, or fill in steam_profile.json.",
+        ),
+        "no_log": (
+            "NO GAME LOG",
+            "Can't see lobby or custom match state. In Steam, add -condebug to Deadlock's "
+            "launch options, then restart the game.",
+        ),
+        "down": ("API DOWN", "Match API is down. My tips still work."),
+        "limited": ("API BUSY", "Match API is busy. Trying again soon."),
+        "error": ("RETRYING", "Lost your match. Trying again."),
+    }
+
+    def _poll_match_once(self) -> str:
+        """Runs on the poller thread. Returns a STATUS_MESSAGES key ("" when healthy)."""
+        # Re-reads steam_profile.json too, so a corrected ID works without a restart.
+        acct = self._load_steam_id() or self.steam32_id
+        if not acct:
+            return "no_steam"
+        self.steam32_id = acct
+
+        game = self._latest_game
+        if game and game["phase"] != "NO_LOG":
+            return self._poll_listed_match(acct, game)
+
+        self._unlisted_polls = 0
+        info = fetch_active_match(acct)
+        api_state = get_api_status()
+        problem = "" if api_state == "ok" else api_state
+
+        # While the API is failing, keep the match already on screen instead of blanking it.
+        if info and (not problem or self.last_match_signature is None):
+            sig = (
+                info.get("match_id"),
+                info.get("match_state"),
+                info.get("user_hero"),
+                len(info.get("allies", [])),
+                len(info.get("enemies", [])),
+            )
+            if sig != self.last_match_signature:
+                self.last_match_signature = sig
+                self.bridge.match_detected.emit(info)
+        return problem or ("no_log" if game else "")
+
+    def _poll_listed_match(self, acct: str, game: dict) -> str:
+        """The log says what the game is doing. Ask the public list only for a match's players."""
+        self.last_match_signature = None
+        if game["phase"] not in MATCH_PHASES or game["is_local"]:
+            self._unlisted_polls = 0
+            self._listed_id = ""
+            return ""
+        if self._listed_id and self._listed_id == game["match_id"]:
+            return ""  # already have the players, and they do not change
+
+        # The loading screen names the user's hero in any match type, listed or not.
+        hero = "" if game["hero"] or self._unlisted_polls > 12 else ocr_loading_hero_from_screen()
+        if hero:
+            self.bridge.match_detected.emit({"match_id": game["match_id"], "user_hero": hero})
+
+        info = fetch_listed_match(acct, game["match_id"])
+        if info:
+            self._unlisted_polls = 0
+            self._listed_id = info["match_id"]
+            self.bridge.match_detected.emit(info)
+        api_state = get_api_status()
+        if api_state != "ok":
+            return api_state
+        if not info:
+            self._unlisted_polls += 1
+        return ""
+
+    def _on_status_changed(self, tag: str, message: str):
+        if self.status_label.text() == message:
+            return
+        self.status_label.setText(message)
+        self.status_label.setVisible(bool(message))
+        self.pill_btn.setText(f"BROKERMAN • {tag}" if tag else "BROKERMAN")
+        self._hold_corner()
+
+    def start_item_scanner_poller(self):
+        def _scan_loop():
+            last_items = None
+            while True:
+                # The item row only exists in a match. Without the log there is no telling, so look anyway.
+                phase = self._latest_game.get("phase", "NO_LOG")
+                if phase not in ("IN_MATCH", "NO_LOG"):
+                    last_items = None  # the next match may open with the very same items
+                    time.sleep(2)
+                    continue
+                try:
+                    items = detect_items_in_slots(threshold=0.40, icon_size=56)
+                    if items and items != last_items:
+                        last_items = list(items)
+                        self.bridge.items_detected.emit(last_items)
+                except Exception:
+                    pass
+                time.sleep(8)
+
+        threading.Thread(target=_scan_loop, daemon=True).start()
+
+    def _on_items_detected(self, items: list[str]):
+        self.last_detected_items = list(items)
+        if self._teams or self.demo:
+            if set(items) - self._owned:
+                self.auto.new_gear()
+            self._owned.update(items)
+            done = self.back_room.check_job(self._owned)
+            if done:
+                self._stash_changed(done[1])
+                if not self.matchup_card.isVisible() and not (self.toast.isVisible() and self.toast.is_showing_orders):
+                    self._say_orders(f"JOB DONE • +{JOB_PAY} SOULS", [f"{done[0]}. {self._paid_line()}"])
+
+    def _paid_line(self) -> str:
+        return self.back_room.manners.line(self._who(), "paid") or "Pleasure doing business."
+
+    # phase -> banner while the game is running but no match is
+    IDLE_BANNERS = {
+        "NOT_RUNNING": "DEADLOCK IS NOT RUNNING",
+        "MENU": "MAIN MENU",
+        "HIDEOUT": "IN THE HIDEOUT",
+        "QUEUE": "SEARCHING FOR A MATCH",
+        "POST_MATCH": "MATCH OVER",
+        "LEFT_MATCH": "YOU LEFT THE MATCH",
+        "SPECTATING": "SPECTATING",
+    }
+
+    def _on_game_state(self, game: dict):
+        """UI thread: the game's own log reported a change."""
+        self._game = game
+        phase = game["phase"]
+        if phase in MATCH_PHASES:
+            self._show_current_match()
+            return
+
+        self._stop_match_clock()
+        self._live_match_id = ""
+        self._seen_teams = {}
+        self._teams_cleared += 1
+        self._top_bar, self._standing, self._waiting_call = None, {}, ()
+        # Between matches the hideout hero is a real fact, so F9 can show that build early.
+        self._teams = {}
+        self._set_players(game["hero"], [])
+        self._owned = set()
+        if self.back_room.match_id:
+            self._leave_match(self.back_room.match_id)
+        if phase == "NO_LOG":
+            self.match_label.hide()  # the match poller takes over with the public API
+            self._hold_corner()
+            return
+        self._on_items_detected([])  # last match's gear must not shape the next match's calls
+        text = self.IDLE_BANNERS[phase]
+        if phase in ("HIDEOUT", "QUEUE") and game["hero"]:
+            text += f" • {game['hero']}"
+        self._show_match_banner(text, style.FADED)
+
+    def _on_match_polled(self, info: dict):
+        """UI thread: the match poller found something. The game's own state outranks it."""
+        phase = self._game.get("phase", "NO_LOG")
+        if phase == "NO_LOG":
+            if not info.get("match_state"):
+                return
+            self._on_match_detected(info)
+        elif phase in MATCH_PHASES:
+            if self._game["match_id"] and info["match_id"] != self._game["match_id"]:
+                return  # answer for an earlier match
+            self._listed_match = info
+            self._show_current_match()
+
+    def _on_teams_seen(self, teams: dict):
+        """UI thread: portraits were read. They may arrive just after their match ended."""
+        if self._game.get("phase") in MATCH_PHASES and teams["match_id"] == self._game["match_id"]:
+            self._seen_teams = teams
+            self._show_current_match()
+
+    def _show_current_match(self):
+        if self._seen_teams and self._seen_teams["match_id"] != self._game["match_id"]:
+            self._seen_teams = {}
+        if not self._game["match_id"] and not self._live_match_id:
+            self._listed_match = {}  # a new unnamed match: old players do not belong to it
+        self._on_match_detected(build_current_match(self._game, self._listed_match, self._seen_teams))
+
+    # The macro timers (Urn, Mid-Boss, buffs) are for the standard map only.
+    NO_TIMER_MODES = ("Sandbox", "Street Brawl")
+
+    def start_manual_clock(self):
+        """F10: the match is at 0:00 now. Kept until the match ends."""
+        self._clock_key = "manual"
+        self.start_match_clock(0)
+
+    def _stop_match_clock(self):
+        self._clock_cancel.set()
+        self._clock_key = None
+        self._clock_zero = None
+
+    def _on_match_detected(self, info: dict):
+        enemies = info.get("enemies", [])
+        hero = info.get("user_hero", "")
+        state = info.get("match_state", "POST_MATCH")
+        match_id = info.get("match_id", "")
+        elapsed = info.get("elapsed_seconds", 0)
+
+        is_old = state == "POST_MATCH"
+        # Runs many times per match as heroes are read, so the newest teams always win.
+        self._teams = {} if is_old else info
+
+        if is_old:
+            self._live_match_id = ""
+            if self.back_room.match_id:
+                self._leave_match(self.back_room.match_id)
+        elif (match_id or "?") != self._live_match_id:
+            # "?" is a match the log has not named yet; learning its ID does not make it a new one.
+            if self._live_match_id == "?":
+                self.back_room.match_id = match_id
+            else:
+                self._stop_match_clock()
+                if self.back_room.match_id:
+                    self._leave_match(self.back_room.match_id)
+                self.back_room.new_match(match_id or "?")
+                self._picked, self._owned, self._asked_rift = [], set(), -1
+                self.auto.new_match()
+                self.matches_seen += 1
+            self._live_match_id = match_id or "?"
+        lanes = info.get("lanes", [])
+        if is_old:
+            self._set_players("", [])  # F9 never advises on a finished match
+        else:
+            self._set_players(hero, lanes[0]["enemies"] if lanes else [])
+            self._warm_timer.start(200)
+
+        so_far = "" if info.get("roster_complete", True) else " so far"
+        roster = f"\nEnemy team{so_far}: {', '.join(enemies)}" if enemies and not info.get("lanes_known") else ""
+        if info.get("is_demo"):
+            self._show_match_banner("DEMO MATCH • saved example, not a live game", style.DEMO)
+        elif is_old:
+            ended_at = info.get("ended_at", 0)
+            when = time.strftime("%b %d, %H:%M", time.localtime(ended_at)) if ended_at else "earlier"
+            self._show_match_banner(f"LAST MATCH, NOT LIVE • ended {when}{roster}", style.DANGER)
+        elif info.get("from_game_log"):
+            self._show_match_banner(self._current_match_text(info) + roster, style.SOUL)
+        elif state == "IN_PROGRESS":
+            self._show_match_banner(f"LIVE • match {match_id}{roster}", style.SOUL)
+        else:
+            status = "LOADING" if enemies else "NO PLAYER DATA YET"
+            self._show_match_banner(f"{status} • match {match_id}{roster}", style.SOUL)
+
+        if state == "IN_PROGRESS":
+            # Restart only for a new match or a better source, so details arriving later
+            # never repeat a callout or undo a manual F10.
+            clock_key = info.get("clock_source", "api")
+            if info.get("game_mode") in self.NO_TIMER_MODES:
+                self._stop_match_clock()
+            elif clock_key and clock_key != self._clock_key and self._clock_key not in ("log", "manual"):
+                self.start_match_clock(initial_elapsed=elapsed)
+                self._clock_key = clock_key
+        elif self._clock_key or not info.get("from_game_log"):
+            self._stop_match_clock()
+
+        if info.get("is_demo"):
+            QTimer.singleShot(1200, lambda: self.matchup_card.isVisible() or self.show_matchup_card())
+
+    @staticmethod
+    def _current_match_text(info: dict) -> str:
+        """Says what is known about the current match, and what is not."""
+        live = info["match_state"] == "IN_PROGRESS"
+        text = " • ".join(filter(None, ("LIVE" if live else "LOADING", info["game_mode"].upper())))
+        if live and not info["clock_source"] and info["game_mode"] not in BrokermanOverlay.NO_TIMER_MODES:
+            text += "\nClock unknown, so no timers."
+        if live and not info["enemies"] and info["game_mode"] != "Sandbox":
+            text += "\nReading the teams."
+        return text
+
+    def position_corner(self):
+        screen = _screen_area()
+        self._corner = (screen.right() - 24, screen.top() + 24)
+        try:
+            place = json.loads(PLACE_FILE.read_text(encoding="utf-8"))
+            right, top = int(place["right"]), int(place["top"])
+            # Only while that screen is still there. It may have been unplugged since.
+            if QApplication.screenAt(QPoint(right - 30, top + 10)):
+                self._corner = (right, top)
+        except (OSError, ValueError, KeyError, TypeError, OverflowError):
+            pass  # never moved
+        self._hold_corner()
+
+    def _hold_corner(self):
+        """Resizes around the top-right corner, so a dragged overlay stays where it was put, on screen."""
+        if self.is_expanded:
+            # Wrapped labels report a height for the wrong width, which left gaps between the rows.
+            self.panel.layout().activate()
+            layout = self.panel.layout()
+            tall = layout.totalHeightForWidth(self.panel.width()) if layout.hasHeightForWidth() else -1
+            self.panel.setFixedHeight(tall if tall > 0 else layout.totalSizeHint().height())
+        self.root_layout.activate()
+        self.adjustSize()
+        right, top = self._corner
+        place = self.geometry()
+        place.moveTo(right - self.width(), top)
+        screen = _screen_area(place)
+        x = max(screen.left() + 12, min(place.x(), screen.right() - self.width() - 12))
+        y = max(screen.top() + 12, min(place.y(), screen.bottom() - self.height() - 12))
+        self.move(x, y)
+        # What hangs below or beside him makes room when he grows.
+        if self.matchup_card.isVisible():
+            self.matchup_card.place()
+        if self.toast.isVisible():
+            self.toast.avoid_card()
+
+    def toggle(self):
+        self.is_expanded = not self.is_expanded
+        if self.is_expanded:
+            self.close_counter()
+            self.pill_btn.hide()
+            self.panel.show()
+        else:
+            self.panel.hide()
+            self.pill_btn.show()
+        self._hold_corner()
+
+    def closeEvent(self, event):
+        # Alt+F4 on the panel would otherwise leave a hidden copy running with live hotkeys.
+        event.accept()
+        QApplication.quit()
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton:
+            self._drag_pos = _global_point(event) - self.frameGeometry().topLeft()
+            event.accept()
+
+    def mouseMoveEvent(self, event):
+        if self._drag_pos is not None and event.buttons() & Qt.MouseButton.LeftButton:
+            self.move(_global_point(event) - self._drag_pos)
+            event.accept()
+
+    def mouseReleaseEvent(self, event):
+        if self._drag_pos is not None:
+            corner = (self.x() + self.width(), self.y())
+            if corner != self._corner:
+                self._corner = corner
+                try:
+                    write_json(PLACE_FILE, {"right": corner[0], "top": corner[1]})
+                except OSError as e:
+                    print(f"[overlay] Could not save his place: {e}", flush=True)
+        self._drag_pos = None
+
+    def keyPressEvent(self, event):
+        """Escape steps back out of the shop. The text boxes pass it on to here."""
+        if event.key() == Qt.Key.Key_Escape and self.is_expanded:
+            self.toggle()
+            return
+        super().keyPressEvent(event)
+
+    def _set_players(self, hero: str, lane: list[str]):
+        self._hero, self._lane = hero, list(lane)
+        self._refresh_street()
+
+    def show_matchup_card(self, foes: list[str] | None = None):
+        """F9: local data only, no Souls, no network, no Ollama."""
+        if foes is not None:
+            self._card_foes = foes
+        elif not self.matchup_card.isVisible():
+            self._card_foes = None
+        self.matchup_card.toggle_card(self._card_facts(self._card_foes))
+        if self.toast.isVisible() and self.matchup_card.isVisible():
+            self.toast.avoid_card()
+
+    def _warm_card(self):
+        self.matchup_card.warm_up(self._card_facts())
+
+    # --- Standard mode: he speaks up by himself ---
+
+    def _remark(self, kind: str, *about) -> str:
+        """A line in character from broker_lore.py. "" without it: a remark is an extra, a tip is not."""
+        lore = getattr(self, "lore", None)
+        try:
+            return getattr(lore, kind)(*about) if lore else ""
+        except Exception as e:
+            print(f"[overlay] No remark: {e!r}", flush=True)
+            return ""
+
+    def _is_busy(self) -> bool:
+        spoken_to = self.ears is not None and self.ears.busy
+        return spoken_to or any(w.isVisible() for w in (self.toast, self.matchup_card, self.strip))
+
+    def _speak_up(self):
+        """Every two seconds: is there one thing worth saying, and is the screen free for it?"""
+        now = time.monotonic()
+        if self._is_busy() or self.is_expanded:
+            self._last_busy = now
+            return
+        if self._teams.get("match_state") != "IN_PROGRESS" or self._teams.get("game_mode") == "Sandbox":
+            return
+        room, clock = self.back_room, self._clock()
+        buy = next_buy(self._hero, self._owned, clock)[0] or room.book["job"].get("item", "")
+        word = self.auto.next_word(
+            now, clock, now - self._last_busy, self._targets(), room.dangerous(), self._enemies(), buy
+        )
+        if not word:
+            return
+        kind, name, number = word
+        if kind == "open":
+            self._card_foes = None
+            self.show_matchup_card()
+        elif kind == "foe":
+            orders = answers_to(name, self._hero, self._owned, clock)
+            self._say_orders(name, [orders[number % len(orders)]], self._remark("aside", name))
+        else:
+            self._say_buy(name)
+
+    def _say_buy(self, item: str):
+        """The next buy, as a job: he pays when he sees you own it. No click needed."""
+        room = self.back_room
+        if not room.book["job"] or room.book["job"].get("auto"):  # one you took yourself stays open
+            room.take_job(item, auto=True)
+        paid = room.book["job"].get("item") == item
+        cost = item_price(item)
+        self._say_orders(
+            f"Next buy • pays {JOB_PAY}" if paid else "Next buy",
+            [f"Get {item}{f' ({cost})' if cost else ''}."], self._remark("aside"),
+        )
+
+    # --- Selling with one held key ---
+
+    def start_tell(self):
+        """The key is being held: "Who got you?" Your lane is lit first."""
+        self.matchup_card.dismiss()
+        if self.toast.isVisible():
+            self.toast.hide()
+        names = list(dict.fromkeys(self._targets() + self._enemies())) if self._teams else []
+        if names:
+            self.strip.start(names)
+        else:
+            self.toast.show_insight("THE BROKER", "Can't see their faces yet." if self._teams else "No match, no intel.")
+
+    def end_tell(self):
+        """The key was let go. The lit enemy got you: he pays, and says what stops them."""
+        name = self.strip.stop()
+        if name:
+            self._sell_tap(name, "got_me")
+
+    def _sell_tap(self, name: str, tag: str):
+        title, order, stash = self.back_room.tap(name, tag, self._hero, self._owned, self._clock())
+        self._stash_changed(stash)
+        self._say_orders(title, [order], self._remark("aside", name))
+        self._refresh_street()
+
+    def _fight_situation(self, clock) -> dict:
+        """What is known right now, for build_fight_call. New inputs go in here."""
+        return {
+            "match_id": self._teams.get("match_id", ""),
+            "clock": clock,
+            "hero": self._hero,
+            "allies": list(self._teams.get("allies", [])),
+            "enemies": self._enemies(),
+            "marked": self._picked or self.back_room.dangerous(),
+            "last_rift": self.back_room.last_rift,
+            "items": sorted(self._owned) or self.last_detected_items,
+            **self._standing,
+        }
+
+    def _say_fight_call(self, objective: str, clock=None):
+        """UI thread. Local data only. Souls and deaths are read first, but never waited for long."""
+        self._standing = {}  # only what is true right now goes into a call
+        self._calls_made += 1
+        self._waiting_call = (self._calls_made, objective, clock)
+        reader, hero = self._top_bar, self._game.get("hero", "")
+        in_match = self._game.get("phase") in MATCH_PHASES
+        if not (READ_STANDING and reader and hero and in_match and not self.demo):
+            self._finish_fight_call()
+            return
+        number = self._calls_made
+
+        def _read():
+            standing = {}
+            try:
+                standing = reader.standing(hero, grab_deadlock_frame())
+            except Exception as e:
+                print(f"[overlay] Reading souls failed: {e!r}", flush=True)
+            self.bridge.standing_seen.emit(number, standing)
+
+        threading.Thread(target=_read, daemon=True).start()
+        QTimer.singleShot(STANDING_WAIT_MS, lambda: self._on_standing_seen(number, {}))
+
+    def _on_standing_seen(self, number: int, standing: dict):
+        """UI thread: the reading for this call is in, or time is up. The first of the two counts."""
+        if self._waiting_call and self._waiting_call[0] == number:
+            self._standing = standing
+            self._finish_fight_call()
+
+    def _finish_fight_call(self):
+        _, objective, clock = self._waiting_call
+        self._waiting_call = ()
+        self._shown_fight = objective
+        call = build_fight_call(objective, self._fight_situation(clock))
+        self.toast.show_orders(call["title"], call["orders"])
+
+    def show_fight_call(self):
+        """F6: the next fight, then the ones after it, then hidden."""
+        if self._teams.get("game_mode") in self.NO_TIMER_MODES:
+            self.toast.show_insight("THE BROKER", "No Rift or Mid-Boss here, kid.")
+            return
+        clock = self._clock()
+        order = call_order(clock)
+        shown = self._shown_fight if self.toast.isVisible() and self.toast.is_showing_orders else ""
+        at = order.index(shown) + 1 if shown in order else 0
+        if at == len(order):
+            self.toast.fade_out()
+            self._shown_fight = ""
+            return
+        self._say_fight_call(order[at], clock)
+
+    def _say_orders(self, title: str, orders: list[str], aside: str = ""):
+        """Not a fight call, so F6 starts from the top."""
+        self._shown_fight = ""
+        self.toast.show_orders(title, orders, aside)
+
+    # --- Souls and Heat ---
+
+    def _stash_changed(self, stash: dict):
+        heat = min(3, stash.get("heat", 0))
+        self.steam_label.setText(f"Stash: {stash.get('souls', 0)} Souls | Heat {heat}/3")
+        self.bridge.stash_changed.emit(stash)
+
+    # --- Make a deal ---
+
+    def _look_at_offers(self) -> list[dict]:
+        # A bet needs a match the public history will list, and an account to look it up by.
+        can_bet = self._live_match_id.isdigit() and bool(self.steam32_id) and not self._game.get("is_local")
+        self._offers = self.back_room.offers(
+            self._hero, self._targets(), self._owned, self._clock(), bool(self._teams), can_bet
+        )
+        return self._offers
+
+    def open_counter(self):
+        in_match, room = bool(self._teams), self.back_room
+        self._look_at_offers()
+        self.counter_label.setText(room.counter_line(in_match))
+        self.counter_label.setFixedHeight(self.counter_label.heightForWidth(self.counter_label.width()))
+        for i, button in enumerate(self.offer_btns):
+            button.setVisible(i < len(self._offers))
+            if i < len(self._offers):
+                button.setText(self._offers[i]["label"])
+                button.setEnabled(self._offers[i]["open"])
+        self.asks.hide()
+        self.counter.show()
+        self.counter.layout().activate()
+        self._refresh_street()
+
+    def close_counter(self):
+        self.counter.hide()
+        self.asks.show()
+        self._refresh_street()
+
+    def take_offer(self, number: int):
+        """One click on the counter. Each deal checks Souls and Heat again before it charges."""
+        if number >= len(self._offers) or not self._teams:
+            self.close_counter()
+            return
+        offer, room = self._offers[number], self.back_room
+        if offer["key"] == "job":
+            title, orders = room.take_job(offer["item"])
+        elif offer["key"] == "bet":
+            title, orders, stash = room.place_bet()
+            self._stash_changed(stash)
+        else:
+            title, orders, stash = room.buy_dirt(offer["foe"], self._hero, self._owned, self._clock())
+            self._stash_changed(stash)
+        self._say_orders(title, orders)
+        self.open_counter()
+
+    def _deal_by_word(self, wanted: str, foe: str = ""):
+        """A deal asked for in words, with the panel closed: "bet on me", "dirt on Haze", "any deals?"."""
+        room = self.back_room
+        if not self._teams:
+            self._say_orders("THE BROKER", [room.counter_line(False)])
+        elif wanted == "dirt":
+            title, orders, stash = room.buy_dirt(foe, self._hero, self._owned, self._clock())
+            self._stash_changed(stash)
+            self._say_orders(title, orders, self._remark("aside", foe))
+        elif wanted == "bet":
+            offer = next((o for o in self._look_at_offers() if o["key"] == "bet"), None)
+            if offer and offer["open"]:
+                title, orders, stash = room.place_bet()
+                self._stash_changed(stash)
+                self._say_orders(title, orders)
+            else:
+                self._say_orders("THE BET", [offer["label"] if offer else "No bets on this one."])
+        else:
+            labels = [offer["label"] for offer in self._look_at_offers() if offer["open"]]
+            self._say_orders("ON THE COUNTER", labels[:2] or [room.counter_line(True)])
+
+    def _leave_match(self, match_id: str):
+        """Whatever was open in this match is settled, once."""
+        self.strip.stop()
+        self._stash_changed(self.back_room.match_over())
+        self.back_room.new_match("")
+        self._picked = []
+        self.close_counter()
+        self._settle_bet(match_id)
+
+    def _settle_bet(self, match_id: str = ""):
+        """Looks the result up in the public match history. A bet from an earlier evening too."""
+        bet = self.back_room.book["bet"]
+        if self.demo or not bet or (match_id and bet["match_id"] != match_id):
+            return
+        wanted, account = bet["match_id"], self.steam32_id
+        waits = BET_WAITS_S if match_id else (0,)
+        too_old = time.time() - bet["at"] > LOST_BET_S
+
+        def _worker():
+            for wait in waits:
+                time.sleep(wait)
+                for match in get_steam_match_history(account, limit=10) if account else []:
+                    if isinstance(match, dict) and str(match.get("match_id")) == wanted:
+                        winner, team = match.get("match_result"), match.get("player_team")
+                        if winner in (0, 1) and team in (0, 1):
+                            self.bridge.bet_settled.emit(wanted, int(winner == team))
+                            return
+            if match_id or too_old:
+                self.bridge.bet_settled.emit(wanted, -1)
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _on_bet_settled(self, match_id: str, result: int):
+        settled = self.back_room.settle_bet(match_id, None if result < 0 else bool(result))
+        if settled:
+            line, stash = settled
+            self._stash_changed(stash)
+            if not self.matchup_card.isVisible() and not (self.toast.isVisible() and self.toast.is_showing_orders):
+                self.toast.show_insight("THE BET", line)
+
+    # --- Intel ---
+
+    def tap_intel(self, tag: str):
+        if not self._picked:
+            return
+        self._sell_tap(self._picked[-1], tag)
+
+    def tell_rift(self, won: bool):
+        number = self._rift_to_ask()
+        if number is not None:
+            self._asked_rift = number
+            self._stash_changed(self.back_room.rift_result(number, won))
+            self._say_orders(f"+{RIFT_PAY} SOULS", ["Good. We take the next one too." if won else "Then the next one's ours."])
+        self._refresh_street()
+
+    def start_match_clock(self, initial_elapsed: int = 0):
+        self._clock_cancel.set()
+        self._clock_cancel = threading.Event()
+        cancel_evt = self._clock_cancel
+        self._clock_zero = time.time() - max(0, int(initial_elapsed))
+
+        def _clock_worker():
+            start = time.time() - max(0, int(initial_elapsed))
+            for target_sec, title, msg in MATCH_CALLS:
+                if cancel_evt.is_set():
+                    return
+                elapsed = time.time() - start
+                if target_sec < elapsed - 2:
+                    continue
+                wait_for = target_sec - elapsed
+                if wait_for > 0:
+                    if cancel_evt.wait(wait_for):
+                        return
+                if msg is None:
+                    self.bridge.fight_call_due.emit(title, target_sec)
+                else:
+                    self.bridge.trigger_toast.emit(title, msg)
+
+        threading.Thread(target=_clock_worker, daemon=True).start()
+
+    def save_quick_note(self):
+        """The talk line in the panel. What he could not place stays in it, so it can be fixed."""
+        if self.hear(self.note_input.text()):
+            self.note_input.clear()
+
+    def hear(self, text: str) -> bool:
+        """
+        One line of plain words, typed or spoken: a question gets an answer, anything else is intel for
+        sale. UI thread only. Works with the panel closed and never takes the keyboard from the game.
+        Returns True once he has dealt with it, False if he could not or is still busy with the last one.
+        """
+        note = " ".join(str(text).split())[:200]
+        if not note or self._intel_busy:
+            return False
+        room = self.back_room
+        room.me = self._who()
+        intent, rest = room.understand(note)
+        answer = self._in_character(note, intent, rest)
+        if answer:
+            self.toast.show_insight(self._your_title(), answer)
+            return True
+        if intent != "intel":
+            if intent == "say":
+                self.toast.show_insight("THE BROKER", rest[0])
+            elif intent == "gossip":
+                line = self._remark("known", *rest)
+                if line:
+                    self.toast.show_insight("THE BROKER", line)
+                else:
+                    self.matchup_card.dismiss()
+                    self.show_matchup_card(rest or None)
+            elif intent == "ask":
+                self.matchup_card.dismiss()  # asking by name always starts at the short answer
+                self.show_matchup_card(rest or None)
+            elif intent == "deal" and self.is_expanded:
+                self.open_counter()
+            elif intent in ("deal", "dirt", "bet"):
+                self._deal_by_word(intent, *rest)
+            elif intent == "tap":
+                self._picked = [rest[0]] if self.is_expanded and rest[0] in self._enemies() else self._picked
+                self._sell_tap(*rest)
+            elif self._teams.get("game_mode") in self.NO_TIMER_MODES:
+                self.toast.show_insight("THE BROKER", "No Rift or Mid-Boss here, kid.")
+            else:
+                self._say_fight_call(call_order(self._clock())[0] if intent == "fight" else intent, self._clock())
+            return True
+
+        verdict = _validate_intel(note)
+        if verdict[1] == "no_hero" and self._picked:
+            note = f"{self._picked[-1]} {note}"  # "keeps diving me", said about the face you picked
+            verdict = _validate_intel(note)
+        # He asks again instead of fining you for a note he cannot place.
+        if verdict[1] in ("too_short", "no_hero"):
+            self.toast.show_insight("THE BROKER", room.say("unclear"))
+            return False
+        if verdict[0] and room.heard_before(note):
+            self.toast.show_insight("THE BROKER", room.say("heard"))
+            return True
+        # Ollama can take up to 20s, so it never runs on the UI thread, and never during a match. One
+        # sale at a time: two at once would overwrite each other's Souls in broker_stash.json.
+        self._intel_busy = True
+        self._selling = (note, verdict)
+        self.note_input.setEnabled(False)
+        self.log_btn.setEnabled(False)
+        chatty = not self.demo and not self._teams
+        practice = room.stash() if self.demo else None
+
+        def _worker():
+            try:
+                reply, stash = submit_match_intel(note, chatty=chatty, stash=practice)
+            except Exception as e:
+                print(f"[overlay] Selling intel failed: {e!r}", flush=True)
+                reply, stash = "Couldn't file that one. Try it again.", {}
+            self.bridge.intel_result.emit(reply, stash)
+
+        threading.Thread(target=_worker, daemon=True).start()
+        return False  # the line stays in the box until he has paid for it
+
+    def _who(self) -> str:
+        """The hero you play: in a match, or picked in the hideout."""
+        return self._hero or self._game.get("hero", "")
+
+    def _your_title(self) -> str:
+        """In a match his small title is what he calls you: YOUR HIGHNESS, DETECTIVE."""
+        call = self.back_room.manners.call(self._who()) if self._teams or self.demo else ""
+        return call.upper() or "THE BROKER"
+
+    def _in_character(self, note: str, intent: str, rest: list[str]) -> str:
+        """
+        His answer when you talk to him as your hero, "" when you want advice, a deal or to sell intel.
+        Costs and pays nothing.
+        """
+        room, me = self.back_room, self._who()
+        valid, reason, about = _validate_intel(note)
+        if reason in ("insult", "brother"):
+            return ""  # he has always had an answer for those
+        if intent == "gossip" and not rest:
+            return room.manners.line(me, "who") if re.search(r"\bwho\b", note, re.IGNORECASE) else ""
+        named = [name for name in _parse_hero_names(note)[0] if name != me]
+        if named:
+            # "I hate Pocket" is between you two. It is neither a question nor intel worth paying for.
+            if intent not in ("intel", "ask") or read_tag(note) or not is_feeling(note):
+                return ""
+            return room.manners.answer(me, note, sure=True) or self._remark("known", named[0])
+        if intent == "say":
+            return room.manners.answer(me, note) if room.said in ("hello", "thanks", "lost") else ""
+        if intent != "intel":
+            # "Will you fight for Ixia?" is no question about the next fight.
+            return "" if is_about_the_match(note) else room.manners.answer(me, note, sure=True)
+        if read_tag(note):
+            return ""
+        if self._picked and reason == "no_hero":
+            return room.manners.answer(me, note, sure=True)  # otherwise it is about the face you picked
+        if valid and about == MAP_SUBJECT and not re.search(r"\bpatrons?\b.*\b(?:wish|serve)\b|\b(?:serve|summon|stop|trust|wish)\b.*\bpatrons?\b", note, re.IGNORECASE):
+            return ""  # word on the map is real intel
+        if reason == "junk" and len(note.split()) < 4:
+            return ""
+        return room.manners.answer(me, note)
+
+    def _on_intel_result(self, reply: str, stash: dict):
+        self._intel_busy = False
+        self.note_input.setEnabled(True)
+        self.log_btn.setEnabled(True)
+        if not stash:  # failed: leave the text in the box so it can be resent
+            self.bridge.trigger_toast.emit("THE BROKER", reply)
+            return
+        self.note_input.clear()
+        (note, (valid, _, hero)), room = self._selling, self.back_room
+        if self.demo:
+            room.keep_practice(stash)
+        tag = ""
+        if valid:
+            room.remember(note)
+            tag = room.read_note(note, hero)
+        self._stash_changed(stash)
+        if valid and self._teams and hero != MAP_SUBJECT and tag != "got_them":
+            # During a match the answer is worth more than the thanks.
+            order = answers_to(hero, self._hero, self._owned, self._clock())[0]
+            self._say_orders(f"{hero} • noted", [order], self._remark("aside", hero))
+        else:
+            heat = min(3, stash.get("heat", 0))
+            self.bridge.trigger_toast.emit(f"SOULS: {stash['souls']} | HEAT {heat}/3", reply)
+        self._refresh_street()
+
+    def refresh_steam_async(self):
+        if self.demo:
+            return
+
+        def _worker():
+            get_steam_ledger_summary()
+            stash = get_stash_status()
+            heat = min(3, stash.get("heat", 0))
+            self.bridge.steam_status_ready.emit(
+                f"Stash: {stash.get('souls', 0)} Souls | Heat {heat}/3"
+            )
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+
+def start_hotkey_listener(bridge: OverlayBridge):
+    """
+    Watches the hotkeys by asking Windows which keys are down. A keyboard hook matched only when
+    no other key was held, so F9 did nothing while running with W. One press counts once,
+    however long it is held. Alt+F9 and Alt+F10 belong to the graphics card's recorder.
+    """
+    signals = {
+        "F6": bridge.trigger_fight_call,
+        "F8": bridge.toggle_panel,
+        "F9": bridge.trigger_matchup,
+        "F10": bridge.restart_clock,
+    }
+    key_state = ctypes.WinDLL("user32").GetAsyncKeyState
+    key_state.argtypes, key_state.restype = [ctypes.c_int], ctypes.c_short
+    # The top bit means down now; the bottom bit catches a tap shorter than one look.
+    held = {name: bool(key_state(code)) for name, code in HOTKEYS.items()}
+    pressed_at, holding = None, False
+    while True:
+        time.sleep(HOTKEY_POLL_S)
+        for name, code in HOTKEYS.items():
+            state = key_state(code)
+            if state and not held[name] and not key_state(VK_ALT) & 0x8000:
+                signals[name].emit()
+                if name == HOLD_KEY:
+                    pressed_at = time.monotonic()
+            held[name] = bool(state & 0x8000)
+        # The tap has already been answered. Holding on turns it into "who got you?".
+        if held[HOLD_KEY]:
+            if pressed_at is not None and not holding and time.monotonic() - pressed_at >= HOLD_S:
+                holding = True
+                bridge.hold_started.emit()
+        else:
+            if holding:
+                bridge.hold_ended.emit()
+            pressed_at, holding = None, False
+
+
+def replace_running_copy(app: QApplication):
+    """
+    Two copies would draw on top of each other and both answer F9, so the newest one asks the
+    other to close. Returns the server to keep alive, or None if this Qt has no local sockets.
+    """
+    try:
+        if "PyQt6" in sys.modules:
+            from PyQt6.QtNetwork import QLocalServer, QLocalSocket
+        elif "PySide6" in sys.modules:
+            from PySide6.QtNetwork import QLocalServer, QLocalSocket
+        else:
+            from PyQt5.QtNetwork import QLocalServer, QLocalSocket
+    except ImportError:
+        return None
+    door = QLocalSocket()
+    door.connectToServer(SHOP_DOOR)
+    if door.waitForConnected(300):
+        door.waitForDisconnected(2000)
+    door.abort()
+    QLocalServer.removeServer(SHOP_DOOR)
+    server = QLocalServer(app)
+    server.newConnection.connect(app.quit)
+    server.listen(SHOP_DOOR)
+    return server
+
+
+if __name__ == "__main__":
+    sys.excepthook = log_error
+    threading.excepthook = lambda args: log_error(args.exc_type, args.exc_value, args.exc_traceback)
+    app = QApplication(sys.argv)
+    app.setQuitOnLastWindowClosed(False)
+    running_copy = replace_running_copy(app)
+    bridge = OverlayBridge()
+    toast = LoreToast()
+    overlay = BrokermanOverlay(bridge, toast, demo="--demo" in sys.argv[1:])
+    toast.anchor_widget = overlay
+    try:  # must come before the signals below
+        from broker_lore import Shop
+        overlay.lore = Shop(overlay, toast, bridge)
+    except Exception:  # his chatter is an extra: without it the overlay carries on
+        log_error(*sys.exc_info())
+
+    try:  # talking to him is an extra too
+        from broker_ears import open_ears
+        overlay.ears = open_ears(overlay, toast)
+        if overlay.ears:
+            overlay.ears.heard.connect(overlay.hear)
+    except Exception:
+        log_error(*sys.exc_info())
+
+    bridge.toggle_panel.connect(overlay.toggle)
+    bridge.trigger_matchup.connect(overlay.show_matchup_card)
+    bridge.hold_started.connect(overlay.start_tell)
+    bridge.hold_ended.connect(overlay.end_tell)
+    bridge.trigger_fight_call.connect(overlay.show_fight_call)
+    bridge.restart_clock.connect(overlay.start_manual_clock)
+    bridge.trigger_toast.connect(toast.show_insight)
+    bridge.steam_status_ready.connect(lambda msg: overlay.steam_label.setText(msg))
+
+    threading.Thread(target=start_hotkey_listener, args=(bridge,), daemon=True).start()
+
+    overlay.show()
+    exit_code = app.exec()
+    # The worker threads may still be waiting on the network. Saved files are replaced in one
+    # step, so stopping here at once cannot damage them, and nothing is left running.
+    if running_copy:
+        running_copy.close()
+    os._exit(exit_code)

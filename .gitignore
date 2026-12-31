@@ -1,0 +1,29 @@
+# Personal: Steam ID, notes, saved Souls, match log
+steam_profile.json
+match_history.jsonl
+broker_patches.json
+broker_collateral.json
+broker_stash.json
+broker_lore_memory.json
+broker_deals.json
+broker_ears.json
+topbar_debug.png
+broker_place.json
+overlay_errors.log
+hud_debug.png
+items_debug.png
+grid_check.png
+backup-*/
+# Rebuilt on the first start
+.venv/
+voice/
+.vscode/
+.api_cache/
+.icon_cache/
+__pycache__/
+assets/items/
+assets/heroes/
+deadlock_items_cache.json
+deadlock_portraits_cache.json
+out/
+packaging/.cache/

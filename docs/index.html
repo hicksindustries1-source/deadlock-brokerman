@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Deadlock Brokerman</title>
+<meta name="claude:search" content="Website for Deadlock Brokerman, a free fan-made overlay for the game Deadlock. It shows what the overlay looks like, how to download and start it on Windows, which keys it uses and what it reads. Dark plum page with torn black paper cards and acid yellow lettering.">
+<meta name="description" content="A free companion overlay for Deadlock. The Broker spots your lane, tells you what to do in one short order, and does business with you.">
+<meta property="og:title" content="Deadlock Brokerman">
+<meta property="og:description" content="A free companion overlay for Deadlock. One short order at a time, from the Broker himself.">
+<style>
+@font-face{font-family:Piedra;src:url(Piedra-Regular.woff2) format("woff2");font-display:swap}
+@font-face{font-family:Laila;src:url(Laila-SemiBold.woff2) format("woff2");font-weight:600;font-display:swap}
+:root{color-scheme:dark;--plum:#2b0f3d;--paper:#10130e;--acid:#d9ee4a;--violet:#7a22b8;--ink:#f3efe2;--soft:#cdbfd6}
+*{box-sizing:border-box;min-width:0}
+html{scroll-behavior:smooth;scroll-padding-top:16px}
+body{margin:0;background:var(--plum);color:var(--ink);font:600 17px/1.55 Laila,Georgia,serif;overflow-x:clip}
+img{display:block;max-width:100%;height:auto}
+a{color:var(--acid)}
+a:focus-visible,summary:focus-visible{outline:3px solid var(--ink);outline-offset:4px}
+h1,h2,h3{font-family:Piedra,Impact,sans-serif;font-weight:400;line-height:1.05;margin:0;text-wrap:balance}
+h2{font-size:clamp(32px,5vw,48px);color:var(--acid)}
+h3{font-size:25px;color:var(--acid)}
+p{margin:0;max-width:62ch}
+.band{padding:clamp(48px,7vw,92px) max(5vw,16px)}
+.in{max-width:1160px;margin:auto}
+nav{display:flex;flex-wrap:wrap;gap:6px 26px;align-items:center;padding:18px max(5vw,16px)}
+nav a{color:var(--ink);text-decoration:none;padding:10px 0}
+nav a:hover{color:var(--acid)}
+nav .eyes{margin-right:auto;display:flex;gap:9px}
+.eyes i{width:15px;height:15px;border-radius:50%;background:#fff;box-shadow:0 0 14px 5px #e9ff9b88}
+.hero{padding-block:clamp(20px,4vw,56px) clamp(20px,3vw,40px)}
+.hero .in{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:clamp(28px,5vw,72px);align-items:center}
+h1{font-size:clamp(46px,8vw,92px);color:var(--acid)}
+.hero p{font-size:clamp(18px,2vw,21px);margin:20px 0 30px}
+.get{display:inline-block;background:var(--acid);color:#14160c;font:400 25px/1 Piedra,Impact,sans-serif;text-decoration:none;padding:19px 30px 17px;clip-path:polygon(1% 8%,34% 0,68% 6%,99% 1%,100% 88%,71% 100%,38% 93%,0 99%)}
+.get:hover{background:#ecff66}
+.get:focus-visible{outline:none;background:#fff}
+.small{font-size:15px;color:var(--soft);margin-top:14px}
+.hero .small{font-size:15px;margin:14px 0 0}
+.torn{background:var(--paper);clip-path:polygon(0 14px,7% 4px,19% 13px,33% 3px,48% 11px,61% 2px,77% 12px,90% 4px,100% 12px,100% calc(100% - 10px),88% 100%,73% calc(100% - 12px),58% calc(100% - 2px),41% calc(100% - 13px),26% calc(100% - 3px),12% calc(100% - 12px),0 calc(100% - 4px))}
+.shots .in{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(40px,6vw,80px);align-items:center}
+.shots p{margin-top:14px}
+.shots .in+.in{margin-top:clamp(56px,7vw,90px)}.flip .pic{order:-1}
+.shots .pic{width:min(440px,100%);justify-self:center}
+.steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(24px,4vw,52px);padding:0;margin:34px 0 0;list-style:none}
+.steps p{margin-top:10px}
+code{font:600 .92em/1.4 Consolas,Menlo,monospace;background:#000;color:var(--acid);padding:3px 8px;overflow-wrap:anywhere}
+.note{margin-top:38px;padding-top:26px;border-top:1px solid #ffffff2e;max-width:none}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(36px,6vw,80px)}
+dl{margin:24px 0 0;display:grid;grid-template-columns:auto minmax(0,1fr);gap:14px 20px}
+dt{font:400 23px/1.25 Piedra,Impact,sans-serif;color:var(--acid);min-width:52px}
+dd{margin:0}
+ul{margin:24px 0 0;padding:0;list-style:none;display:grid;gap:14px}
+.violet{background:var(--violet)}
+.violet h2{color:#fff}
+.violet p{margin-top:16px}
+footer{background:#170722;padding:36px max(5vw,16px);font-size:15px;color:var(--soft)}
+footer p{max-width:80ch;margin-top:8px}
+@media(max-width:760px){.hero .in,.shots .in,.steps,.two{grid-template-columns:minmax(0,1fr)}.flip .pic{order:0}.hero{padding-top:8px}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<nav aria-label="Page">
+  <span class="eyes" aria-hidden="true"><i></i><i></i></span>
+  <a href="#does">What he does</a><a href="#start">Get started</a><a href="#keys">Keys</a><a href="#reads">What he reads</a>
+</nav>
+
+<header class="band hero"><div class="in">
+  <div>
+    <h1>Deadlock Brokerman</h1>
+    <p>A free overlay for Deadlock that puts the Broker in your corner. He spots who you're up against, then tells you what to do in one short order.</p>
+    <a class="get" href="https://github.com/hicksindustries1-source/deadlock-brokerman/releases/latest/download/Deadlock-Brokerman-Windows.zip">Download for Windows</a>
+    <p class="small">Windows 10 or 11, 64-bit. 78 MB zip, nothing to install.</p>
+  </div>
+  <img src="card.webp" width="790" height="552" alt="The overlay's lane card. Haze: Metal Skin when Bullet Dance starts. Lash: Counterspell the Death Slam. Next buy: Quicksilver Reload.">
+</div></header>
+
+<main>
+<section class="band shots" id="does"><div class="in">
+  <div><h2>Your lane, answered</h2><p>One order for each enemy in your lane, and the next thing to buy. Ask again and he lays out the whole play: counters, build and ability order.</p><p>Builds and counters come from real match data on deadlock-api.com, for every hero.</p></div>
+  <img class="pic" src="full-play.webp" width="792" height="1240" loading="lazy" alt="The full play: counters for Haze and Lash, a full item build and the ability order.">
+ </div><div class="in flip">
+  <div><h2>The next big fight</h2><p>Rift, Urn or Mid-Boss: he tells you how to take it with these two teams, and speaks up before the timer runs out.</p></div>
+  <img class="pic" src="fight.webp" width="787" height="434" loading="lazy" alt="A fight call. Rift, 10 to 12 minutes: Spread out. Lash and Infernus punish clumps.">
+</div><div class="in">
+  <div><h2>He's still a broker</h2><p>Sell him intel, take his jobs, or bet on your own win. Push your luck and his prices go up. He knows which hero walked in, and who you have history with.</p><p>His Souls are play money. Nothing here costs real money, and nothing ever will.</p></div>
+  <img class="pic" src="shop.webp" width="785" height="1142" loading="lazy" alt="His shop panel, with Souls, Heat, the enemy team's faces and buttons for What do I do, Next fight and Make a deal.">
+</div></section>
+
+<section class="band torn" id="start"><div class="in">
+  <h2>Get started</h2>
+  <ol class="steps">
+    <li><h3>Unzip him</h3><p>Right-click the zip and choose Extract All. He won't run from inside the zip.</p></li>
+    <li><h3>Let him see the match</h3><p>In Steam, open Deadlock's Properties and add <code>-condebug</code> to Launch Options. In the game, use borderless windowed.</p></li>
+    <li><h3>Open for business</h3><p>Double-click Start Brokerman, then play. No match handy? Try the demo works without the game.</p></li>
+  </ol>
+  <p class="note">Windows may say it doesn't recognise the app, because it isn't signed. To run it anyway, choose More info, then Run anyway. The <a href="https://github.com/hicksindustries1-source/deadlock-brokerman">full source code</a> is there to check first.</p>
+</div></section>
+
+<section class="band"><div class="in two">
+  <div id="keys"><h2>Keys</h2>
+    <dl>
+      <dt>F9</dt><dd>Your lane. Again for the full play. Hold it to say who got you.</dd>
+      <dt>F6</dt><dd>The next big fight. Again for the one after.</dd>
+      <dt>F8</dt><dd>Open or close his shop. The X in there sends him home.</dd>
+      <dt>F10</dt><dd>"The match starts now", if the timers have no clock.</dd>
+      <dt>N</dt><dd>Hold to talk to him. Optional: run Set up voice first, a 310 MB download.</dd>
+    </dl>
+  </div>
+  <div id="reads"><h2>What he reads</h2>
+    <ul>
+      <li>The log file Deadlock writes when you add <code>-condebug</code>.</li>
+      <li>Your screen, for the hero portraits and your items.</li>
+      <li>Your Steam ID on this PC, to look up your matches on deadlock-api.com.</li>
+      <li>Your microphone, only if you set up voice and only while you hold the key. Speech becomes text on your PC, and the sound is never saved or sent.</li>
+    </ul>
+  </div>
+</div></section>
+
+<section class="band violet"><div class="in two">
+  <div><h2>Is it allowed?</h2><p>He doesn't touch the game's memory, doesn't change its files, and never presses a key for you.</p></div>
+  <p>Valve hasn't published a rule on overlays for Deadlock, so nobody can honestly promise you that one is approved. Use him at your own risk.</p>
+</div></section>
+</main>
+
+<footer><div class="in">
+  <p>Free fan project under the GNU GPL v3. Not made, approved or supported by Valve. Deadlock, its heroes, items and pictures belong to Valve.</p>
+  <p>Code, interface and the Brokerman's lines were made with AI help. Pictures on this page show his built-in demo match. Fonts: Piedra and Laila, SIL Open Font License.</p>
+</div></footer>
+</body>
+</html>
