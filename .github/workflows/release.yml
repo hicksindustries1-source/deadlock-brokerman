@@ -31,8 +31,12 @@ jobs:
         shell: pwsh
         run: |
           Expand-Archive out/Deadlock-Brokerman-Windows.zip test
-          $said = test/Deadlock-Brokerman/python/python.exe packaging/smoke_test.py test/Deadlock-Brokerman shots 2>&1 | Out-String
-          $code = $LASTEXITCODE
+          # Into a file, not a pipe: what the test starts keeps a pipe open, and PowerShell would wait for that forever.
+          $test = Start-Process test/Deadlock-Brokerman/python/python.exe "packaging/smoke_test.py test/Deadlock-Brokerman shots" -NoNewWindow -PassThru -RedirectStandardOutput said.txt -RedirectStandardError wrong.txt
+          $test.Handle | Out-Null
+          $test.WaitForExit()
+          $code = $test.ExitCode
+          $said = (Get-Content said.txt, wrong.txt -Encoding utf8) -join "`n"
           $said
           if ($code) { "::error::" + ($said.Substring([Math]::Max(0, $said.Length - 1500)) -replace "`r?`n", "%0A") }
           exit $code
@@ -44,6 +48,25 @@ jobs:
         timeout-minutes: 6
         shell: pwsh
         run: test/Deadlock-Brokerman/python/python.exe packaging/front_test.py test/Deadlock-Brokerman
+      - name: From a folder with foreign letters, a locked one, and beside another Python
+        timeout-minutes: 12
+        shell: pwsh
+        env:
+          PYTHONIOENCODING: utf-8
+        run: |
+          $places = @("C:\Łódź żółć 東京 & Co (1)", "C:\locked", "C:\again")
+          foreach ($place in $places) {
+            Expand-Archive out/Deadlock-Brokerman-Windows.zip $place
+            $root = "$place\Deadlock-Brokerman"
+            $mode = "names"
+            if ($place -eq "C:\locked") { $mode = "locked"; icacls $root /deny "*S-1-1-0:(OI)(CI)(WD,AD)" /T /C /Q | Select-Object -Last 1 }
+            if ($place -eq "C:\again") { Copy-Item test\Deadlock-Brokerman\app\assets\heroes, test\Deadlock-Brokerman\app\assets\items "$root\app\assets" -Recurse; Copy-Item test\Deadlock-Brokerman\app\*_cache.json "$root\app"; $mode = "again 3" }
+            $test = Start-Process "$root\python\python.exe" -ArgumentList "packaging\start_test.py", "`"$root`"", $mode -NoNewWindow -PassThru -RedirectStandardOutput said.txt -RedirectStandardError wrong.txt
+            $test.Handle | Out-Null
+            $test.WaitForExit()
+            Get-Content said.txt, wrong.txt -Encoding utf8
+            if ($test.ExitCode) { exit 1 }
+          }
       - name: Fetch the real language model and get an answer
         if: inputs.engine
         shell: pwsh

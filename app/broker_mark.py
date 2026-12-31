@@ -88,7 +88,7 @@ def _set(store, texts: dict):
 def _starter() -> tuple[str, str]:
     """What starts him: this Python without its console, and the launcher."""
     beside = Path(sys.executable).with_name("pythonw.exe")
-    return str(beside if beside.is_file() else sys.executable), subprocess.list2cmdline([str(HERE / "launcher.py")])
+    return str(beside if beside.is_file() else sys.executable), subprocess.list2cmdline([*subprocess._args_from_interpreter_flags(), str(HERE / "launcher.py")])
 
 
 def make_shortcut(folder: Path) -> Path:

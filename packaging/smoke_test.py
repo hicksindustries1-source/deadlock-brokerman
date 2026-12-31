@@ -63,8 +63,13 @@ for name, code in (("2-F9", 0x78), ("3-F6", 0x75), ("4-F8", 0x77)):
 names = subprocess.run(
     ["powershell", "-NoProfile", "-Command", "(Get-CimInstance Win32_Process).CommandLine"], capture_output=True, text=True).stdout
 alive = "overlay.py" in names
+if "launcher.py" in names:
+    print("::error::the setup window opened instead of the demo, or he took over 25 seconds")
 log = APP / "overlay_errors.log"
 errors = log.read_text(encoding="utf-8", errors="replace") if log.exists() else ""
 print("still running:", alive, "| each step changed the screen:", [a != b for a, b in zip(seen, seen[1:])])
 print(errors, (APP / "overlay_start.log").read_text(encoding="utf-8", errors="replace"))
+for line in subprocess.run(["powershell", "-NoProfile", "-Command", "Get-CimInstance Win32_Process -Filter \"Name like 'python%'\" | "
+                            "? { $_.CommandLine -match 'overlay.py|launcher.py' } | % ProcessId"], capture_output=True, text=True).stdout.split():
+    subprocess.run(["taskkill", "/F", "/T", "/PID", line], capture_output=True)
 sys.exit(0 if alive and not errors and all(a != b for a, b in zip(seen, seen[1:])) else 1)

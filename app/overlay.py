@@ -30,9 +30,8 @@ from live_api import (
     ocr_loading_hero_from_screen,
     normalize_steam32_id,
     write_json,
+    write_picture,
 )
-
-import cv2  # after live_api, which limits how many cores it may use
 
 from fight_calls import DATA as FIGHT_DATA, build_fight_call, call_order
 from broker_auto import AutoPilot
@@ -182,6 +181,9 @@ SHOP_ITEM_PATTERN = re.compile(
     ) + r")\b"
     if GAME_DATA.get("shop_items") else r"((?!))"  # no item list: match nothing
 )
+
+
+IS_UP = "He is up."  # launcher.py waits for this line in overlay_start.log
 
 
 def log_error(kind, value, tb):
@@ -1244,7 +1246,7 @@ class BrokermanOverlay(QWidget):
                         frame = grab_deadlock_frame()
                         reader.scan(frame)
                         if scans == TOPBAR_DEBUG_AFTER and frame is not None and not reader.is_complete():
-                            cv2.imwrite(str(TOPBAR_DEBUG), frame[: max(1, frame.shape[0] // 8)])
+                            write_picture(TOPBAR_DEBUG, frame[: max(1, frame.shape[0] // 8)])
                     teams = reader.teams(game["hero"] or self._hero)
                     if teams:
                         if not warmed_up:  # the first reading takes half a second, too long for a call
@@ -1997,7 +1999,7 @@ class BrokermanOverlay(QWidget):
         if self.demo or self.tongue.state != "missing" or not LAUNCHER.exists():
             return
         try:
-            subprocess.Popen([sys.executable, str(LAUNCHER), "--setup"], cwd=str(LAUNCHER.parent))
+            subprocess.Popen([sys.executable, *subprocess._args_from_interpreter_flags(), str(LAUNCHER), "--setup"], cwd=str(LAUNCHER.parent))
         except OSError as e:
             print(f"[overlay] The launcher did not open: {e!r}", flush=True)
 
@@ -2713,6 +2715,7 @@ if __name__ == "__main__":
         taskbar.pressed.connect(overlay.toggle)
     except Exception:
         log_error(*sys.exc_info())
+    QTimer.singleShot(0, lambda: print(IS_UP, file=sys.stderr, flush=True) if sys.stderr else None)
     exit_code = app.exec()
     overlay.tongue.close()  # the model does not stay behind
     # The worker threads may still be waiting on the network. Saved files are replaced in one
