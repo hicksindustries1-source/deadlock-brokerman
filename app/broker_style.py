@@ -12,6 +12,7 @@ import sys
 from functools import lru_cache
 from pathlib import Path
 
+import broker_season
 from agent import GAME_DATA
 from live_api import ITEMS_CACHE_DIR, ITEMS_INDEX_FILE, PORTRAITS_DIR, PORTRAITS_INDEX_FILE
 
@@ -32,7 +33,7 @@ FONTS_DIR = Path(__file__).resolve().parent / "assets" / "fonts"
 # Colours from the game's own interface (SteamDatabase/GameTracking-Deadlock, checked 2026-12-30).
 INK = "#10130D"
 CREAM = "#FFEFD7"
-FADED = "#A89E8C"      # cream, for what may be overlooked
+FADED = "#BCB29E"      # cream, for what may be overlooked
 LIME = "#D8EC57"       # the Broker's own colour
 PURPLE = "#6A1FA8"
 DEEP = "#38105E"       # the sheet behind the purple one
@@ -124,6 +125,7 @@ class Motion:
             self._is_on, self._in_match = is_on, in_match
             if in_match:
                 self._left = dict.fromkeys(self._left, SETTLE_TICKS)
+            self.refresh()
             if not is_on:
                 for widget in list(self._left):
                     try:
@@ -131,6 +133,23 @@ class Motion:
                     except RuntimeError:
                         del self._left[widget]
             self._run()
+
+    @property
+    def is_playing(self) -> bool:
+        """Weather only moves while no match is on."""
+        return self._is_on and not self._in_match
+
+    @property
+    def in_match(self) -> bool:
+        return self._in_match
+
+    def refresh(self):
+        """The season or his mood changed: everything on screen is drawn again, once."""
+        for widget in list(self._left):
+            try:
+                widget.update()
+            except RuntimeError:
+                del self._left[widget]
 
     def _run(self):
         if self._timer is None:
@@ -158,6 +177,45 @@ class Motion:
 
 
 MOTION = Motion()
+
+
+class Mood:
+    """What he thinks of you, in his eyes. broker_lore sets it from Heat and from what you two have done."""
+
+    NORMAL, WARM, WARY, ANGRY, GLAD = "normal", "warm", "wary", "angry", "glad"
+
+    def __init__(self):
+        self.now = self.NORMAL
+
+
+MOOD = Mood()
+
+
+def draw_eye(painter: QPainter, spot: QPointF, wide: float, tall: float, side: int):
+    """One eye. side: -1 for the left one, 1 for the right one. The lids make the expression."""
+    mood = MOOD.now
+    if mood == Mood.GLAD:
+        wide, tall = wide * 1.18, tall * 1.42
+    elif mood == Mood.ANGRY:
+        wide, tall = wide * 1.15, tall * 1.2
+    elif mood == Mood.WARM:
+        wide, tall = wide * 1.2, tall * 1.25
+    eye = QPainterPath()
+    eye.addEllipse(spot, wide, tall)
+    lid = QPainterPath()
+    if mood == Mood.WARM:  # a smile pushes the lower lid up
+        lid.addEllipse(spot + QPointF(0, tall * 1.02), wide * 1.25, tall * 1.05)
+    elif mood == Mood.WARY:  # half shut, one more than the other
+        shut = 0.10 if side < 0 else 0.42
+        lid.addRect(QRectF(spot.x() - wide * 2, spot.y() - tall * 2, wide * 4, tall * (2 - 0.62 + shut)))
+        lid.addRect(QRectF(spot.x() - wide * 2, spot.y() + tall * 0.55, wide * 4, tall * 2))
+    elif mood == Mood.ANGRY:  # brows down towards the middle
+        lid.moveTo(spot + QPointF(side * wide * 1.6, -tall * 1.5))
+        lid.lineTo(spot + QPointF(side * wide * 1.6, -tall * 1.05))
+        lid.lineTo(spot + QPointF(-side * wide * 1.4, tall * 0.42))
+        lid.lineTo(spot + QPointF(-side * wide * 1.4, -tall * 1.5))
+        lid.closeSubpath()
+    painter.drawPath(eye.subtracted(lid) if not lid.isEmpty() else eye)
 
 
 class Gaze:
@@ -275,24 +333,46 @@ def _paper(width: int, height: int, dpr: float, fill: str, has_under: bool, seed
 def draw_paper(widget: QWidget, painter: QPainter, fill: str = INK, under: str = PURPLE, seed: int = 1):
     """A widget that moves counts its ticks in _tick. The two sheets behind it shift at different speeds."""
     width, height, tick = widget.width(), widget.height(), getattr(widget, "_tick", 0)
+    season, dpr = broker_season.current(), widget.devicePixelRatioF()
+    look, is_card = broker_season.LOOKS[season], bool(under) and height >= broker_season.SMALL
     if under:
+        deep, under = look.deep or DEEP, look.under or under
         painter.save()
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setPen(Qt.PenStyle.NoPen)
-        for sheet, color, pace in ((0, DEEP, 3), (1, under, 2)):
+        for sheet, color, pace in ((0, deep, 3), (1, under, 2)):
             painter.setBrush(QColor(color))
             painter.drawPath(_under(width, height, seed, sheet, tick // pace % SHAPES))
         if tick:
-            _static(painter, width, height, tick * 7919 + seed)
+            _static(painter, width, height, tick * 7919 + seed, look.specks or "#C98BFF")
         painter.restore()
-    painter.drawPixmap(0, 0, _paper(width, height, widget.devicePixelRatioF(), fill, bool(under), seed))
+    painter.drawPixmap(0, 0, _paper(width, height, dpr, fill, bool(under), seed))
+    if season == "off":
+        return
+    if is_card:
+        painter.save()
+        painter.setClipPath(_card_shape(width, height, seed))
+        painter.setOpacity(0.4 if MOTION.in_match else 1.0)  # in a match the words come first
+        painter.drawPixmap(0, 0, broker_season.backdrop(season, width, height, dpr))
+        painter.restore()
+        if MOTION.is_playing and tick:
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+            broker_season.weather(painter, season, width, height, tick, seed)
+    if under or season == "winter":
+        painter.drawPixmap(0, 0, broker_season.trim(season, width, height, dpr, seed % 100, is_card))
 
 
-def _static(painter: QPainter, width: int, height: int, seed: int):
+@lru_cache(maxsize=PAPER_CACHE)
+def _card_shape(width: int, height: int, seed: int) -> QPainterPath:
+    """The same tear _paper draws."""
+    return _torn_outline(_sheet(width, height, True), random.Random(seed * 7919 + width), _bite(height) * 0.6)
+
+
+def _static(painter: QPainter, width: int, height: int, seed: int, light: str):
     """Specks that jump about in the purple, like a bad signal."""
     rng, rim = random.Random(seed), _bite(height) * 2.6
     painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceAtop)  # only where there is paper
-    pale, dark = QColor("#C98BFF"), QColor(INK)
+    pale, dark = QColor(light), QColor(INK)
     pale.setAlpha(170)
     dark.setAlpha(150)
     for i in range((width + 2 * height) // 9):
@@ -307,8 +387,11 @@ def _static(painter: QPainter, width: int, height: int, seed: int):
 
 
 def move_paper(widget: QWidget, resting: bool = False):
-    """The next picture of a card's edge. Repaints the edge alone, never the text."""
+    """The next picture of a card's edge. Repaints the edge alone, never the text, unless it snows behind it."""
     widget._tick = getattr(widget, "_tick", 0) + 1
+    if resting or (MOTION.is_playing and widget.height() >= broker_season.SMALL and broker_season.current() != "off"):
+        widget.update()
+        return
     rim = int(_bite(widget.height()) * 3)
     widget.update(QRegion(widget.rect()).subtracted(QRegion(widget.rect().adjusted(rim, rim, -rim, -rim))))
 
@@ -502,7 +585,7 @@ class Tab(PaperButton):
             painter.setBrush(glow)
             painter.drawEllipse(spot, 5.5, 5.5)
             painter.setBrush(QColor(INK if hot else "#FFFBE8"))
-            painter.drawEllipse(spot, 2.8, 2.8 * self._gaze.open)
+            draw_eye(painter, spot, 2.9, 2.9 * self._gaze.open, -1 if x == 18 else 1)
         painter.end()
 
 
@@ -600,8 +683,9 @@ class Portrait(QWidget):
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(QColor("#FFFBE8"))
         unit = self.width() / 64
-        for spot in self.eyes():
-            painter.drawEllipse(spot, 4.6 * unit, 4.0 * unit * self.gaze.open)
+        for side, spot in zip((-1, 1), self.eyes()):
+            draw_eye(painter, spot, 4.6 * unit, 4.0 * unit * self.gaze.open, side)
+        broker_season.hat(painter, broker_season.current(), self.width())
         painter.end()
 
 

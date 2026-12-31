@@ -37,6 +37,8 @@ Players don't need any of this: `py -3.12 packaging/build_zip.py . out` builds o
 - **Anything else:** ask him whatever you like, not only about the match. Try "what's the word in New York". His gossip retells headlines from the game's own newspaper.
 - **Any item:** ask "Healbane or Metal Skin?" or "why?". This works offline.
 - **Business:** sell him intel, take jobs, bet on your own win. His Souls are play money.
+- **Seasons:** snow and lights in winter, blossoms in spring, a block party in summer, falling leaves in autumn. It follows your PC's date and time zone. The Season button in House rules picks one or turns it off. Nothing falls during a match.
+- **His eyes:** they show where you stand with him. Heat makes him suspicious, then angry. Good intel warms him up.
 - **House rules:** switches for everything he does by himself, also for the moving paper and eyes.
 
 ## Keys

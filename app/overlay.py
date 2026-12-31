@@ -991,8 +991,17 @@ class BrokermanOverlay(QWidget):
             self.switches[key] = switch
         done_btn = style.PaperButton("Done", style.LIME, style.INK, 15, seed=25)
         done_btn.clicked.connect(self.close_counter)
+        self.season_btn = style.PaperButton("", size=13, seed=27)
+        self.season_btn.setToolTip("How the shop looks: by the date, one you like, or plain")
+        self.season_btn.setMinimumHeight(done_btn.minimumHeight())
+        self.season_btn.clicked.connect(self._next_season)
+        self._show_season()
+        last_row = QHBoxLayout()
+        last_row.setSpacing(8)
+        last_row.addWidget(self.season_btn, 1)
+        last_row.addWidget(done_btn, 1)
         rules.addSpacing(3)
-        rules.addWidget(done_btn)
+        rules.addLayout(last_row)
         self.rules.hide()
 
         # Talk to him: ask, or sell what you saw
@@ -1945,6 +1954,17 @@ class BrokermanOverlay(QWidget):
         self._rules_timer.start(1000)
         self.rules.layout().activate()
         self._refresh_street()
+
+    def _show_season(self):
+        self.season_btn.setText({"date": "Season: auto", "off": "Season: none"}.get(broker_switches.season(), f"Season: {broker_switches.season()}"))
+
+    def _next_season(self):
+        seasons = broker_switches.SEASONS
+        broker_switches.pick_season(seasons[(seasons.index(broker_switches.season()) + 1) % len(seasons)], keep=not self.demo)
+        self._show_season()
+        style.MOTION.refresh()
+        for button in self.panel.findChildren(QPushButton):
+            button.update()
 
     def _on_switch(self, key: str, is_on: bool):
         """Counts from now on, also in the middle of a match. The demo forgets it afterwards."""
