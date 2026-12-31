@@ -94,6 +94,17 @@ class Manners:
         name = self._of(me).get("call") if me in self._heroes else ""
         return name.strip() if isinstance(name, str) and len(name.split()) <= 3 else ""
 
+    def tone(self, me: str) -> str:
+        """How he treats this hero, in one line."""
+        tone = self._of(me).get("tone")
+        return tone.strip() if isinstance(tone, str) else ""
+
+    def knows(self, me: str) -> list[str]:
+        """What he has to say about this hero's own story: every line there was checked against the game's lore."""
+        about = self._of(me).get("about") if me in self._heroes else None
+        entries = [e for e in about if isinstance(e, list) and len(e) == 2] if isinstance(about, list) else []
+        return [line for entry in entries for line in _lines(entry[1])[:1]]
+
     def _pick(self, key: str, lines: list[str]) -> str:
         fresh = [x for x in lines if x != self._last.get(key)] or lines
         self._last[key] = random.choice(fresh) if fresh else ""

@@ -16,6 +16,7 @@ from difflib import SequenceMatcher
 from functools import lru_cache
 from pathlib import Path
 
+import broker_switches
 from agent import GAME_DATA, _parse_hero_names, _validate_intel
 from broker_manners import Manners, is_about_the_match
 from live_api import find_deadlock_window
@@ -385,11 +386,11 @@ class EarCard(QWidget):
         metrics = QFontMetrics(self._font)
         self._text = metrics.elidedText(text, Qt.TextElideMode.ElideRight, 360)
         self.resize(metrics.horizontalAdvance(self._text) + (78 if self._live else 40), 42)
-        self._place()
+        self.place()
         self.show()
         self.update()
 
-    def _place(self):
+    def place(self):
         """Left of him, or the next free spot, so it covers no tip."""
         him = self._overlay.frameGeometry()
         others = (self._overlay, self._toast, self._overlay.matchup_card, self._overlay.strip)
@@ -486,6 +487,8 @@ class Ears(QObject):
 
     def _may_listen(self, user32) -> bool:
         """Only over Deadlock, his own window or the bare desktop. In any other program the key is just a letter."""
+        if not broker_switches.on("voice"):
+            return False
         if self._overlay.demo:
             return True
         front = user32.GetForegroundWindow()

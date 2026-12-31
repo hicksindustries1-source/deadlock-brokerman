@@ -17,6 +17,7 @@ import zlib
 from pathlib import Path
 
 import broker_style as style
+import broker_switches
 from live_api import MATCH_PHASES, find_deadlock_window, get_steam_match_history, write_json
 
 # Use whichever Qt overlay.py already loaded.
@@ -344,6 +345,8 @@ class Shop(QObject):
 
     def aside(self, foe: str = "") -> str:
         """A remark to go under a tip: about you and this enemy, or only you. Each one once a match."""
+        if not broker_switches.on("remarks"):
+            return ""
         me, match = self.overlay._hero, self.overlay.matches_seen
         if match != self._said_in:
             self._said, self._said_in = set(), match
@@ -437,7 +440,7 @@ class Shop(QObject):
 
     def _chat(self, text: str, always: bool = False):
         """A card with some flavour. Outside matches only, and never over something else."""
-        if not text or self.in_match():
+        if not text or self.in_match() or not broker_switches.on("small_talk"):
             return
         self._set_mood(text)
         if self._is_talking() or (not always and time.monotonic() - self._last_chat < CHAT_GAP_S):

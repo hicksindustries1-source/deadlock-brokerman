@@ -4,7 +4,8 @@ passes in what it knows and gets back one thing to say, or nothing.
 """
 OPENING_S = 120     # up to here the first word is the whole lane, later it is one order
 GAP_S = 120         # between two things he says by himself
-NEW_GEAR_GAP_S = 45  # sooner when you just bought something, so the next buy is on time
+GEAR_SETTLES_S = 2  # after a purchase he waits this long, in case you are still buying
+GEAR_QUIET_S = 2    # then he names the next buy at once, this soon after his last card
 QUIET_S = 20        # and never this close after anything else he had on screen
 BEFORE_CALL_S = 25  # keeps clear of the timers and fight calls
 AFTER_CALL_S = 15
@@ -22,12 +23,13 @@ class AutoPilot:
         self._last: float | None = None
         self._turn = "foe"
         self._new_gear = False
+        self._gear_at: float | None = None  # when he first knew of your newest item
         self._told: dict[str, int] = {}   # enemy -> how many orders he gave about them
         self._buy = ("", 0.0)             # the last buy he named, and when
 
     def new_gear(self):
         """An item was seen on you for the first time."""
-        self._new_gear = True
+        self._new_gear, self._gear_at = True, None
 
     def _call_is_near(self, clock) -> bool:
         return clock is not None and any(-BEFORE_CALL_S <= clock - at <= AFTER_CALL_S for at in self._busy)
@@ -38,26 +40,37 @@ class AutoPilot:
         pool = list(dict.fromkeys(marked + targets + (enemies if late else [])))
         return min(pool, key=lambda name: self._told.get(name, 0) - (name in marked), default="")
 
-    def next_word(self, now: float, clock, quiet_s: float, targets, marked, enemies, buy: str):
+    def next_word(self, now: float, clock, quiet_s: float, targets, marked, enemies, buy: str,
+                  with_card: bool = True, with_tips: bool = True):
         """
         ("open", "", 0), ("foe", name, which order), ("buy", item, 0) or None. now is any steady clock
         in seconds; clock is the match clock, or None while it is unknown.
         """
-        if quiet_s < QUIET_S or self._call_is_near(clock):
+        if self._new_gear and self._gear_at is None:
+            self._gear_at = now
+        if self._call_is_near(clock):
+            return None
+        if self._new_gear and buy and (self._opened or not targets):
+            if now - self._gear_at < GEAR_SETTLES_S or quiet_s < GEAR_QUIET_S:
+                return None
+            self._new_gear, self._last = False, now
+            self._buy, self._turn = (buy, now), "foe"
+            return "buy", buy, 0
+        if quiet_s < QUIET_S:
             return None
         if not self._opened and targets:
             self._opened = True
-            if clock is None or clock < OPENING_S:
+            if with_card and (clock is None or clock < OPENING_S):
                 self._last = now
                 self._told.update({name: 1 for name in targets[:2]})
                 self._buy = (buy, now)
                 return "open", "", 0
         if self._last is not None:
-            if now - self._last < (NEW_GEAR_GAP_S if self._new_gear else GAP_S):
+            if now - self._last < GAP_S:
                 return None
         can_buy = bool(buy) and (buy != self._buy[0] or now - self._buy[1] >= SAME_BUY_S)
-        foe = self._pick_foe(clock, targets, marked, enemies)
-        if can_buy and (self._new_gear or self._turn == "buy" or not foe):
+        foe = self._pick_foe(clock, targets, marked, enemies) if with_tips else ""
+        if can_buy and (self._turn == "buy" or not foe):
             word = ("buy", buy, 0)
             self._buy, self._turn = (buy, now), "foe"
         elif foe:
@@ -66,6 +79,5 @@ class AutoPilot:
             self._turn = "buy"
         else:
             return None
-        self._new_gear = False
         self._last = now
         return word

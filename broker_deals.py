@@ -67,13 +67,29 @@ _INTENTS = (
     ("heat", r"\bheat\b|\bcops?\b"),
     ("souls", r"\bsouls\b"),
 )
+# Things people blurt out mid match that no hero or item name gives away: what they want from him.
+_PLAIN = (
+    ("hush", r"^(?:please |just )?(?:shut up|be quiet|quiet|hush|silence|stop talking|not now)\b"),
+    ("again", r"^(?:please )?(?:again|repeat|come again|say again|say (?:that|it) again|repeat (?:that|it)|what did you (?:just )?say|what was that)\b"),
+    ("ask", r"\b(?:who(?:'?s| is| do| should)?|which)\b.*\b(?:focus|target|threat|dangerous|scariest|kill first|worry|watch out|look out)\b"),
+    ("ask", r"\b(?:skill|ability) (?:order|build)\b|\bwhat\b.*\b(?:i|to|we)\b.*\b(?:level|max|skill)\b|\b(?:skill|ability)\b.*\bfirst\b"),
+    ("mid", r"\b(?:take|do|doing|taking|contest|start|rush|go(?:ing)?(?: to)?) mid\b(?! lane)"),
+    ("fight", r"\bwhere (?:should|do|to)\b.*\bgo\b|\b(?:what|which) objective\b|\bwhat'?s (?:the )?(?:next|coming)(?: up)?$"),
+    ("ask", r"\bwho\b.*\b(?:against|enem(?:y|ies)|in my lane|my lane|their team|other team)\b"),
+    ("ask", r"\bwhat (?:do|should|can) (?:i|we) (?:buy|get|build)$|^i(?:'?ve| have)?(?: got)? \d{3,5} souls\b"),
+    ("fight", r"\bshould (?:i|we) (?:push|farm|roam|rotate|group|gank|split)\b"),
+    ("buffs", r"^(?:(?:when|where)\b.*\b)?(?:bridge )?buffs?$|\bwhen\b.*\bbuffs?\b"),
+    ("purse", r"\bhow (?:much|many) (?:souls|heat)\b"),
+    ("lost", r"\bwhat (?:can|do) you do\b|\bwhat can i (?:ask|say)\b"),
+    ("thanks", r"^(?:good game|gg|gg wp|nice|great|perfect|good call|good job|well done|that worked)$"),
+)
 _QUESTION = re.compile(
     r"\?|^(?:vs|versus|against|what|whats|how|who|when|where|which|should|can|could|do|does|is|any|got any|give|help|tell|show|tips?)\b"
 )
 _GOSSIP = re.compile(r"^who(?:'?s| is| am)\b|\bthink (?:of|about)\b|\b(?:tell|got|know)\b.*\bstory\b|\bgossip\b|\brumou?rs?\b")
 _TAG_WORDS = (
     ("got_me", r"\b(?:killed|kills|killing|got|gets|ganked|solo'?d|smoked|destroy\w*|wreck\w*) (?:me|us)\b|\b(?:killed|died) (?:by|to)\b"),
-    ("got_them", r"\b(?:i|we)(?:'?ve| have)? (?:just )?(?:killed|got|smoked|solo'?d|beat)\b|\bis dead\b"),
+    ("got_them", r"\b(?:i|we)(?:'?ve| have)? (?:just )?(?:killed|got|smoked|solo'?d|beat)\b|\b(?:is dead|just died)\b"),
     ("fed", r"\bfed\b|\bstrong\b|\bsnowball\w*|\bahead\b|\brich\b"),
     ("roams", r"\broam\w*|\brotat\w*|\bgank\w*|\bmissing\b|\bflank\w*"),
 )
@@ -109,6 +125,17 @@ def _stage_of(clock) -> str:
 def _build(hero: str) -> dict[str, list[str]]:
     spikes = agent.GAME_DATA.get("heroes", {}).get(hero, {}).get("spikes", "")
     return {stage: agent._split_items(items) for stage, items in agent._split_numbered(spikes)}
+
+
+def plan_from(hero: str, owned, clock) -> list[str] | None:
+    """
+    The standard build from this stage of the match on. None when a match is well under way and no
+    item was ever read: then he cannot know what you already have.
+    """
+    if clock is not None and clock > GEAR_KNOWN_S and not owned:
+        return None
+    build, stages = _build(hero), ["Lane", "Mid", "Late"]
+    return [item for stage in stages[stages.index(_stage_of(clock)):] for item in build.get(stage, [])]
 
 
 def next_buy(hero: str, owned, clock) -> tuple[str, int]:
@@ -362,6 +389,16 @@ class BackRoom:
         return self._pay(RIFT_PAY, -1, intel_sold=1)
 
     # --- Talking to him ---
+
+    def plain_ask(self, text: str) -> str:
+        """What a short match question without a hero's name is after, "" when it is something else."""
+        low = " ".join(text.lower().split()).strip(" .!?")
+        if len(low.split()) > 9 or agent._parse_hero_names(text)[0]:
+            return ""
+        return next((what for what, words in _PLAIN if re.search(words, low)), "")
+
+    def purse(self) -> str:
+        return f"You've got {self.stash().get('souls', 0)} with me. Heat {self.heat()} of {agent.MAX_HEAT}."
 
     def understand(self, text: str) -> tuple[str, list[str]]:
         """

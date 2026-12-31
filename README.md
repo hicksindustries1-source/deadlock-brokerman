@@ -20,6 +20,17 @@ To talk to him, run `py -3.12 setup_voice.py` once (310 MB download).
 
 Players don't need any of this: `py -3.12 packaging/build_zip.py . out` builds one zip with everything inside.
 
+**His own words (optional).** With [Ollama](https://ollama.com) installed, run `ollama pull llama3.2:3b` once (about 2 GB). Between matches he then answers in his own words, on your PC. During matches the model is unloaded. Without Ollama he uses his written lines.
+
+## What he can do
+
+- **Your lane:** one order for each enemy, then the full play with counters, build and ability order.
+- **Big fights:** how to take the Rift, Urn or Mid-Boss with these two teams.
+- **Your builds:** he reads your recent games on the hero and names the next buy in your usual order, or a counter when strong players clearly buy one against this team.
+- **Any item:** ask "Healbane or Metal Skin?" or "why?". This works offline.
+- **Business:** sell him intel, take jobs, bet on your own win. His Souls are play money.
+- **House rules:** switches for everything he does by himself.
+
 ## Keys
 
 | Key | What it does |
@@ -32,7 +43,9 @@ Players don't need any of this: `py -3.12 packaging/build_zip.py . out` builds o
 
 ## What he reads
 
-The log file Deadlock writes with `-condebug`, your screen, your Steam ID (to look up your matches on deadlock-api.com), and your microphone only while you hold the talk key. Speech becomes text on your PC. He doesn't touch the game's memory, doesn't change its files, and presses nothing for you.
+The log file Deadlock writes with `-condebug`, your screen, and your microphone only while you hold the talk key. Speech becomes text on your PC. He doesn't touch the game's memory, doesn't change its files, and presses nothing for you.
+
+He sends your Steam ID and hero to the public service deadlock-api.com to find your match, past games and published builds. The "Reads my past builds" switch in House rules stops the requests for past games and builds.
 
 ## Credits
 

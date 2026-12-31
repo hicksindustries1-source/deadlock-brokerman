@@ -22,10 +22,23 @@ F8   Open or close his shop.
 F10  "The match starts now", if the timers have no clock.
 N    Hold to talk to him, after running "Set up voice (optional)".
 
+HOUSE RULES
+Open his shop and press "House rules" to switch parts of him on or off. Asking
+him directly always works.
+
+HIS OWN WORDS (optional)
+Install Ollama from ollama.com, then run this once in a terminal, about 2 GB:
+    ollama pull llama3.2:3b
+Between matches he then answers in his own words. It all runs on your PC.
+Without it he uses his written lines.
+
 WHAT HE READS
 - The log file Deadlock writes with -condebug.
 - Your screen, for the hero portraits and the items you own.
-- Your Steam ID from this PC, to look up your matches on deadlock-api.com.
+- Your Steam ID. He sends it, with your hero, to the public service
+  deadlock-api.com to find your match, your past games and your published
+  builds. Switch off "Reads my past builds" in House rules and he stops asking
+  for past games and builds.
 - Your microphone, only if you set up voice, and only while you hold the key.
   Speech is turned into text on your PC. The sound is never saved or sent.
 He does not touch the game's memory, does not change its files, and presses

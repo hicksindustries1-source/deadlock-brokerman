@@ -49,6 +49,13 @@ ITEM_GRID_Y = 946
 ITEM_GRID_DX = 61
 ITEM_GRID_DY = 62
 ITEM_ICON_BOX = 56
+# A filled slot has a coloured corner: (kind, hue from, hue to, least saturation). Measured on real
+# screenshots with 16 items. Empty and locked slots have none, and used to be read as Metal Skin or Headhunter.
+ITEM_CORNERS = (("weapon", 10, 25, 150), ("vitality", 35, 50, 150), ("spirit", 130, 145, 70))
+# The picture is a little smaller than its box and drifts by a pixel: (right, down, trim) tried per slot.
+ITEM_LOOKS = tuple((dx, dy, trim) for trim in (1, 2) for dy in (-1, 0) for dx in (-1, 0, 1))
+ITEM_SURE = 0.55  # right items score 0.65 and up this way
+ITEM_LEAD = 0.05  # ahead of the next item of the same kind
 
 ITEM_NAME_ALIASES: dict[str, str] = {
     "Bullet Armor": "Bullet Resilience",
@@ -543,6 +550,8 @@ def _get_item_bank(icon_size: int = 56) -> Optional[dict]:
         vectors: list[np.ndarray] = []
         masks: list[np.ndarray] = []
         mask_ids: list[int] = []
+        kinds: list[str] = []
+        kind_of = {name: meta.get("slot_type", "") for name, meta in sync_item_icons(verbose=False).items()}
         seen_masks: dict[bytes, int] = {}
         seen_icons: set[bytes] = set()
 
@@ -558,7 +567,7 @@ def _get_item_bank(icon_size: int = 56) -> Optional[dict]:
                 continue
 
             # Some items share one picture. Keep the first so the label never flips between them.
-            icon_key = bgr.tobytes() + mask.tobytes()
+            icon_key = bgr.tobytes() + mask.tobytes() + str(kind_of.get(name)).encode()
             if icon_key in seen_icons:
                 continue
             seen_icons.add(icon_key)
@@ -568,6 +577,7 @@ def _get_item_bank(icon_size: int = 56) -> Optional[dict]:
                 seen_masks[key] = len(masks)
                 masks.append(weight.ravel())
             names.append(name)
+            kinds.append(kind_of.get(name, ""))
             vectors.append((centered / norm).ravel())
             mask_ids.append(seen_masks[key])
 
@@ -577,6 +587,7 @@ def _get_item_bank(icon_size: int = 56) -> Optional[dict]:
         mask_rows = np.stack(masks)
         bank = {
             "names": names,
+            "kinds": np.array(kinds),
             "vectors": np.stack(vectors),
             "masks": mask_rows,
             "areas": mask_rows.sum(axis=1),
@@ -606,6 +617,18 @@ def _score_item_slots(rois: list[np.ndarray], bank: dict) -> np.ndarray:
     ids = bank["mask_ids"]
     scores = (slots.reshape(len(rois), -1) @ bank["vectors"].T) / slot_norms[:, ids]
     return np.where(has_pattern[:, ids], scores, 0.0)
+
+
+def _slot_kind(roi: np.ndarray) -> str:
+    """The colour of the corner with the tier mark: which kind of item sits here, "" for an empty or locked slot."""
+    size = roi.shape[0]
+    corner = roi[size * 4 // 56:size * 12 // 56, size * 46 // 56:size * 53 // 56].reshape(-1, 3)
+    colour = np.median(corner, axis=0).astype(np.uint8).reshape(1, 1, 3)
+    hue, strength, light = (int(v) for v in cv2.cvtColor(colour, cv2.COLOR_BGR2HSV)[0, 0])
+    for kind, low, high, least in ITEM_CORNERS:
+        if low <= hue <= high and strength >= least and light >= 110:
+            return kind
+    return ""
 
 
 def get_default_slot_boxes() -> list[tuple[int, int, int, int]]:
@@ -661,6 +684,7 @@ def detect_items_in_slots(
         return []
 
     rois: list[np.ndarray] = []
+    kinds: list[str] = []
     for box_x, box_y, box_w, box_h in boxes:
         x = int(box_x * scale)
         y = int(box_y * scale)
@@ -672,18 +696,30 @@ def detect_items_in_slots(
         roi = frame[y:min(h, y + bh), x:min(w, x + bw)]
         if roi.size == 0:
             continue
-        rois.append(cv2.resize(roi, (icon_size, icon_size)))
+        kind = _slot_kind(cv2.resize(roi, (icon_size, icon_size)))
+        if not kind:
+            continue  # empty or locked
+        kinds.append(kind)
+        for dx, dy, trim in ITEM_LOOKS:
+            left, top = x + round((dx + trim) * scale), y + round((dy + trim) * scale)
+            right, bottom = x + bw + round((dx - trim) * scale), y + bh + round((dy - trim) * scale)
+            look = frame[max(0, top):min(h, bottom), max(0, left):min(w, right)]
+            rois.append(cv2.resize(look if look.size else roi, (icon_size, icon_size)))
 
     if not rois:
         return []
 
     detected: list[str] = []
-    for slot_scores in _score_item_slots(rois, bank):
+    scores = _score_item_slots(rois, bank)
+    for i, kind in enumerate(kinds):
+        slot_scores = scores[i * len(ITEM_LOOKS):(i + 1) * len(ITEM_LOOKS)].max(axis=0)
+        slot_scores = np.where(bank["kinds"] == kind, slot_scores, 0.0)
         best = int(np.argmax(slot_scores))
         best_name = bank["names"][best]
         best_score = float(slot_scores[best])
+        lead = best_score - float(np.max(np.delete(slot_scores, best), initial=0.0))
 
-        if best_score >= threshold:
+        if best_score >= max(threshold, ITEM_SURE) and lead >= ITEM_LEAD:
             canonical_name = ITEM_NAME_ALIASES.get(best_name, best_name)
             if canonical_name not in detected:
                 detected.append(canonical_name)

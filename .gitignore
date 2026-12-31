@@ -4,6 +4,8 @@ match_history.jsonl
 broker_patches.json
 broker_collateral.json
 broker_stash.json
+broker_habits.json
+broker_switches.json
 broker_lore_memory.json
 broker_deals.json
 broker_ears.json

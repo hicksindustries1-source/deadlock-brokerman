@@ -259,6 +259,45 @@ class PaperButton(QPushButton):
         painter.end()
 
 
+class Switch(QPushButton):
+    """One house rule. On: his eyes are open. Off: they are shut."""
+
+    def __init__(self, words: str, is_on: bool):
+        super().__init__(words)
+        self.setCheckable(True)
+        self.setChecked(is_on)
+        self.setFixedHeight(22)
+        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._words_font = QFont(body_family())
+        self._words_font.setPixelSize(15)
+
+    def paintEvent(self, _event):
+        painter = QPainter(self)
+        painter.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.TextAntialiasing)
+        is_on, middle = self.isChecked(), Qt.AlignmentFlag.AlignVCenter
+        painter.setFont(self._words_font)
+        painter.setPen(QColor(LIME if self.underMouse() else CREAM if is_on else FADED))
+        painter.drawText(self.rect().adjusted(0, 0, -70, 0), middle | Qt.AlignmentFlag.AlignLeft, self.text())
+        painter.setFont(poster_font(13))
+        painter.setPen(QColor(LIME if is_on else FADED))
+        painter.drawText(self.rect().adjusted(0, 0, -36, 0), middle | Qt.AlignmentFlag.AlignRight, "ON" if is_on else "OFF")
+        for x in (self.width() - 22, self.width() - 10):
+            spot = QPointF(x, self.height() / 2)
+            if is_on:
+                painter.setPen(Qt.PenStyle.NoPen)
+                glow = QColor(LIME)
+                glow.setAlpha(60)
+                painter.setBrush(glow)
+                painter.drawEllipse(spot, 5.5, 5.5)
+                painter.setBrush(QColor("#FFFBE8"))
+                painter.drawEllipse(spot, 2.8, 2.8)
+            else:
+                painter.setPen(QPen(QColor(FADED), 1.6))
+                painter.drawLine(spot + QPointF(-4, 0), spot + QPointF(4, 0))
+        painter.end()
+
+
 class Tab(PaperButton):
     """What stays on screen while you play: a scrap of paper with two eyes looking out of it."""
 
