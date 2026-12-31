@@ -63,16 +63,20 @@ ul{margin:24px 0 0;padding:0;list-style:none;display:grid;gap:14px}
 .violet{background:var(--violet)}
 .violet h2{color:#fff}
 .violet p{margin-top:16px}
+.links{grid-template-columns:repeat(5,minmax(0,1fr));gap:18px 30px;margin-top:30px}
+.links a{display:block;padding:14px 0 12px;border-top:3px solid var(--acid);text-decoration:none;color:var(--ink);height:100%}
+.links b{display:block;font:400 26px/1.1 Piedra,Impact,sans-serif;color:var(--acid);margin-bottom:6px}
+.links a:hover{border-color:var(--ink)}.links a:hover b{color:var(--ink)}
 footer{background:#170722;padding:36px max(5vw,16px);font-size:15px;color:var(--soft)}
 footer p{max-width:80ch;margin-top:8px}
-@media(max-width:760px){.hero .in,.shots .in,.steps,.two{grid-template-columns:minmax(0,1fr)}.flip .pic{order:0}.hero{padding-top:8px}}
+@media(max-width:760px){.hero .in,.shots .in,.steps,.two{grid-template-columns:minmax(0,1fr)}.flip .pic{order:0}.links{grid-template-columns:minmax(0,1fr)}.links a{padding:12px 0 6px}.hero{padding-top:8px}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
 </style>
 </head>
 <body>
 <nav aria-label="Page">
   <img class="logo" src="logo.svg" width="52" height="52" alt="">
-  <a href="#does">What he does</a><a href="#start">Get started</a><a href="#keys">Keys</a><a href="#reads">What he reads</a><a href="https://discord.gg/caRtw6j7mM">Discord</a>
+  <a href="#does">What he does</a><a href="#start">Get started</a><a href="#keys">Keys</a><a href="#reads">What he reads</a><a href="#socials">Socials</a>
 </nav>
 
 <header class="band hero"><div class="in">
@@ -134,6 +138,17 @@ footer p{max-width:80ch;margin-top:8px}
 <section class="band violet"><div class="in two">
   <div><h2>Is it allowed?</h2><p>He doesn't touch the game's memory, doesn't change its files, and never presses a key for you.</p></div>
   <p>Valve hasn't published a rule on overlays for Deadlock, so nobody can honestly promise you that one is approved. Use him at your own risk.</p>
+</div></section>
+
+<section class="band" id="socials"><div class="in">
+  <h2>Find him elsewhere</h2>
+  <ul class="links">
+    <li><a href="https://discord.gg/caRtw6j7mM"><b>Discord</b>Help, bugs and ideas</a></li>
+    <li><a href="https://www.youtube.com/@DeadlockBrokerman"><b>YouTube</b>See him at work</a></li>
+    <li><a href="https://www.tiktok.com/@dlthebrokerman"><b>TikTok</b>@dlthebrokerman</a></li>
+    <li><a href="https://x.com/DLTheBrokerman"><b>X</b>@DLTheBrokerman</a></li>
+    <li><a href="https://bsky.app/profile/deadlockbrokerman.bsky.social"><b>Bluesky</b>@deadlockbrokerman</a></li>
+  </ul>
 </div></section>
 </main>
 
