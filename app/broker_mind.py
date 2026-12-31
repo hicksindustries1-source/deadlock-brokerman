@@ -488,8 +488,16 @@ class Tongue:
             threading.Thread(target=self._start, args=(self._turn,), daemon=True).start()
 
     def _start(self, turn: int):
-        if not ENGINE.start() and turn == self._turn:
-            self._gave_up()
+        if not ENGINE.start():
+            if turn == self._turn:
+                self._gave_up()
+            return
+        if turn == self._turn:
+            try:  # he reads his own part while you are still talking, so your answer waits only for what you said
+                ENGINE.chat([{"role": "system", "content": self.persona("", "", "", [], True)}, {"role": "user", "content": "Hm."}], THINK_S, 0.0, 1, ahead=True)
+            except Exception as e:
+                if turn == self._turn:
+                    print(f"[mind] Reading ahead did not work: {e!r}", flush=True)
 
     def _gave_up(self):
         self._failed = time.monotonic()
@@ -503,6 +511,7 @@ class Tongue:
     def forget(self):
         """Whatever he is thinking about, the answer is not wanted any more. The model stays loaded."""
         self._turn += 1
+        ENGINE.drop()
 
     @staticmethod
     def close():
@@ -532,9 +541,9 @@ class Tongue:
             "You are the Broker, a smug, dry, streetwise fence. You run a hidden shop off Broadway in New York, in the world of "
             "Deadlock, where magic, spirits and monsters are everyday life. You deal in goods nobody asks questions about. "
             "You distrust cops, and you think your brother's curiosity shop is for tourists.\n"
-            f"{who}\n"
-            + (f"What you know, and may use when it fits:\n{known}\n" if known else "")
         )
+        # What stays the same comes first: the model has read that before and only reads the rest again.
+        about = f"\n{who}" + (f"\nWhat you know, and may use when it fits:\n{known}" if known else "")
         if loose:
             return start + (
                 "They can say anything at all to you: news, food, love, sums, history, nonsense. Give a real answer to exactly what they "
@@ -542,12 +551,14 @@ class Tongue:
                 "Be dry and funny, like a person across a counter: no lists, no stage directions, no quotation marks.\n"
                 "Don't dodge, and don't turn it into a sale. Never make up facts about Deadlock's people, items, prices or fights. "
                 "Never invent the name of a person or a place. Never guess whether the customer is a man or a woman. If nobody could know it, say so in your own way."
+                + about
             )
         return start + (
             "Answer their exact words in one or two short sentences, 20 words at most. Have an opinion of your own. "
             "Talk like a person across a counter: no lists, no stage directions, no quotation marks.\n"
             "Never name an item, a person, a place, a price or a number that is not written here. Never give fight advice. "
             "Say \"they\" for anyone whose he or she is not written here. If you don't know, say so in your own way."
+            + about
         )
 
     def reply(self, text: str, me: str, call: str, tone: str, facts: list[str], others: bool = False, loose: bool = False) -> str:
@@ -651,6 +662,7 @@ class Tongue:
         """Answers on its own thread: done(turn, reply), with "" when he has to fall back on a written line."""
         self._turn += 1
         turn = self._turn
+        ENGINE.drop()  # what he was still working on would only hold this one up
 
         def _work():
             try:

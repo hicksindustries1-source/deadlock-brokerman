@@ -11,6 +11,7 @@ No Qt in here: the launcher uses it too.
 """
 import atexit
 import ctypes
+import http.client
 import json
 import os
 import secrets
@@ -37,6 +38,12 @@ ENGINE_FILES_START = ("ggml-base", "ggml-cpu-", "ggml-vulkan")
 MODEL_BYTES = 2019377440
 MODEL_SHA256 = "91651317fc958f8e6b4f1414cd71e2529ad335b4a6af9c3add2f5f09c822fba0"
 
+# Deadlock fills most of a graphics card by itself (it asks for 11 GB of a 12 GB card), and a game that runs out of
+# that memory loses frames for good. So he thinks on the processor, and the card stays with the game.
+USE_CARD = False
+MOST_THREADS = 6        # more hardly helps, the memory is the slow part
+FREE_NEEDED = 3 * 2**30 # with less memory free than this he keeps to his written lines: the game would be pushed out to disk
+KEEP_PROMPTS_MB = 128   # what he has read before, so the next answer starts sooner. The server's own limit is 8 GB
 START_S = 60            # a slow disk needs a while for 2 GB
 IDLE_S = 10 * 60        # nobody talked for this long: the memory goes back
 _LOCAL = urllib.request.build_opener(urllib.request.ProxyHandler({}))  # never through a proxy
@@ -77,6 +84,27 @@ def missing() -> list[str]:
     return [name for name, found in (("engine", engine_file()), ("model", model_file())) if not found]
 
 
+def threads() -> int:
+    """For the words: fewer than the processor's real cores, the game needs the rest. Reading takes them all for a moment."""
+    return max(2, min(MOST_THREADS, (os.cpu_count() or 4) // 2 - 1))
+
+
+def enough_memory() -> bool:
+    if os.name != "nt":
+        return True
+    try:
+        class Memory(ctypes.Structure):
+            _fields_ = [("size", ctypes.c_uint32), ("load", ctypes.c_uint32), ("total", ctypes.c_uint64), ("free", ctypes.c_uint64),
+                        *((name, ctypes.c_uint64) for name in "abcde")]
+
+        now = Memory(size=ctypes.sizeof(Memory))
+        if not ctypes.WinDLL("kernel32").GlobalMemoryStatusEx(ctypes.byref(now)):
+            return True
+        return now.free >= FREE_NEEDED
+    except Exception:  # only a precaution
+        return True
+
+
 def _end_with_us(process: subprocess.Popen):
     """Windows closes it with the overlay, also when that crashes or is ended in the Task Manager."""
     if os.name != "nt":
@@ -109,6 +137,8 @@ class Engine:
         self._port, self._key, self._job = 0, "", None
         self._starting = threading.Lock()   # one start at a time
         self._talking = threading.Lock()    # and one answer
+        self._line: http.client.HTTPConnection | None = None  # the question he is working on
+        self._drops = 0                     # counts drop(): older questions are not wanted any more
         self._stops = 0                     # counts stop(): a start that was called off gives up
         self._used = 0.0
         self._no_card = False               # the graphics card let it down once
@@ -126,8 +156,11 @@ class Engine:
             program, model = engine_file(), model_file()
             if not program or not model or stops != self._stops:
                 return False
+            if not enough_memory():
+                print("[engine] Too little memory is free for the model, so it stays off for now.", flush=True)
+                return False
             ends = time.monotonic() + wait
-            for no_card in ((True,) if self._no_card else (False, True)):
+            for no_card in ((False, True) if USE_CARD and not self._no_card else (True,)):
                 if self._launch(program, model, no_card, ends, stops):
                     self._no_card = no_card
                     self._used = time.monotonic()
@@ -147,6 +180,9 @@ class Engine:
         try:
             server = subprocess.Popen(
                 [str(program), "-m", str(model), "--host", "127.0.0.1", "--port", str(port), "-c", "2048", "-np", "1",
+                 "-t", str(threads()), "-tb", str(max(threads(), (os.cpu_count() or 4) // 2)), "--cache-ram", str(KEEP_PROMPTS_MB),
+                 # Read into memory once. Mapped, the file stays there next to the rearranged copy the processor works with.
+                 "--load-mode", "none",
                  "--no-webui", "--reasoning", "off", "--log-disable", *(("--device", "none") if no_card else ())],
                 env={**env, "LLAMA_API_KEY": self._key}, cwd=str(program.parent),
                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
@@ -182,22 +218,50 @@ class Engine:
         except (OSError, subprocess.TimeoutExpired):
             pass
 
-    def chat(self, messages: list[dict], timeout: float, temperature: float = 0.8, max_tokens: int = 80) -> str:
-        """Blocks. Starts the server when it is not running. Raises when there is no answer in time."""
-        ends = time.monotonic() + timeout
+    def chat(self, messages: list[dict], timeout: float, temperature: float = 0.8, max_tokens: int = 80, ahead: bool = False) -> str:
+        """
+        Blocks. Starts the server when it is not running. Raises when there is no answer in time.
+        ahead: reading ahead, which drop() leaves alone, because the next question needs the same reading.
+        """
+        ends, drops = time.monotonic() + timeout, self._drops
         if not self.running() and not self.start(timeout):
             raise OSError("the model server is not running")
         with self._talking:
+            if drops != self._drops and not ahead:
+                raise OSError("not wanted any more")
             self._used = time.monotonic()
-            request = urllib.request.Request(
-                f"http://127.0.0.1:{self._port}/v1/chat/completions",
-                data=json.dumps({"messages": messages, "temperature": temperature, "max_tokens": max_tokens}).encode("utf-8"),
-                headers={"Content-Type": "application/json", "Authorization": f"Bearer {self._key}"}, method="POST",
-            )
-            with _LOCAL.open(request, timeout=max(1.0, ends - time.monotonic())) as reply:
+            line = http.client.HTTPConnection("127.0.0.1", self._port, timeout=max(1.0, ends - time.monotonic()))
+            try:
+                line.connect()
+                self._line = None if ahead else line
+                if drops != self._drops and not ahead:
+                    raise OSError("not wanted any more")
+                line.request(
+                    "POST", "/v1/chat/completions",
+                    json.dumps({"messages": messages, "temperature": temperature, "max_tokens": max_tokens}).encode("utf-8"),
+                    {"Content-Type": "application/json", "Authorization": f"Bearer {self._key}"},
+                )
+                reply = line.getresponse()
+                if reply.status != 200:
+                    raise OSError(f"the model server said {reply.status}")
                 said = json.loads(reply.read().decode("utf-8"))["choices"][0]["message"]["content"]
+            except http.client.HTTPException as e:
+                raise OSError(f"the model server hung up: {e!r}") from e
+            finally:
+                self._line = None
+                line.close()
             self._used = time.monotonic()
         return said if isinstance(said, str) else ""
+
+    def drop(self):
+        """You moved on: hangs up on the answer he is working on, and the server stops at once instead of finishing it."""
+        self._drops += 1
+        line = self._line
+        try:
+            if line is not None and line.sock is not None:
+                line.sock.shutdown(socket.SHUT_RDWR)
+        except (OSError, AttributeError):
+            pass  # it was just done
 
     def stop(self):
         """Gives all its memory back. Safe from any thread and at any time."""

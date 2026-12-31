@@ -2,9 +2,11 @@
 Run with the zip's own Python on Windows, only when asked for: fetches the engine and the 2 GB model the way the
 launcher does, gets one real answer, and checks that no server is left behind.
 """
+import os
 import shutil
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -64,6 +66,30 @@ start = time.monotonic()
 answer = e.ENGINE.chat([{"role": "user", "content": "What is the capital of France? One sentence."}], 60)
 note(f"up in {up:.1f} s, answered in {time.monotonic() - start:.1f} s: {answer}")
 assert "paris" in answer.lower() and servers() == 1
+shown = subprocess.run(["tasklist", "/FI", "IMAGENAME eq llama-server.exe", "/FO", "CSV", "/NH"], capture_output=True, text=True).stdout.strip()
+note(f"{os.cpu_count()} processors, {e.threads()} threads for the words, server: {shown}")
+
+told = {}
+
+
+def long_talk():
+    begun = time.monotonic()
+    try:
+        told["said"] = e.ENGINE.chat([{"role": "user", "content": "Tell me a very long story about a harbour town."}], 120, max_tokens=1500)
+    except OSError as error:
+        told["error"] = repr(error)
+    told["after"] = time.monotonic() - begun
+
+
+talk = threading.Thread(target=long_talk)
+talk.start()
+time.sleep(3)
+e.ENGINE.drop()
+start = time.monotonic()
+answer = e.ENGINE.chat([{"role": "user", "content": "What is the capital of Italy? One sentence."}], 60)
+note(f"old answer dropped: {told}. The next took {time.monotonic() - start:.1f} s: {answer}")
+talk.join(5)
+assert "error" in told and "rome" in answer.lower() and servers() == 1
 e.ENGINE.close()
 assert gone(), "a server is left after close()"
 

@@ -120,7 +120,7 @@ def look_at_words() -> tuple[str, str]:
     if not lacking:
         return READY, "He answers in his own words. It all runs on your PC."
     size = "about 2 GB" if "model" in lacking else "about 40 MB"
-    return OPTIONAL, (f"Lets him answer anything. One download of {size}, and it all runs on your PC, in up to 4 GB of memory. "
+    return OPTIONAL, (f"Lets him answer anything. One download of {size}, and it all runs on your PC, in about 2.3 GB of memory. "
                       "Without it he keeps to written lines.")
 
 
@@ -205,6 +205,8 @@ def get_words(tell):
         answer = ""
     finally:
         e.ENGINE.close()
+    if not answer.strip() and not e.enough_memory():
+        raise Trouble("Everything is here, but this PC has too little free memory right now. He keeps to his written lines until there is more.")
     if not answer.strip():
         raise Trouble("Everything is here, but the language model does not run on this PC. He keeps to his written lines.")
 

@@ -102,7 +102,7 @@ PANEL_MARGIN = 20
 QUICK_CARD_MS = 8000
 MATCHUP_CARD_MS = 20000
 FIGHT_CALL_MS = 9000
-SCAN_S, RESCAN_S = 5, 1.5     # looks at your items this often, and sooner to confirm a purchase
+SCAN_S, RESCAN_S = 8, 1.5     # looks at your items this often, and sooner to confirm a purchase
 HABITS_RETRY_S = 300  # how long before he asks for your past games again
 AUTO_LOOK_MS = 2000   # how often he checks whether there is something to say by himself
 STALE_S = 10     # a line that had to wait longer than this is dropped
@@ -146,6 +146,7 @@ HOLD_KEY, HOLD_S = "F9", 0.45  # a tap asks, holding it this long sells
 # saved, so a skin, a wrong size or a wrong colour can be found. It stays on this PC.
 TOPBAR_DEBUG = Path(__file__).resolve().parent / "topbar_debug.png"
 TOPBAR_DEBUG_AFTER = 20
+TOPBAR_OFTEN, TOPBAR_SELDOM_S = 72, 45
 BET_WAITS_S = (20, 40, 60, 120)  # the public API lists a match a while after it ends
 RIFT_WINDOWS = FIGHT_DATA.get("rift_windows_s", [])
 RIFT_ASK_S = 300  # how long he asks who took the Rift
@@ -1207,6 +1208,7 @@ class BrokermanOverlay(QWidget):
         """Reads both teams off the top of the screen. Works in bot and custom matches too."""
         def _read():
             reader, match_key, scans, sent, cleared = TopBarReader(), None, 0, None, 0
+            next_look = 0.0
             warmed_up = not READ_STANDING
             while True:
                 time.sleep(3 if scans < 60 else 10)
@@ -1222,11 +1224,14 @@ class BrokermanOverlay(QWidget):
                         if key == "?":
                             match_key = None
                     if match_key is None or (key != match_key and match_key != "?"):
-                        reader, scans, sent = TopBarReader(), 0, None
+                        reader, scans, sent, next_look = TopBarReader(), 0, None, 0.0
                     match_key = key
                     self._top_bar = reader
-                    if not reader.is_complete():
+                    if not reader.is_complete() and time.monotonic() >= next_look:
                         scans += 1
+                        # Every picture of the game costs it a moment. A face still unknown after five minutes, or a
+                        # mode with fewer than twelve players, will hardly change: look once in a while.
+                        next_look = time.monotonic() + (0 if scans < TOPBAR_OFTEN else TOPBAR_SELDOM_S)
                         frame = grab_deadlock_frame()
                         reader.scan(frame)
                         if scans == TOPBAR_DEBUG_AFTER and frame is not None and not reader.is_complete():

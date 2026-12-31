@@ -19,7 +19,7 @@ run_brokerman.bat
 
 - **Deadlock's game log** (needed): `-condebug` in the game's Steam launch options.
 - **Pictures** (needed): download by themselves.
-- **His own words** (optional): a small language model that runs on your PC, about 2 GB, fetched after you say yes. No account, nothing goes online. If you already have Ollama with `llama3.2:3b`, he uses that copy. A graphics card helps but isn't needed; without one, leave about 5 GB of memory free. It can stay loaded during a match, in up to about 4 GB; his calls and timers never wait for it. To keep it out of matches, switch off "Own replies in a match" in House rules. Without it he keeps to written lines.
+- **His own words** (optional): a small language model that runs on your PC, about 2 GB, fetched after you say yes. No account, nothing goes online. If you already have Ollama with `llama3.2:3b`, he uses that copy. It runs on the processor and leaves the graphics card to the game. It takes about 2.3 GB of memory, also during a match, and doesn't start with less than 3 GB free. His calls and timers never wait for it. To keep it out of matches, switch off "Own replies in a match" in House rules. Without it he keeps to written lines.
 - **Talking to him** (optional): about 85 MB, then a microphone test. The speech model comes from this repository's `speech-model` branch, so that download works for others once the repository is public.
 
 `run_brokerman.bat --setup` opens the window again. Play in borderless windowed. `run_brokerman_demo.bat` shows a saved example match, without the game.

@@ -15,11 +15,12 @@ THE SETUP WINDOW
   write the log he follows your match with.
 - Hero and item pictures (needed). They download by themselves, about a minute.
 - His own words (optional). Downloads his language model, about 2 GB, after
-  asking you. He can then answer anything. It runs on your PC and takes up to about
-  4 GB of memory, also in a match. To keep it out of matches, switch off "Own
-  replies in a match" in House rules. Already have Ollama with llama3.2:3b? Then
-  he uses that copy. A graphics card helps but is not needed. Without the model he
-  keeps to his written lines.
+  asking you. He can then answer anything. It runs on your PC, on the processor,
+  and leaves the graphics card to the game. It takes about 2.3 GB of memory,
+  also in a match, and does not start with less than 3 GB free. To keep it out
+  of matches, switch off "Own replies in a match" in House rules. Already have
+  Ollama with llama3.2:3b? Then he uses that copy. Without the model he keeps to
+  his written lines.
 - Talking to him (optional). Everything is in this folder. It tests your
   microphone and switches the talk key on.
 Everything else he needs is inside the zip.
