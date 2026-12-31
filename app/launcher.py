@@ -13,6 +13,7 @@ import subprocess
 import sys
 import threading
 import time
+import traceback
 import urllib.error
 import urllib.request
 import zipfile
@@ -29,7 +30,10 @@ RUNTIME_URL = ("https://files.pythonhosted.org/packages/98/33/be9ef68901200813fc
 RUNTIME_BYTES = 2052033
 RUNTIME_SHA256 = "89f70d1a37bb64164cdb09d02dd82d6b1400e1310be2995b4ed5a9f23efe2222"
 RUNTIME_FILES = ("msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll")
-STARTS_IN_S = 6      # he is up by then, or he has failed
+STARTS_IN_S = 40     # the first start on a slow disk, with a virus scanner reading along, takes a while
+IS_UP = "He is up."  # what overlay.py writes to the start log then
+ERROR_LOG = HERE / "overlay_errors.log"
+LOCKED = "Windows does not let him write in this folder. Move his whole folder to Documents or the desktop and start him there."
 OVERLAY_ARGS = ("--demo", "--lore")
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
@@ -271,19 +275,48 @@ def _console_python() -> str:
 
 # --- Starting him ---
 
+def can_write() -> bool:
+    """No in Program Files, for one, or where Windows protects a folder."""
+    test = HERE / "broker_setup.test"
+    try:
+        test.write_text("", encoding="utf-8")
+        test.unlink()
+        return True
+    except OSError:
+        return False
+
+
+def _read(log: Path, since: float = 0.0) -> str:
+    try:
+        return log.read_text(encoding="utf-8", errors="replace").strip() if log.stat().st_mtime >= since else ""
+    except OSError:
+        return ""
+
+
 def start_overlay(args: list[str]) -> str:
     """Starts overlay.py. Returns what went wrong, or an empty string when he is up."""
-    with open(START_LOG, "w", encoding="utf-8") as log:
+    began = time.time()
+    try:
+        log = open(START_LOG, "w", encoding="utf-8")
+    except OSError:
+        return LOCKED
+    with log:
         him = subprocess.Popen([sys.executable, str(HERE / "overlay.py"), *args], cwd=HERE, close_fds=True,
                                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=log)
-    try:
-        code = him.wait(STARTS_IN_S)
-    except subprocess.TimeoutExpired:
+    while time.time() - began < STARTS_IN_S:
+        try:
+            code = him.wait(0.25)
+            break
+        except subprocess.TimeoutExpired:
+            if IS_UP in _read(START_LOG):
+                return ""
+    else:
         return ""
     if not code:
         return ""
-    lines = START_LOG.read_text(encoding="utf-8", errors="replace").strip().splitlines()
-    return lines[-1] if lines else f"He stopped at once (code {code})."
+    # A Python error is in his own error log, a crash below Python only in the start log.
+    said = _read(ERROR_LOG, began - 2) or _read(START_LOG)
+    return said.splitlines()[-1].strip() if said else f"He stopped at once (code {code})."
 
 
 def seen() -> bool:
@@ -295,6 +328,15 @@ def needed_is_ready() -> bool:
 
 
 # --- The window ---
+
+def _log_error(kind, value, tb):
+    """Without this hook Qt closes the window on the spot, and pythonw has no console to say why."""
+    try:
+        with open(ERROR_LOG, "a", encoding="utf-8") as log:
+            log.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} launcher\n{''.join(traceback.format_exception(kind, value, tb))}\n")
+    except OSError:
+        pass
+
 
 def open_window(args: list[str], trouble: str = "") -> int:
     from PyQt6.QtCore import QObject, Qt, QTimer, QUrl, pyqtSignal
@@ -464,6 +506,9 @@ def open_window(args: list[str], trouble: str = "") -> int:
     again = style.PaperButton("Check again", size=15)
     shortcut = style.PaperButton("Desktop icon", size=15)
     message = label(trouble and f"He did not start: {trouble}", 14, style.DANGER)
+    if not trouble and not can_write():
+        trouble = LOCKED
+        message.setText(LOCKED)
     message.setVisible(bool(trouble))
     window.box.addWidget(style.Poster("Before we do business", 30))
     window.box.addWidget(label("Two he needs, two are up to you. Nothing is installed without your yes.", 15, style.FADED))
@@ -488,7 +533,10 @@ def open_window(args: list[str], trouble: str = "") -> int:
         busy = [row.title for row in window.rows[2:] if row.state == BUSY and "ownload" in row.detail.text()]
         if busy and not yes("Still downloading", "Starting him now stops the download. Start anyway?"):
             return
-        SEEN_FILE.write_text(json.dumps({"seen": True}), encoding="utf-8")
+        try:
+            SEEN_FILE.write_text(json.dumps({"seen": True}), encoding="utf-8")
+        except OSError:  # start_overlay says why
+            pass
         start.setEnabled(False)
         start.setText("Starting...")
         threading.Thread(target=lambda: mail.started.emit(start_overlay(args)), daemon=True).start()
@@ -525,6 +573,7 @@ def open_window(args: list[str], trouble: str = "") -> int:
 
 
 def main() -> int:
+    sys.excepthook = _log_error
     args = [a for a in sys.argv[1:] if a in OVERLAY_ARGS]
     trouble = ""
     try:

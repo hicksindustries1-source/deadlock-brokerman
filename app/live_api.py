@@ -359,6 +359,7 @@ def _get_json(url: str, timeout: int = 10) -> Optional[dict | list]:
         return None
 
 
+PICTURES_AT_ONCE = 6
 LIST_RETRY_S = 20  # the hero and item lists are not asked for again sooner than this after a failure
 _list_failed_at: dict[str, float] = {}
 
@@ -394,6 +395,43 @@ def _save_picture(url: str, path: Path) -> bool:
             temp.unlink(missing_ok=True)
         except OSError:
             pass
+
+
+def _save_pictures(wanted: list[tuple[str, Path]]) -> set[Path]:
+    """Downloads what is not on disk yet, a few at a time. Returns the ones that are there afterwards."""
+    todo = iter([(url, path) for url, path in wanted if not path.exists()])
+    turn = threading.Lock()
+
+    def _work():
+        while True:
+            with turn:
+                url, path = next(todo, ("", None))
+            if path is None:
+                return
+            _save_picture(url, path)
+
+    # Daemons: closing the setup window half way does not wait for the rest.
+    workers = [threading.Thread(target=_work, daemon=True) for _ in range(PICTURES_AT_ONCE)]
+    for worker in workers:
+        worker.start()
+    for worker in workers:
+        worker.join()
+    return {path for _, path in wanted if path.exists()}
+
+
+def _read_picture(path: Path) -> Optional[np.ndarray]:
+    """cv2.imread cannot open a file on Windows when its folder has letters such as \u0142 or \u00e9 in it. This can."""
+    try:
+        return cv2.imdecode(np.fromfile(path, dtype=np.uint8), cv2.IMREAD_UNCHANGED)
+    except (OSError, cv2.error):
+        return None
+
+
+def write_picture(path: Path, picture: np.ndarray):
+    """The same for writing."""
+    done, raw = cv2.imencode(Path(path).suffix, picture)
+    if done:
+        raw.tofile(path)
 
 
 def get_anchored_box(
@@ -486,10 +524,8 @@ def sync_item_icons(force: bool = False, verbose: bool = True) -> dict[str, dict
         # API down or limited: an expired item list still beats detecting nothing.
         return _read_saved_item_index()
 
-    index: dict[str, dict] = {}
-    complete = True
-    total = len(data)
-    for i, item in enumerate(data, start=1):
+    wanted: dict[str, tuple[str, Path, dict]] = {}
+    for item in data:
         if item.get("type") != "upgrade":
             continue
         if not item.get("item_slot_type"):
@@ -505,20 +541,16 @@ def sync_item_icons(force: bool = False, verbose: bool = True) -> dict[str, dict
 
         safe_name = re.sub(r"[^a-zA-Z0-9_-]", "_", name).lower()
         icon_path = ITEMS_CACHE_DIR / f"{safe_name}.png"
-
-        if not icon_path.exists() and not _save_picture(img_url, icon_path):
-            complete = False
-            continue
-
-        index[name] = {
+        wanted[name] = (img_url, icon_path, {
             "id": item.get("id"),
             "tier": item.get("item_tier", 0),
             "slot_type": item.get("item_slot_type", ""),
             "icon_path": str(icon_path),
-        }
+        })
 
-        if verbose and (i % 50 == 0 or i == total):
-            print(f"[live_api] Synced {len(index)} shop items ({i}/{total})...", flush=True)
+    there = _save_pictures([(url, path) for url, path, _ in wanted.values()])
+    index = {name: meta for name, (_, path, meta) in wanted.items() if path in there}
+    complete = len(index) == len(wanted)
 
     if not index:
         # Nothing usable came back, so keep the saved list instead of overwriting it.
@@ -553,7 +585,7 @@ def _load_item_templates(icon_size: int = 56) -> list[tuple[str, np.ndarray, np.
         path = _icon_file(meta)
         if not path.is_file():
             continue
-        raw = cv2.imread(str(path), cv2.IMREAD_UNCHANGED)
+        raw = _read_picture(path)
         if raw is None:
             continue
 
@@ -698,7 +730,7 @@ def save_grid_check(out_path: str = "grid_check.png") -> str:
         dh = int(ref_h * scale)
         cv2.rectangle(crop, (dx, dy), (dx + dw, dy + dh), (0, 0, 255), 2)
 
-    cv2.imwrite(str(target), crop)
+    write_picture(target, crop)
     print(f"[live_api] Saved {target}", flush=True)
     return str(target)
 
@@ -1356,18 +1388,21 @@ def sync_hero_portraits() -> dict[str, str]:
         return index  # API down: the portraits already on disk still work
 
     PORTRAITS_DIR.mkdir(parents=True, exist_ok=True)
-    complete = True
+    wanted: dict[str, tuple[str, str]] = {}
     for hero in data:
         name, url = hero.get("name"), (hero.get("images") or {}).get("icon_hero_card")
         if not hero.get("player_selectable") or not name or not url:
             continue
-        file_name = re.sub(r"[^a-zA-Z0-9_-]", "_", name).lower() + ".png"
-        if not (PORTRAITS_DIR / file_name).exists() and not _save_picture(url, PORTRAITS_DIR / file_name):
-            complete = False
-            continue
-        index[name] = file_name
-    if index and complete:
+        wanted[name] = (url, re.sub(r"[^a-zA-Z0-9_-]", "_", name).lower() + ".png")
+    there = _save_pictures([(url, PORTRAITS_DIR / file_name) for url, file_name in wanted.values()])
+    index.update({name: file_name for name, (_, file_name) in wanted.items() if PORTRAITS_DIR / file_name in there})
+    lacking = sum(PORTRAITS_DIR / file_name not in there for _, file_name in wanted.values())
+    # One picture that the server does not have must not keep all the others out for good.
+    if index and lacking <= len(wanted) // 10:
         write_json(PORTRAITS_INDEX_FILE, index)
+        if lacking:
+            soon = time.time() - 86400 * 7 + 3600  # tried again in an hour
+            os.utime(PORTRAITS_INDEX_FILE, (soon, soon))
     return index
 
 
@@ -1519,7 +1554,7 @@ class TopBarReader:
         crop_x, crop_y, crop_w, crop_h = PORTRAIT_CROP
         names, vectors, masks = [], [], []
         for name, file_name in sync_hero_portraits().items():
-            raw = cv2.imread(str(PORTRAITS_DIR / file_name), cv2.IMREAD_UNCHANGED)
+            raw = _read_picture(PORTRAITS_DIR / file_name)
             if raw is None or raw.ndim != 3 or raw.shape[2] != 4:
                 continue
             card = cv2.resize(raw, (PORTRAIT_W, PORTRAIT_H), interpolation=cv2.INTER_AREA)
