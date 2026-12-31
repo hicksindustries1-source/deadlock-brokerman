@@ -35,13 +35,13 @@ PATCHES_PATH = BASE_DIR / "broker_patches.json"
 COLLATERAL_PATH = BASE_DIR / "broker_collateral.json"
 
 DEAL_COST = 100
-MAX_HEAT = 3
+MAX_HEAT = 6
 LANE_ENEMY_COUNT = 2
 NOTE_MAX_WORDS = 6
 REPLY_MAX_WORDS = 24
 
 NO_SOULS_LINE = "No Souls, no freebies. Sell me real match intel first."
-MAX_HEAT_LINE = "Shutter's down at Heat 3/3. Drop real match intel to cool the block first."
+MAX_HEAT_LINE = "Shutter's down. Drop real match intel to cool the block first."
 
 HERO_ALIASES = {
     "mo": "Mo & Krill",
