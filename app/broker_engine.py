@@ -5,8 +5,8 @@ engine/  llama.cpp's own server (MIT license). One build for graphics cards of a
 model/   Llama 3.2 3B Instruct as one .gguf file. Any other single .gguf there is used instead when it is missing,
          and so is the copy that Ollama keeps when it is installed.
 
-He starts the server without a window when he needs it and stops it when a match begins, after a while without
-talk, and when the overlay closes. It only listens on this PC, behind a key that is new every time.
+He starts the server without a window when he needs it and stops it after a while without talk and when the
+overlay closes, also when a match begins if he may not use his own words there. It only listens on this PC, behind a key that is new every time.
 No Qt in here: the launcher uses it too.
 """
 import atexit
@@ -150,7 +150,8 @@ class Engine:
                  "--no-webui", "--reasoning", "off", "--log-disable", *(("--device", "none") if no_card else ())],
                 env={**env, "LLAMA_API_KEY": self._key}, cwd=str(program.parent),
                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                # Below normal: when both want the processor, the game goes first.
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0),
             )
         except OSError as e:
             print(f"[engine] The model server did not start: {e!r}", flush=True)

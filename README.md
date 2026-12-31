@@ -19,7 +19,7 @@ run_brokerman.bat
 
 - **Deadlock's game log** (needed): `-condebug` in the game's Steam launch options.
 - **Pictures** (needed): download by themselves.
-- **His own words** (optional): a small language model that runs on your PC, about 2 GB, fetched after you say yes. No account, nothing goes online. If you already have Ollama with `llama3.2:3b`, he uses that copy. A graphics card helps but isn't needed; without one, leave about 5 GB of memory free. He closes it when a match begins. Without it he keeps to written lines.
+- **His own words** (optional): a small language model that runs on your PC, about 2 GB, fetched after you say yes. No account, nothing goes online. If you already have Ollama with `llama3.2:3b`, he uses that copy. A graphics card helps but isn't needed; without one, leave about 5 GB of memory free. It can stay loaded during a match, in up to about 4 GB; his calls and timers never wait for it. To keep it out of matches, switch off "Own replies in a match" in House rules. Without it he keeps to written lines.
 - **Talking to him** (optional): about 85 MB, then a microphone test. The speech model comes from this repository's `speech-model` branch, so that download works for others once the repository is public.
 
 `run_brokerman.bat --setup` opens the window again. Play in borderless windowed. `run_brokerman_demo.bat` shows a saved example match, without the game.
@@ -31,10 +31,11 @@ Players don't need any of this: `py -3.12 packaging/build_zip.py . out` builds o
 - **Your lane:** one order for each enemy, then the full play with counters, build and ability order.
 - **Big fights:** how to take the Rift, Urn or Mid-Boss with these two teams.
 - **Your builds:** he reads your recent games on the hero and names the next buy in your usual order, or a counter when strong players clearly buy one against this team.
+- **What you're doing:** tell him "going to farm", "pushing yellow" or "I'm low" and he gives you an order at once.
 - **Anything else:** ask him whatever you like, not only about the match. Try "what's the word in New York". His gossip retells headlines from the game's own newspaper.
 - **Any item:** ask "Healbane or Metal Skin?" or "why?". This works offline.
 - **Business:** sell him intel, take jobs, bet on your own win. His Souls are play money.
-- **House rules:** switches for everything he does by himself.
+- **House rules:** switches for everything he does by himself, also for the moving paper and eyes.
 
 ## Keys
 

@@ -118,9 +118,9 @@ def look_at_words() -> tuple[str, str]:
     import broker_engine
     lacking = broker_engine.missing()
     if not lacking:
-        return READY, "He answers in his own words between matches. It all runs on your PC."
+        return READY, "He answers in his own words. It all runs on your PC."
     size = "about 2 GB" if "model" in lacking else "about 40 MB"
-    return OPTIONAL, (f"Lets him answer anything between matches. One download of {size}, and it all runs on your PC. "
+    return OPTIONAL, (f"Lets him answer anything. One download of {size}, and it all runs on your PC, in up to 4 GB of memory. "
                       "Without it he keeps to written lines.")
 
 

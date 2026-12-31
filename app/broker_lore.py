@@ -128,6 +128,7 @@ class Face(QWidget):
         super().__init__(portrait)
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self.resize(portrait.size())
+        self._portrait = portrait
         self.heat = 0
         self.flare = 0.0
 
@@ -136,12 +137,11 @@ class Face(QWidget):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setPen(Qt.PenStyle.NoPen)
         radius = self.width() * (0.11 + 0.17 * self.flare)
-        for x, y in style.PEEK_EYES:
-            spot = QPointF(x * self.width(), y * self.height())
+        for spot in self._portrait.eyes():
             glow = QRadialGradient(spot, radius)
             for stop, alpha in ((0.0, 150 + 105 * self.flare), (0.35, 60 + 120 * self.flare), (1.0, 0)):
                 color = QColor(HEAT_COLORS[self.heat])
-                color.setAlpha(int(alpha))
+                color.setAlpha(int(alpha * self._portrait.gaze.open))
                 glow.setColorAt(stop, color)
             painter.setBrush(glow)
             painter.drawEllipse(spot, radius, radius)

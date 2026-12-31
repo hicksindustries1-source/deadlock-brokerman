@@ -382,6 +382,13 @@ class EarCard(QWidget):
         self._timer.setSingleShot(True)
         self._timer.timeout.connect(self.hide)
 
+    def showEvent(self, event):
+        super().showEvent(event)
+        self._style.MOTION.wake(self)
+
+    def step(self, resting: bool = False):
+        self._style.move_paper(self, resting)
+
     def _put(self, text: str):
         metrics = QFontMetrics(self._font)
         self._text = metrics.elidedText(text, Qt.TextElideMode.ElideRight, 360)

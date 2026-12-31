@@ -431,6 +431,8 @@ _WANTS_TO_KNOW = re.compile(
 _EVERYDAY_NAMES = set("""monday tuesday wednesday thursday friday saturday sunday january february march april may june july august september
     october november december christmas halloween easter thanksgiving new york manhattan brooklyn bronx queens harlem city street avenue
     america american english italian french irish chinese mexican german russian greek i'd god jesus lord hell heaven knicks yankees mother""".split())
+# His own orders read back out loud.
+_ECHO = re.compile(r"don't (?:repeat|argue with) it|\b(?:one|a) (?:short sentence|dry remark)\b|\bon their side\b|\bno advice\b|\bthat.s settled\b|\bi'll keep the lamp on\b|\bcome back rich\b", re.IGNORECASE)
 _REFUSED = re.compile(r"\bi (?:can(?:'t|not)|won't|am unable to|'m not able to) (?:help|assist|provide|create|fulfill|continue|engage|discuss|answer)\b|\b(?:language model|as an ai)\b", re.IGNORECASE)
 _HARD_ADVICE = re.compile(r"\b(?:cooldowns?|ultimates?|respawn|mid ?boss|rejuv\w*|walkers?|spirit power|spirit resist\w*|bullet resist\w*|lifesteal)\b", re.IGNORECASE)
 _COMMAND = re.compile(
@@ -497,6 +499,10 @@ class Tongue:
         """A match starts: gives the memory the model takes back to the game."""
         self._turn += 1  # an answer still on its way is too late
         ENGINE.stop()
+
+    def forget(self):
+        """Whatever he is thinking about, the answer is not wanted any more. The model stays loaded."""
+        self._turn += 1
 
     @staticmethod
     def close():
@@ -588,7 +594,7 @@ class Tongue:
         text = re.sub(r"\*[^*]*\*|\([^)]*\)|\[[^\]]*\]", " ", raw).replace("\u2019", "'").replace("\u2014", ", ").replace("\u2013", "-")
         text = re.sub(r"[\"\u201c\u201d*_#`]", "", re.sub(r"^\s*(?:the )?broker(?:man)?\s*:\s*", "", text, flags=re.IGNORECASE))
         text = re.sub(r"\s+([,.!?])", r"\1", " ".join(text.split())).replace(", ,", ",")
-        if not text or (_REFUSED if loose else _BROKEN).search(text):
+        if not text or _ECHO.search(text) or (_REFUSED if loose else _BROKEN).search(text):
             return ""
         text = re.sub(r"\.{3}\s+(?=[a-z])", " ", text)  # "My wares are... eclectic."
         known = given.lower().replace("\u2019", "'")

@@ -80,7 +80,7 @@ def read_file() -> dict:
         print(f"[manners] broker_manners.json could not be read: {e!r}", flush=True)
         data = {}
     data = data if isinstance(data, dict) else {}
-    return {part: data[part] if isinstance(data.get(part), dict) else {} for part in ("heroes", "names", "anything")}
+    return {part: data[part] if isinstance(data.get(part), dict) else {} for part in ("heroes", "names", "anything", "plans")}
 
 
 def _lines(found) -> list[str]:
@@ -103,6 +103,7 @@ class Manners:
     def __init__(self):
         data = read_file()
         self._heroes, self._names, self._any = data["heroes"], data["names"], data["anything"]
+        self._plans = data["plans"]
         self._topics: list[tuple[int, re.Pattern, list[str], bool]] = []
         for number, entry in enumerate(found if isinstance(found := self._any.get("topics"), list) else []):
             try:
@@ -151,6 +152,10 @@ class Manners:
             for heard in _lines(self._names.get(name)) + [name.lower()]:
                 text = re.sub(rf"\b{re.escape(heard)}\b", name, text, flags=re.IGNORECASE)
         return text
+
+    def on_plan(self, plan: str) -> str:
+        """What he says to "going to farm". Every line is true at any point of a match."""
+        return self._pick(f"plan/{plan}", _lines(self._plans.get(plan))) or "Go on, then."
 
     # --- Anything else ---
 

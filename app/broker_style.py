@@ -20,11 +20,11 @@ _QT = next(name for name in ("PyQt6", "PySide6", "PyQt5") if f"{name}.QtWidgets"
 _core = importlib.import_module(f"{_QT}.QtCore")
 _gui = importlib.import_module(f"{_QT}.QtGui")
 _widgets = importlib.import_module(f"{_QT}.QtWidgets")
-Qt, QBuffer, QIODevice, QPointF, QRect, QRectF, QSize = (
-    _core.Qt, _core.QBuffer, _core.QIODevice, _core.QPointF, _core.QRect, _core.QRectF, _core.QSize
+Qt, QBuffer, QIODevice, QPointF, QRect, QRectF, QSize, QTimer = (
+    _core.Qt, _core.QBuffer, _core.QIODevice, _core.QPointF, _core.QRect, _core.QRectF, _core.QSize, _core.QTimer
 )
 QColor, QFont, QFontDatabase, QFontMetrics = _gui.QColor, _gui.QFont, _gui.QFontDatabase, _gui.QFontMetrics
-QPainter, QPainterPath, QPen, QPixmap = _gui.QPainter, _gui.QPainterPath, _gui.QPen, _gui.QPixmap
+QPainter, QPainterPath, QPen, QPixmap, QRegion = _gui.QPainter, _gui.QPainterPath, _gui.QPen, _gui.QPixmap, _gui.QRegion
 QLabel, QPushButton, QWidget = _widgets.QLabel, _widgets.QPushButton, _widgets.QWidget
 
 FONTS_DIR = Path(__file__).resolve().parent / "assets" / "fonts"
@@ -35,6 +35,7 @@ CREAM = "#FFEFD7"
 FADED = "#A89E8C"      # cream, for what may be overlooked
 LIME = "#D8EC57"       # the Broker's own colour
 PURPLE = "#6A1FA8"
+DEEP = "#38105E"       # the sheet behind the purple one
 SOUL = "#99FFD6"
 DANGER = "#FF6232"
 DEMO = "#E7C8FF"
@@ -42,6 +43,10 @@ ITEM_COLORS = {"Weapon": "#F5A02A", "Vitality": "#8FD12B", "Spirit": "#CE90FF"}
 
 EDGE = 5               # how far a torn edge may cut in
 PAPER_CACHE = 48
+
+TICK_MS = 150          # he moves like cut paper filmed picture by picture, not smoothly
+SETTLE_TICKS = 5       # in a match a card only settles this long when it lands, then nothing moves
+SHAPES = 6             # torn edges each sheet goes through
 
 ITEM_KIND = {
     item: shelf.rsplit("_", 1)[-1] for shelf, items in GAME_DATA.get("shop_items", {}).items() for item in items
@@ -95,6 +100,93 @@ def paint(text: str, color: str) -> str:
     return f'<span style="color:{color};">{html.escape(text)}</span>'
 
 
+# --- What moves ---
+
+class Motion:
+    """
+    One slow clock for everything that moves. It only runs while something is on screen, and in a match
+    it stops as soon as a new card has settled, so it takes nothing from the game.
+    """
+
+    def __init__(self):
+        self._timer = None
+        self._left: dict = {}    # widget on screen -> ticks it may still move in a match
+        self._is_on, self._in_match = True, False
+        self.is_thinking = lambda: False
+
+    def wake(self, widget: QWidget):
+        """Call from showEvent. The widget needs step(), which repaints as little as it can."""
+        self._left[widget] = SETTLE_TICKS
+        self._run()
+
+    def set_rules(self, is_on: bool, in_match: bool):
+        if (is_on, in_match) != (self._is_on, self._in_match):
+            self._is_on, self._in_match = is_on, in_match
+            if in_match:
+                self._left = dict.fromkeys(self._left, SETTLE_TICKS)
+            if not is_on:
+                for widget in list(self._left):
+                    try:
+                        widget.step(resting=True)  # never frozen in the middle of a blink
+                    except RuntimeError:
+                        del self._left[widget]
+            self._run()
+
+    def _run(self):
+        if self._timer is None:
+            self._timer = QTimer()
+            self._timer.timeout.connect(self._tick)
+        if self._is_on and self._left and not self._timer.isActive():
+            self._timer.start(TICK_MS)
+
+    def _tick(self):
+        moved = False
+        for widget, left in list(self._left.items()):
+            try:
+                if not widget.isVisible():
+                    del self._left[widget]  # its next showEvent brings it back
+                    continue
+                if self._is_on and (left > 0 or not self._in_match):
+                    if self._in_match:
+                        self._left[widget] = left - 1
+                    widget.step(resting=self._in_match and left == 1)
+                    moved = True
+            except RuntimeError:  # Qt has already deleted it
+                self._left.pop(widget, None)
+        if not moved:
+            self._timer.stop()
+
+
+MOTION = Motion()
+
+
+class Gaze:
+    """Where his eyes are: they blink, look around, and wander while he thinks."""
+
+    def __init__(self):
+        self.x, self.open, self._wait, self._n = 0.0, 1.0, random.randint(10, 30), 0
+
+    def step(self, resting: bool = False) -> bool:
+        """True when they moved."""
+        before = self.x, self.open
+        self._n += 1
+        if resting:
+            self.x, self.open = 0.0, 1.0
+        elif MOTION.is_thinking():
+            self.x, self.open = (-1.0, 0.0, 1.0, 0.0)[self._n // 3 % 4], 1.0
+        elif self.open < 1:
+            self.open = 1.0
+        else:
+            self._wait -= 1
+            if self._wait <= 0:
+                self._wait = random.randint(9, 34)
+                if random.random() < 0.6:
+                    self.open = 0.12
+                else:
+                    self.x = random.choice([x for x in (-1.0, 0.0, 0.0, 1.0) if x != self.x])
+        return before != (self.x, self.open)
+
+
 # --- Torn paper ---
 
 def _torn_outline(area: QRectF, rng: random.Random, bite: float) -> QPainterPath:
@@ -120,20 +212,39 @@ def _torn_outline(area: QRectF, rng: random.Random, bite: float) -> QPainterPath
 
 
 @lru_cache(maxsize=PAPER_CACHE)
-def _paper(width: int, height: int, dpr: float, fill: str, under: str, seed: int) -> QPixmap:
+def _under(width: int, height: int, seed: int, sheet: int, shape: int) -> QPainterPath:
+    """One of the two purple sheets behind a card, in one of its shapes. They stick out on opposite sides."""
+    rng, bite = random.Random(seed * 101 + sheet * 17 + shape), _bite(height)
+    side = 1 if sheet == 0 else -1
+    moved = _sheet(width, height, True).translated(
+        side * bite * rng.uniform(0.75, 1.25), bite * (rng.uniform(1.0, 1.4) if sheet else rng.uniform(-0.5, 0.7))
+    )
+    return _torn_outline(moved, rng, bite)
+
+
+def _bite(height: int) -> float:
+    return min(EDGE, height / 9)
+
+
+def _sheet(width: int, height: int, has_under: bool) -> QRectF:
+    """Where the paper itself lies. With sheets behind it, it leaves room for them to show."""
+    bite = _bite(height)
+    if not has_under:
+        return QRectF(bite, bite * 0.4, width - bite * 2, height - bite * 1.6)
+    return QRectF(bite * 1.8, bite * 0.9, width - bite * 3.5, height - bite * 2.9)
+
+
+@lru_cache(maxsize=PAPER_CACHE)
+def _paper(width: int, height: int, dpr: float, fill: str, has_under: bool, seed: int) -> QPixmap:
     """Drawn once per size, then only copied to the screen."""
     pix = QPixmap(max(1, int(width * dpr)), max(1, int(height * dpr)))
     pix.setDevicePixelRatio(dpr)
     pix.fill(Qt.GlobalColor.transparent)
     rng = random.Random(seed * 7919 + width)  # not the height: a card keeps its edge while it grows
-    bite = min(EDGE, height / 9)
-    sheet = QRectF(bite, bite * 0.4, width - bite * 2, height - bite * 1.6)
+    bite, sheet = _bite(height), _sheet(width, height, has_under)
     painter = QPainter(pix)
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
     painter.setPen(Qt.PenStyle.NoPen)
-    if under:  # a second sheet showing at the lower left
-        painter.setBrush(QColor(under))
-        painter.drawPath(_torn_outline(sheet.translated(-bite * 0.8, bite), rng, bite))
     outline = _torn_outline(sheet, rng, bite * 0.6)
     # The pale core of the paper shows along the tear.
     base = QColor(fill)
@@ -162,8 +273,44 @@ def _paper(width: int, height: int, dpr: float, fill: str, under: str, seed: int
 
 
 def draw_paper(widget: QWidget, painter: QPainter, fill: str = INK, under: str = PURPLE, seed: int = 1):
-    size = widget.size()
-    painter.drawPixmap(0, 0, _paper(size.width(), size.height(), widget.devicePixelRatioF(), fill, under, seed))
+    """A widget that moves counts its ticks in _tick. The two sheets behind it shift at different speeds."""
+    width, height, tick = widget.width(), widget.height(), getattr(widget, "_tick", 0)
+    if under:
+        painter.save()
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(Qt.PenStyle.NoPen)
+        for sheet, color, pace in ((0, DEEP, 3), (1, under, 2)):
+            painter.setBrush(QColor(color))
+            painter.drawPath(_under(width, height, seed, sheet, tick // pace % SHAPES))
+        if tick:
+            _static(painter, width, height, tick * 7919 + seed)
+        painter.restore()
+    painter.drawPixmap(0, 0, _paper(width, height, widget.devicePixelRatioF(), fill, bool(under), seed))
+
+
+def _static(painter: QPainter, width: int, height: int, seed: int):
+    """Specks that jump about in the purple, like a bad signal."""
+    rng, rim = random.Random(seed), _bite(height) * 2.6
+    painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceAtop)  # only where there is paper
+    pale, dark = QColor("#C98BFF"), QColor(INK)
+    pale.setAlpha(170)
+    dark.setAlpha(150)
+    for i in range((width + 2 * height) // 9):
+        at = rng.uniform(0, width + 2 * height)
+        deep = rng.uniform(0, rim)
+        if at < width:
+            spot = QPointF(at, height - deep)
+        else:
+            along = (at - width) / 2
+            spot = QPointF(deep if rng.random() < 0.6 else width - deep, along)
+        painter.fillRect(QRectF(spot.x(), spot.y(), rng.uniform(1, 4.5), rng.uniform(0.8, 1.8)), dark if i % 3 else pale)
+
+
+def move_paper(widget: QWidget, resting: bool = False):
+    """The next picture of a card's edge. Repaints the edge alone, never the text."""
+    widget._tick = getattr(widget, "_tick", 0) + 1
+    rim = int(_bite(widget.height()) * 3)
+    widget.update(QRegion(widget.rect()).subtracted(QRegion(widget.rect().adjusted(rim, rim, -rim, -rim))))
 
 
 class Paper(QWidget):
@@ -172,6 +319,13 @@ class Paper(QWidget):
     def __init__(self, seed: int = 1, under: str = PURPLE):
         super().__init__()
         self._seed, self._under = seed, under
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        MOTION.wake(self)
+
+    def step(self, resting: bool = False):
+        move_paper(self, resting)
 
     def paintEvent(self, _event):
         painter = QPainter(self)
@@ -236,7 +390,7 @@ class PaperButton(QPushButton):
 
     def __init__(self, text: str, fill: str = "#2A2C24", ink: str = CREAM, size: int = 16, seed: int = 3):
         super().__init__(text)
-        self._fill, self._ink, self._seed = fill, ink, seed
+        self._fill, self._ink, self._seed, self._twitch = fill, ink, seed, 0
         self.setFont(poster_font(size))
         self.setMinimumHeight(size + 17)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -244,11 +398,22 @@ class PaperButton(QPushButton):
     def sizeHint(self) -> QSize:
         return QSize(QFontMetrics(self.font()).horizontalAdvance(self.text()) + 30, self.minimumHeight())
 
+    def enterEvent(self, event):
+        super().enterEvent(event)
+        MOTION.wake(self)
+
+    def step(self, resting: bool = False):
+        """The strip shivers under the mouse."""
+        twitch = 0 if resting or not (self.underMouse() and self.isEnabled()) else (self._twitch + 1) % 6
+        if twitch // 2 != self._twitch // 2:
+            self.update()
+        self._twitch = twitch
+
     def paintEvent(self, _event):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.TextAntialiasing)
         hot = self.isEnabled() and self.underMouse()
-        draw_paper(self, painter, CREAM if hot else self._fill, "", self._seed)
+        draw_paper(self, painter, CREAM if hot else self._fill, "", self._seed + self._twitch // 2 * 100)
         color = QColor(INK if hot else self._ink)
         if not self.isEnabled():
             color.setAlpha(120)
@@ -306,6 +471,16 @@ class Tab(PaperButton):
     def __init__(self, text: str):
         super().__init__(text, INK, LIME, 14, 5)
         self.setMinimumHeight(30)
+        self._gaze = Gaze()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        MOTION.wake(self)
+
+    def step(self, resting: bool = False):
+        self._tick = getattr(self, "_tick", 0) + 1
+        self._gaze.step(resting)
+        self.update()  # too small to be worth less
 
     def sizeHint(self) -> QSize:
         return super().sizeHint() + QSize(self.EYES_W - 4, 0)
@@ -321,13 +496,13 @@ class Tab(PaperButton):
         painter.drawText(words, Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, self.text())
         painter.setPen(Qt.PenStyle.NoPen)
         for x in (18, 28):
-            spot = QPointF(x, self.height() / 2)
+            spot = QPointF(x + self._gaze.x * 1.5, self.height() / 2 - 1)
             glow = QColor(LIME)
-            glow.setAlpha(0 if hot else 60)
+            glow.setAlpha(0 if hot else int(60 * self._gaze.open))
             painter.setBrush(glow)
             painter.drawEllipse(spot, 5.5, 5.5)
             painter.setBrush(QColor(INK if hot else "#FFFBE8"))
-            painter.drawEllipse(spot, 2.8, 2.8)
+            painter.drawEllipse(spot, 2.8, 2.8 * self._gaze.open)
         painter.end()
 
 
@@ -336,9 +511,12 @@ class Tab(PaperButton):
 PEEK_EYES = ((0.37, 0.51), (0.63, 0.48))  # where his eyes are in the picture, as fractions of it
 
 
-@lru_cache(maxsize=16)
-def peek(size: int, dpr: float) -> QPixmap:
-    """A poster on the wall, ripped open, and somebody looking out from behind it."""
+RAY_STEPS = 6  # pictures until the rays look the same again
+
+
+@lru_cache(maxsize=36)
+def peek(size: int, dpr: float, turned: int = 0) -> QPixmap:
+    """A poster on the wall, ripped open. Portrait puts his eyes in the hole."""
     pix = QPixmap(int(size * dpr), int(size * dpr))
     pix.setDevicePixelRatio(dpr)
     pix.fill(Qt.GlobalColor.transparent)
@@ -358,7 +536,7 @@ def peek(size: int, dpr: float) -> QPixmap:
     for turn in range(0, 360, 30):
         painter.save()
         painter.translate(middle)
-        painter.rotate(turn + 7)
+        painter.rotate(turn + 7 + turned * 30 / RAY_STEPS)
         beam = QPainterPath(QPointF(0, 0))
         beam.lineTo(size, -size * 0.13)
         beam.lineTo(size, size * 0.13)
@@ -386,9 +564,6 @@ def peek(size: int, dpr: float) -> QPixmap:
         hole.closeSubpath()
         painter.setBrush(QColor(color))
         painter.drawPath(hole)
-    painter.setBrush(QColor("#FFFBE8"))
-    for x, y in PEEK_EYES:
-        painter.drawEllipse(QPointF(x * size, y * size), 4.6 * unit, 4.0 * unit)
     painter.end()
     return pix
 
@@ -399,10 +574,34 @@ class Portrait(QWidget):
     def __init__(self, size: int):
         super().__init__()
         self.setFixedSize(size, size)
+        self.gaze, self._tick, self._turned = Gaze(), 0, 0
+
+    def eyes(self) -> list:
+        """Where they are now, for the glow that broker_lore puts over them."""
+        size = self.width()
+        return [QPointF((x + self.gaze.x * 0.045) * size, y * size) for x, y in PEEK_EYES]
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        MOTION.wake(self)
+
+    def step(self, resting: bool = False):
+        """The rays behind him turn slowly, faster while he thinks."""
+        self._tick += 1
+        turns = self._tick % (1 if MOTION.is_thinking() else 4) == 0
+        self._turned = (self._turned + turns) % RAY_STEPS
+        if self.gaze.step(resting) or turns:
+            self.update()
 
     def paintEvent(self, _event):
         painter = QPainter(self)
-        painter.drawPixmap(0, 0, peek(self.width(), self.devicePixelRatioF()))
+        painter.drawPixmap(0, 0, peek(self.width(), self.devicePixelRatioF(), self._turned))
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor("#FFFBE8"))
+        unit = self.width() / 64
+        for spot in self.eyes():
+            painter.drawEllipse(spot, 4.6 * unit, 4.0 * unit * self.gaze.open)
         painter.end()
 
 

@@ -122,6 +122,9 @@ IN_TROUBLE = re.compile(
     r"\bsuicid\w*|\bend (?:my life|it all)\b|\b(?:want|wanna|wish|going|gonna) (?:to )?(?:die|be dead)\b|\bdon'?t want to (?:live|be alive)\b|\bself.?harm\w*", re.IGNORECASE)
 IN_TROUBLE_SAYS = "No jokes on this one. Please talk to someone tonight."
 IN_TROUBLE_WHERE = "In the US, call or text 988. Elsewhere: findahelpline.com"
+IN_A_MATCH = "A match is on right now, and you want this customer to win it. Keep it to one short sentence."
+MATCH_THINK_MS = 7000  # in a match he gives his written line when his own words take longer than this
+FIGHT_SOON_S = 120     # a fight this close is worth a word whatever you are doing
 READ_MS = 3500       # an answer stays at least this long before a timer may take its place
 STRIP_STEP_MS = 600   # how long each face stays lit while you hold the key
 STRIP_FIRST_MS = 800  # the first one a little longer, to find it
@@ -231,6 +234,13 @@ def _screen_area(near=None):
 class NoirPanel(QWidget):
     """His shop: dark paper with the shelves at the back barely showing through."""
 
+    def showEvent(self, event):
+        super().showEvent(event)
+        style.MOTION.wake(self)
+
+    def step(self, resting: bool = False):
+        style.move_paper(self, resting)
+
     def paintEvent(self, event):
         painter = QPainter(self)
         painter.setRenderHint(_AntiAlias)
@@ -240,7 +250,7 @@ class NoirPanel(QWidget):
 
         painter.save()
         painter.setOpacity(0.05)  # Tweak 0.03 to 0.10 to taste
-        painter.setClipRect(rect.adjusted(8, 8, -8, -8))  # inside the torn edge
+        painter.setClipRect(rect.adjusted(13, 9, -13, -15))  # inside the torn edge
         # Drawn once per screen height, so a growing panel only uncovers more of it.
         painter.drawPixmap(0, 0, style.shelves(rect.width(), 1100, self.devicePixelRatioF()))
         painter.restore()
@@ -374,6 +384,20 @@ class LoreToast(QWidget):
         title, message, duration_ms, more_lines, self._aside = self._said
         self.show_insight(title, message, duration_ms, more_lines)
         return True
+
+    def is_saying(self, line: str) -> bool:
+        return self.isVisible() and bool(self._said) and self._said[1] == line and self.fade_anim.endValue() != 0.0
+
+    def add_aside(self, aside: str):
+        """His remark, under orders that are already there. They stay where they are and keep their time."""
+        title, message, duration_ms, more_lines, _ = self._said
+        shown_at, left = self._shown_at, max(READ_MS, self.hide_timer.remainingTime())
+        self._aside = aside
+        LoreToast.show_insight(self, title, message, duration_ms, more_lines)  # without the entrance
+        self.fade_anim.stop()
+        self.opacity_effect.setOpacity(1.0)
+        self._shown_at = shown_at
+        self.hide_timer.start(left)
 
     def unread_ms(self) -> int:
         """How much longer the orders on screen should be left alone, 0 when nothing would be lost."""
@@ -711,6 +735,13 @@ class RivalStrip(QWidget):
             max(screen.top(), min(y, screen.bottom() - self.height())),
         )
 
+    def showEvent(self, event):
+        super().showEvent(event)
+        style.MOTION.wake(self)
+
+    def step(self, resting: bool = False):
+        style.move_paper(self, resting)
+
     def _step(self):
         """On to the next face. After the last one comes the way out, and there it stays."""
         self.at = min(self.at + 1, len(self.names))
@@ -757,6 +788,7 @@ class BrokermanOverlay(QWidget):
         self._still_timer = QTimer(self)
         self._still_timer.setSingleShot(True)
         self._still_timer.timeout.connect(self._still_thinking)
+        style.MOTION.is_thinking = lambda: bool(self._thinking)
         self.bridge = bridge
         self.toast = toast
         self.is_expanded = False
@@ -784,6 +816,7 @@ class BrokermanOverlay(QWidget):
         self._waiting_call: tuple = ()  # (number, objective, clock) of a call waiting for them
         self._calls_made = 0
         self._shown_fight = ""
+        self._last_order = ""  # what he last told you when you said what you were up to
         self.matchup_card = MatchupCard(self)
         self.toast.card_widget = self.matchup_card
         self.strip = RivalStrip(self)
@@ -938,7 +971,7 @@ class BrokermanOverlay(QWidget):
         self.rules = QWidget()
         rules = QVBoxLayout(self.rules)
         rules.setContentsMargins(0, 0, 0, 0)
-        rules.setSpacing(2)
+        rules.setSpacing(1)  # twelve switches have to fit a screen 540 high (1080p at 200%)
         rules_label = QLabel("What do I do for you?")
         rules_label.setWordWrap(True)
         rules_label.setStyleSheet(style.text_css(15))
@@ -957,7 +990,7 @@ class BrokermanOverlay(QWidget):
             self.switches[key] = switch
         done_btn = style.PaperButton("Done", style.LIME, style.INK, 15, seed=25)
         done_btn.clicked.connect(self.close_counter)
-        rules.addSpacing(5)
+        rules.addSpacing(3)
         rules.addWidget(done_btn)
         self.rules.hide()
 
@@ -1380,6 +1413,7 @@ class BrokermanOverlay(QWidget):
         """UI thread: the game's own log reported a change."""
         self._game = game
         phase = game["phase"]
+        QTimer.singleShot(0, self._set_motion)
         if phase in MATCH_PHASES:
             self._show_current_match()
             return
@@ -1404,6 +1438,11 @@ class BrokermanOverlay(QWidget):
         if phase in ("HIDEOUT", "QUEUE") and game["hero"]:
             text += f" • {game['hero']}"
         self._show_match_banner(text, style.FADED)
+
+    def _set_motion(self):
+        """Nothing keeps moving in a match: no distraction, no redrawing. The demo shows it all."""
+        in_match = self._game.get("phase") in MATCH_PHASES or bool(self._teams)
+        style.MOTION.set_rules(broker_switches.on("motion"), in_match and not self.demo)
 
     def _on_match_polled(self, info: dict):
         """UI thread: the match poller found something. The game's own state outranks it."""
@@ -1675,6 +1714,7 @@ class BrokermanOverlay(QWidget):
 
     def _speak_up(self):
         """Every two seconds: is there one thing worth saying, and is the screen free for it?"""
+        self._set_motion()
         now = time.monotonic()
         if self._is_busy() or self.is_expanded or now < self._hush_until:
             self._last_busy = now
@@ -1912,6 +1952,7 @@ class BrokermanOverlay(QWidget):
         if key == "match_talk" and not is_on and self._teams:
             self._stop_thinking()
             self.tongue.rest()
+        self._set_motion()
         self._show_words_state()
 
     def _show_words_state(self):
@@ -2078,6 +2119,8 @@ class BrokermanOverlay(QWidget):
             return True
         room = self.back_room
         room.me = self._who()
+        if self._answer_plan(note, room.plan_of(note)):
+            return True
         if self._answer_plainly(room.plain_ask(note)):
             return True
         # "How do I deal with healing" is no deal, and "healing reduction" is a shopping list.
@@ -2136,8 +2179,13 @@ class BrokermanOverlay(QWidget):
                 self.matchup_card.dismiss()
                 self.show_matchup_card(None)
                 return True
-            if (read_tag(note) or is_about_the_match(note)) and not room.manners.is_about_something(note):
+            if self._answer_plan(note, {"got_me": "who_got_you", "got_them": "you_got", "roams": "missing"}.get(read_tag(note), "")):
+                return True  # "he killed me again": he asks who it was, and says what helps meanwhile
+            if read_tag(note) and not room.manners.is_about_something(note):
                 return self._talk(note, room.say("unclear")) and self._may_think()
+            is_yours = re.search(r"\b(?:i|i'?m|im|we|we'?re)\b", note, re.IGNORECASE)  # not "my teammates flame me"
+            if is_yours and is_about_the_match(note) and not room.manners.is_about_something(note) and self._answer_plan(note, "any"):
+                return True
             return self._talk(note, room.manners.improvise(note))
         if verdict[0] and room.heard_before(note):
             self.toast.show_insight("THE BROKER", room.say("heard"))
@@ -2205,7 +2253,7 @@ class BrokermanOverlay(QWidget):
         elif wanted == "ask":
             self.matchup_card.dismiss()
             self.show_matchup_card(room.dangerous()[:2] or None)
-        elif wanted in ("fight", "mid"):
+        elif wanted in ("fight", "rift", "mid", "urn"):
             if self._teams.get("game_mode") in self.NO_TIMER_MODES:
                 self.toast.show_insight("THE BROKER", "No Rift or Mid-Boss here, kid.")
             else:
@@ -2217,6 +2265,74 @@ class BrokermanOverlay(QWidget):
             self.toast.show_insight("THE BROKER", says)
         else:
             self.toast.show_insight("THE BROKER", room.purse() if wanted == "purse" else room.say(wanted))
+        return True
+
+    # --- What you are up to ---
+
+    def _coming_up(self) -> str:
+        """The next fight, when it is close or can start any moment. "" otherwise."""
+        clock = self._clock()
+        if clock is None or self._teams.get("game_mode") in self.NO_TIMER_MODES:
+            return ""
+        for first, last in RIFT_WINDOWS:
+            if first <= clock < last:
+                return f"Rift any moment, by {last // 60}:{last % 60:02d}. Stay close."
+            if 0 < first - clock <= FIGHT_SOON_S:
+                return f"Rift from {first // 60}:{first % 60:02d}. Stay close."
+        return ""
+
+    def _order_for(self, plan: str) -> str:
+        """The one fact that matters most for what you are doing, "" when he knows none."""
+        clock, foes = self._clock(), self._targets()
+        advice = self._next_buy()
+        item, cost = advice.get("item", ""), advice.get("cost", 0)
+        buy = f"Next buy: {item}{f' ({cost})' if cost else ''}." if item else ""
+        soon = self._coming_up()
+        against = [order for foe in foes for order in answers_to(foe, self._hero, self._owned, clock)[:2]]
+        if plan in ("low", "wait", "back", "ack", "stamina", "they_low", "outnumbered", "missing", "you_got"):
+            return ""  # one thing to do, and nothing next to it
+        if plan in ("dead", "shop", "need"):
+            options = [buy, *(x for x in against if "(" in x), soon]
+        elif plan in ("farm", "push", "rotate", "ahead", "behind", "any"):
+            options = [soon, buy, *against]
+        else:
+            options = [*against, soon]
+        options = [x for x in options if x]
+        fresh = [x for x in options if x != self._last_order] or options  # never the same one twice in a row
+        self._last_order = fresh[0] if fresh else ""
+        return self._last_order
+
+    def _answer_plan(self, note: str, plan: str) -> bool:
+        """
+        "Going to farm": an order at once, from what is known about this match. His own words follow under
+        it when the model is there, so they can never delay the order or change it.
+        """
+        if not plan or not (self._teams or self.demo):
+            return False
+        manners, is_mine = self.back_room.manners, re.search(r"\b(?:i|i'?m|im|i'?ll|my|we|we'?re|our|let'?s|gonna)\b", note, re.IGNORECASE)
+        if self._picked and not is_mine and plan not in ("who_got_you", "you_got"):
+            return False  # "pushing alone" is said about the face you picked
+        if plan == "any" and (manners.is_about_something(note) or ELSEWHERE.search(note)):
+            return False  # "going to a party" is none of the match's business
+        if plan in ("rift", "mid", "urn", "buffs"):
+            return self._answer_plainly(plan)
+        self._stop_thinking()
+        self.matchup_card.dismiss()
+        says, order = manners.on_plan(plan), self._order_for(plan)
+        orders = [says, order] if order else [says]
+        title = self._your_title()
+        self._say_orders(title, orders)
+        self.tongue.remember(note, " ".join(orders))
+        if self._may_think():
+            me = self._who()
+            turn = self.tongue.think(note, me, manners.call(me), manners.tone(me), [
+                IN_A_MATCH,
+                f"You have already told them what to do: {' '.join(orders)}",
+                "That is settled. Now you only send them off with a wry word, the way you would across the counter: "
+                "\"I'll keep the lamp on.\" or \"Come back rich.\" You want them to win. Make up your own.",
+                *manners.knows(me)[:2],
+            ], lambda number, said: self.bridge.thought.emit(number, said))
+            self._thinking = (turn, note, "", title, orders)
         return True
 
     # --- His own judgement ---
@@ -2261,7 +2377,7 @@ class BrokermanOverlay(QWidget):
         )
 
     def _may_think(self) -> bool:
-        """The local model needs the graphics card, so it rests while a match is on, unless you want it then too."""
+        """In a match he only thinks about what you say to him. Calls and timers never wait for the model."""
         return (
             not self.demo and broker_switches.on("own_words") and (not self._teams or broker_switches.on("match_talk"))
             and self.tongue.ready()
@@ -2269,7 +2385,7 @@ class BrokermanOverlay(QWidget):
 
     def get_ready_to_talk(self):
         """You opened the panel or hold the talk key: he loads the model now, so his answer comes quicker."""
-        if not self.demo and not self._teams and broker_switches.on("own_words"):
+        if not self.demo and broker_switches.on("own_words") and (not self._teams or broker_switches.on("match_talk")):
             self.tongue.warm()
 
     def _talk(self, note: str, written: str, title: str = "THE BROKER") -> bool:
@@ -2297,34 +2413,50 @@ class BrokermanOverlay(QWidget):
         facts = [
             now if re.search(r"\b(?:today|tonight|tomorrow|date|day|time|year|late|early|month|week)\b", note, re.IGNORECASE) else "",
             *(f"Word on the street today: {x}" for x in (manners.news(3) if manners.asks_for_news(note) else ())),
-            "A match is on right now. Keep it to one short sentence." if self._teams else "",
+            IN_A_MATCH if self._teams else "",
             *manners.knows(me)[:2],
         ] if loose and not business else [
             *(f"About {name}: {self._remark('known', name)}" for name in others),
             self.judge.does(item) if item else "",
             f"They have {stash.get('souls', 0)} Souls with you, and Heat {room.heat()} of 3. Souls are earned by selling you intel.",
-            "A match is on right now. Keep it to one short sentence." if self._teams else "There is no match running.",
+            IN_A_MATCH if self._teams else "There is no match running.",
             *manners.knows(me)[:6],
         ]
         turn = self.tongue.think(
             note, me, manners.call(me), manners.tone(me), facts,
             lambda number, said: self.bridge.thought.emit(number, said), bool(others), loose,
         )
-        self._thinking = (turn, note, written, title)
+        self._thinking = (turn, note, written, title, [])
         self.toast.show_insight(title, random.choice(THINKING), 2 * LOAD_S * 1000)
-        self._still_timer.start(8000)
+        self._still_timer.start(MATCH_THINK_MS if self._teams else 8000)
         return True
 
     def _on_thought(self, turn: int, said: str):
         if not self._thinking or self._thinking[0] != turn:
             return  # you asked something else since, or a match began
-        _, note, written, title = self._thinking
+        _, note, written, title, orders = self._thinking
         self._thinking = ()
         self._still_timer.stop()
         in_match = bool(self._teams)
+        if orders:  # his remark goes under the order you are reading, if that is still there
+            if said and self.toast.is_saying(orders[0]):
+                self.toast.add_aside(said)
+            return
+        if in_match and self.toast.isVisible() and self.toast.is_showing_orders:
+            self._after_call(time.monotonic() + STALE_S, title, said or written)  # a call came in meanwhile
+            return
         self._in_turn(lambda: bool(self._teams) != in_match or (
             self.toast.show_insight(title, said) if said else self._say_written(title, written)))
         self.tongue.remember(note, said or written)
+
+    def _after_call(self, until: float, title: str, says: str):
+        """A fight call took the screen while he was thinking: he lets it finish, or drops what he had."""
+        if self._thinking or not self._teams or time.monotonic() > until:
+            return
+        if self._is_busy():
+            QTimer.singleShot(500, lambda: self._after_call(until, title, says))
+        else:
+            self.toast.show_insight(title, says)
 
     def _say_written(self, title: str, written: str):
         """A written line. The first time he also says why it is not his own words."""
@@ -2339,15 +2471,22 @@ class BrokermanOverlay(QWidget):
 
     def _still_thinking(self):
         """The model is still loading: he shows that he has not forgotten you."""
-        if self._thinking:
+        if self._thinking and self._teams:
+            _, _, written, title, _ = self._thinking
+            self._thinking = ()
+            self.tongue.forget()  # nobody waits seven seconds in a fight: what he had in mind comes too late
+            if not (self.toast.isVisible() and self.toast.is_showing_orders):
+                self.toast.show_insight(title, written)
+        elif self._thinking:
             self.toast.show_insight(self._thinking[3], random.choice(STILL_THINKING), 2 * LOAD_S * 1000)
 
     def _stop_thinking(self):
         """A match began, or you moved on: whatever he was mulling over is dropped."""
         self._still_timer.stop()
         if self._thinking:
-            self._thinking = ()
-            self.toast.fade_out()
+            has_orders, self._thinking = self._thinking[4], ()
+            if not has_orders and not self.toast.is_showing_orders:
+                self.toast.fade_out()
         if self._teams and not broker_switches.on("match_talk"):
             self.tongue.rest()
 

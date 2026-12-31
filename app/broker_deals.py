@@ -77,7 +77,7 @@ _INTENTS = (
 )
 # Things people blurt out mid match that no hero or item name gives away: what they want from him.
 _PLAIN = (
-    ("last", r"\b(?:last|previous) (?:game|match)\b"),
+    ("last", r"\b(?:last|previous) (?:game|match)\b(?! (?:of|for|tonight|before|then|and))"),
     ("self", r"^(?:who|what) are you$"),
     ("real", r"\bare you (?:an? )?(?:real|human|person|ai|bot|robot|program)\b"),
     ("ears", r"^(?:can|do) you hear me\b|^(?:testing|test|mic check)\b"),
@@ -96,6 +96,45 @@ _PLAIN = (
     ("skills", r"\bwhat (?:can|do) you do\b|\bwhat can i (?:ask|say)\b"),
     ("thanks", r"^(?:good game|gg|gg wp|nice|great|perfect|good call|good job|well done|that worked)$"),
 )
+# What you say you are doing or about to do. Only when you talk about yourself or your team.
+_DOING = r"(?:ing|in'?|in)?"
+_GOING = r"\b(?:going|gonna|heading|head|headed|about to|tak(?:e|ing)|do|doing|start|starting|run|running|pick(?:ing)? up|getting|get|contest\w*|let'?s|carrying|want to|on my way|i have|we have|i'?ve got|at)\b"
+_PLANS = (
+    ("rift", rf"^(?!.*\b(?:they|enemy|enemies)\b).*{_GOING}.*\brift\b"),
+    ("mid", rf"^(?!.*\b(?:they|enemy|enemies)\b).*{_GOING}.*\b(?:mid ?boss|rejuv\w*|mid$)(?! lane)"),
+    ("urn", rf"^(?!.*\b(?:they|enemy|enemies)\b).*{_GOING}.*\burn\b"),
+    ("buffs", rf"{_GOING}.*\b(?:buffs?|bridges?)\b|\bon the bridge\b"),
+    ("outnumbered", r"\b(?:two|three|four|five|2|3|4|5) (?:of them )?(?:on|against|versus|vs|v) (?:one|me|1|us)\b|\b(?:i'?m|im|i am) (?:all )?(?:alone|solo|outnumbered|surrounded|trapped)\b|\bnobody(?:'s| is)? (?:help|with|com)\w*|\b(?:partner|teammate|friend|team) (?:has |just |is |'s )?(?:left|afk|gone|disconnected|quit)\b|\b(?:getting|being|got|get|gets) (?:dove|dived|jumped|collapsed)\b|\bdiving (?:me|us)\b"),
+    ("who_got_you", r"\bi(?:'m| am)? (?:just |keep |always )?(?:got|get|getting) (?:ganked|killed|solo'?d|smoked|picked off|caught|bodied)\b"),
+    ("stamina", r"\b(?:out of|no|low on) stamina\b"),
+    ("held", r"\b(?:i'?m|im|i am|i got|i keep getting|getting) (?:so )?(?:stuck|silenced|stunned|slowed|rooted|parried|hexed|locked down|disarmed)\b"),
+    ("they_low", r"\b(?:he|she|they)(?:'s|'?re| is| are) (?:all |both |so |almost |very |nearly )*(?:low|one shot|dead soon|running|weak|half health)\b"),
+    ("missing", r"\bmissing\b|\bnobody in lane\b|\b(?:can'?t|don'?t) see (?:them|anyone|him|her)\b|\bnot on the map\b"),
+    ("back", r"\b(?:back(?:ing)?|fall(?:ing)?) (?:off|up|back|away|out)\b|\bretreat\w*|\brun(?:ning)? away\b|\bgetting out\b|\bplay(?:ing)? (?:it )?safe\b|\bescap\w+|\bdisengag\w+"),
+    ("low", r"\b(?:low|no|out of|little|half|one|1) (?:on )?(?:hp|health|life)\b|\b(?:almost|nearly|half|about to be) dead\b|\babout to die\b|\b(?:i'?m|im|i am|we'?re|we are) (?:so |very |really |super )?(?:low|dying|hurt|one shot)\b|\bneed (?:a )?heal\w*"),
+    ("dead", r"^(?:i'?m |im |i am |we'?re )?(?:dead|respawning)(?: again| now)?$|\b(?:i|we)(?: just)? died\b|\brespawn\w*|\bi keep dying\b|\bdied again\b"),
+    ("behind", r"\b(?:i'?m|im|we'?re|we are|i am) (?:so |way |really |far |getting )*(?:behind|losing|fed on|stomped|destroyed|crushed|broke|poor)\b|\bcan'?t (?:win|lane|do anything|play|farm)\b|\blost (?:my |the |our )?(?:lane|guardian|walker|shrine|fight|tower)\b|"
+               r"\b(?:game|lane|match|this)(?: is|'s) (?:so |really |too |very )?(?:hard|rough|bad|lost|tough)\b|\b(?:they|enemy) wiped us\b|\bbad fight\b|\bsurrender\w*|\bgiving up\b|^it'?s over$|\bi messed up\b"),
+    ("ahead", r"\b(?:i'?m|im|we'?re|we are|i am) (?:so |way |really |far )*(?:ahead|winning|fed|rich|strong|stomping)\b|\b(?:won|took|got|killed|destroyed) (?:my |the |our |their |a )?(?:lane|guardian|walker|shrine|fight|tower)\b|"
+              r"\b(?:double|triple|multi) kill\b|\bteam ?wipe\b|\bwe (?:just )?wiped them\b|\bgood fight\b"),
+    ("ult", r"\b(?:ult\w*) (?:is |'?s )?(?:up|ready|back)\b|\b(?:have|got) (?:my )?ult\b"),
+    ("defend", rf"\bdefend{_DOING}\b|\b(?:hold|protect|sav)(?:e|{_DOING}) (?:the |my |our |this )?(?:lane|base|guardian|walker|shrine|patron|tower)\b|\bthey(?:'?re| are)? (?:all )?(?:push|com|div|attack|hitt)ing\b|\bunder attack\b|\bthey(?:'?re| are)? (?:all )?in (?:our|my) base\b"),
+    ("flank", rf"\bflank{_DOING}\b|\b(?:get|go)(?:t?ing)? behind (?:them|him|her)\b|\bsneak\w*"),
+    ("chase", r"\bchas(?:e|ing|in'?)\b|\b(?:running|run) (?:them|him|her) down\b|\bgoing after (?:them|him|her)\b"),
+    ("need", r"\b(?:i|we) need (?:some |more |better |a lot of )?(?:armou?r|damage|defen[cs]e|tank\w*|resist\w*|lifesteal|speed)\b|\bthey(?:'?re| have| do| are)? (?:so |too )(?:much (?:damage|armou?r)|tanky|strong)\b|\bsaving (?:up|for)\b"),
+    ("shop", r"^(?:i'?m |im |just |going )*shopping\b|\b(?:to|for|at|in) (?:the |my |a )?(?:secret )?(?:shop|base|fountain|store)\b|\bback base\b|\b(?:going|go|heading) base\b|\brecall\w*|\b(?:going|heading|flying|walking|run|running|coming) (?:back|home)\b|\bto buy something\b|\b(?:spending|cash(?:ing)? in)\b|\bspend my souls\b|^(?:i'?m )?buying (?:items?|stuff|something)$"),
+    ("farm", rf"\bfarm{_DOING}\b|\bjungl\w*|\bcamps?\b|\bsinners?\b|\b(?:break|breaking|smash|smashing) (?:boxes|crates|statues)\b|\b(?:get|getting|collect|collecting|grab|grabbing|need|need more) (?:some |more |my )?(?:souls|money)\b"),
+    ("push", rf"\bpush{_DOING}\b|\bshov\w+\b|\bsplit\w*|\b(?:tak|hitt|attack|kill|destroy|go|gett)(?:e|ing) (?:for )?(?:the |their |this |a |that )?(?:guardian|walker|shrine|patron|tower|base|lane)s?\b|\bget (?:the |their )?(?:guardian|walker|shrine|patron|tower)s?\b|\bend(?:ing)? (?:it|this|the game)\b"),
+    ("rotate", rf"\brotat(?:e|{_DOING})\b|\broam{_DOING}\b|\bgank{_DOING}\b|\b(?:help|helping|go|going|switch|switching|swap|swapping|leaving|move|moving|head|heading|run|running)(?: to| over to)? (?:the |a |my |another |other )?(?:other )?(?:lanes?|green|yellow|blue|purple|side|middle|mid lane)\b"),
+    ("group", rf"\b(?:re)?group\w*|\b(?:with|join|joining) (?:my |the )?team\b|\bstick(?:ing)? together\b|\bteam ?fight{_DOING}\b"),
+    ("fight", rf"\b(?:go|going|diving|dive|jumping|jump|run|running|heading) in\b|\bengag\w+|\bi'?m in$|\ball in\b|\bplaying aggressive\w*|\bi got this\b|\bfor a (?:pick|kill)\b|\bfight(?:ing)? (?:them|him|her|now|back)\b|\b(?:let'?s|we'?re|i'?m|gonna|going to|about to|want to) (?:gonna |going to )?(?:fight{_DOING}|kill|attack|ambush)\b"),
+    ("hide", r"\b(?:hiding|ambush\w*|camping|lurking)\b|\bset(?:ting)? up (?:a |an )?(?:trap|kill)\b|\bwaiting for (?:them|him|her)\b|^(?:i'?m )?waiting(?: here)?$"),
+    ("wait", r"\b(?:afk|brb|be right back|one sec|one second|hold on|(?:bathroom|quick|a) break)\b"),
+    ("lane", r"\b(?:laning|last ?hit\w*|den(?:y|ying)|in (?:my |the )?lane|(?:my|this) lane)\b"),
+    ("ack", r"^(?:ok|okay|k|got it|on my way|omw|i'?m coming|coming|here we go|trust me|watch this|say less|bet|alright|all right|will do|understood|copy|roger)$"),
+    ("any", r"^(?!.*\b(?:tonight|tomorrow|later|to (?:a|an|the|my|work|bed|school|sleep|church)|married|break|class)\b)(?:i'?m |im |i am |we'?re |we are |i'?ll |let'?s )?(?:just |now )*(?:going|gonna|heading|about to|doing|taking|trying|getting)\b"),
+)
+_ABOUT_THEM = ("they_low", "missing", "defend", "behind", "need", "outnumbered")
 _QUESTION = re.compile(
     r"\?|^(?:vs|versus|against|what|whats|how|who|when|where|which|should|can|could|do|does|is|any|got any|give|help|tell|show|tips?)\b"
 )
@@ -412,6 +451,17 @@ class BackRoom:
         if len(low.split()) > 9 or agent._parse_hero_names(text)[0]:
             return ""
         return next((what for what, words in _PLAIN if re.search(words, low)), "")
+
+    def plan_of(self, text: str) -> str:
+        """"going to farm" -> "farm". "" for a question, a named hero, or anything that is no plan."""
+        low = " ".join(re.sub(r"[^\w\s']", " ", text.lower().replace("\u2019", "'")).split())
+        if not low or len(low.split()) > 14 or _QUESTION.search(low) or "?" in text or agent._parse_hero_names(text)[0]:
+            return ""
+        plan = next((plan for plan, words in _PLANS if re.search(words, low)), "")
+        theirs = re.search(r"\b(?:he|she|they|enem(?:y|ies))\b|\b(?:he|she|they)'", low)
+        if theirs and plan not in _ABOUT_THEM and not re.search(r"\b(?:i|i'?m|im|we|we'?re|my|our|let'?s|going|gonna)\b", low):
+            return ""  # what somebody else is up to is intel
+        return plan
 
     def purse(self) -> str:
         return f"You've got {self.stash().get('souls', 0)} with me. Heat {self.heat()} of {agent.MAX_HEAT}."
