@@ -56,6 +56,13 @@ HEAT_COLORS = (QColor("#FFF8DC"), QColor(style.LIME), QColor("#FFA63D"), QColor(
 # as soon as you are done with him: pointer off his panel, nothing being typed.
 FRONT_MS = 300
 TYPING_S, CHATTING_S = 15, 8   # half a line still in the box, and just after you sent one between matches
+# What he thinks of you: sales count once, dirt you bought twice, a wasted note costs a little, visits add up slowly.
+WARM_FROM, COLD_BELOW = 10, -4
+REACTS_MS = 3500     # wide eyes after a good trade, a glare after a bad one
+MOOD_WORDS = {
+    style.Mood.WARM: "You two are on good terms", style.Mood.NORMAL: "Business as usual",
+    style.Mood.WARY: "He's watching you", style.Mood.ANGRY: "You've worn out your welcome",
+}
 MATCH_IDLE_S = 4               # in a match he does not wait for the pointer longer than this
 
 
@@ -277,6 +284,10 @@ class Shop(QObject):
         self.overlay, self.toast, self.bridge = overlay, toast, bridge
         self.lines = Lines()
         self.memory = self._read_memory()
+        self._react_timer = QTimer(self)
+        self._react_timer.setSingleShot(True)
+        self._react_timer.timeout.connect(lambda: self._look(self._standing(self.overlay.back_room.stash())))
+        self._last_stash: dict = {}
         self._phase = ""
         self._hero = ""
         self._heroes_met: set[str] = set()
@@ -449,6 +460,41 @@ class Shop(QObject):
         for face in self.faces:
             face.heat = heat
             face.update()
+        before, self._last_stash = self._last_stash, dict(stash)
+        reaction = self._reaction(before, stash) if before else ""
+        if reaction:
+            self._look(reaction)
+            self._react_timer.start(REACTS_MS)
+        elif not self._react_timer.isActive():
+            self._look(self._standing(stash))
+
+    # --- His eyes ---
+
+    def _standing(self, stash: dict) -> str:
+        """Heat first, because he does. Without Heat it is what you two have done together."""
+        heat = self._heat_of(stash)
+        if heat >= 2:
+            return style.Mood.ANGRY if heat >= 3 else style.Mood.WARY
+        count = lambda key: float(stash.get(key, 0) or 0)
+        trust = count("intel_sold") + 2 * count("tips_bought") - count("strikes") / 2 + min(self.memory["visits"], 60) / 6
+        if trust < COLD_BELOW:
+            return style.Mood.WARY
+        return style.Mood.WARM if trust >= WARM_FROM and heat == 0 else style.Mood.NORMAL
+
+    @staticmethod
+    def _reaction(before: dict, now: dict) -> str:
+        more = lambda key: float(now.get(key, 0) or 0) - float(before.get(key, 0) or 0)
+        if more("strikes") > 0:
+            return style.Mood.ANGRY
+        return style.Mood.GLAD if more("souls") > 0 or more("tips_bought") > 0 else ""
+
+    def _look(self, mood: str):
+        if mood in MOOD_WORDS:
+            self.overlay.header_pic.setToolTip(MOOD_WORDS[mood])
+        if mood != style.MOOD.now:
+            style.MOOD.now = mood
+            for widget in (self.overlay.pill_btn, self.overlay.header_pic, self.toast.broker_pic, self.overlay.matchup_card._pic):
+                widget.update()
 
     # --- What he says ---
 

@@ -27,16 +27,17 @@ ROWS = (
     ("motion", "Paper and eyes move", True, ""),
     ("voice", "Hears me when I talk", True, "broker_ears.json"),
 )
+SEASONS = ("date", "winter", "spring", "summer", "autumn", "off")  # what his shop looks like
 _FIRST = {key: first for key, _, first, _ in ROWS}
-_chosen: dict[str, bool] = {}
+_chosen: dict = {}
 
 
-def _read() -> dict[str, bool]:
+def _read() -> dict:
     try:
         saved = json.loads(SWITCHES_FILE.read_text(encoding="utf-8-sig"))
     except (OSError, ValueError, RecursionError):
         return {}
-    return {k: v for k, v in saved.items() if isinstance(v, bool)} if isinstance(saved, dict) else {}
+    return {k: v for k, v in saved.items() if isinstance(v, bool) or (k == "season" and v in SEASONS)} if isinstance(saved, dict) else {}
 
 
 _chosen.update(_read())
@@ -50,6 +51,20 @@ def on(key: str) -> bool:
 def turn(key: str, value: bool, keep: bool = True):
     """keep=False: for this run only, as in the demo."""
     _chosen[key] = bool(value)
+    _save(keep)
+
+
+def season() -> str:
+    """One of SEASONS. "date": whatever the calendar says."""
+    return _chosen.get("season", "date")
+
+
+def pick_season(name: str, keep: bool = True):
+    _chosen["season"] = name if name in SEASONS else "date"
+    _save(keep)
+
+
+def _save(keep: bool):
     if not keep:
         return
     try:

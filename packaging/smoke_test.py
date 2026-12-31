@@ -30,7 +30,12 @@ def press(code):
 
 
 PIECES = """
-import PyQt6.QtWidgets, live_api, launcher, broker_ears, numpy
+import sys, PyQt6.QtWidgets, live_api, launcher, broker_ears, numpy
+import winreg, broker_season
+with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SYSTEM\\CurrentControlSet\\Control\\TimeZoneInformation") as key:
+    zone = winreg.QueryValueEx(key, "TimeZoneKeyName")[0]
+print(f"::notice::time zone {zone!r}, southern: {broker_season.is_south()}, season: {broker_season.current()}", file=sys.stderr, flush=True)
+assert not broker_season.is_south()
 from PIL import Image, ImageDraw, ImageFont
 picture = Image.new("L", (900, 120), 255)
 ImageDraw.Draw(picture).text((20, 20), "MATCH 12345678", font=ImageFont.truetype("assets/fonts/Laila-SemiBold.ttf", 48), fill=0)
