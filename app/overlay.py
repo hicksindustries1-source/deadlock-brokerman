@@ -92,6 +92,7 @@ except ImportError:
         _PlainText = Qt.PlainText
         _AntiAlias = QPainter.Antialiasing
 
+import broker_sound
 import broker_switches
 import broker_style as style  # after Qt: it uses the binding loaded above
 
@@ -991,6 +992,10 @@ class BrokermanOverlay(QWidget):
             switch.toggled.connect(lambda is_on, k=key: self._on_switch(k, is_on))
             rules.addWidget(switch)
             self.switches[key] = switch
+        self.volume = style.Slider("His boops", broker_switches.volume())
+        self.volume.changed.connect(lambda value: broker_switches.set_volume(value, keep=False))
+        self.volume.let_go.connect(self._try_volume)
+        rules.addWidget(self.volume)
         done_btn = style.PaperButton("Done", style.LIME, style.INK, 15, seed=25)
         done_btn.clicked.connect(self.close_counter)
         self.season_btn = style.PaperButton("", size=13, seed=27)
@@ -1098,7 +1103,7 @@ class BrokermanOverlay(QWidget):
         width = self.panel.width() - PANEL_MARGIN * 2
         self.match_label.setFixedWidth(width)
         self.match_label.setFixedHeight(self.match_label.heightForWidth(width))
-        self.match_label.show()
+        self.match_label.setVisible(self.rules.isHidden())  # the switches need the room
         self.panel.layout().activate()
         self._hold_corner()
 
@@ -1159,8 +1164,10 @@ class BrokermanOverlay(QWidget):
         dealing = ruling or not self.counter.isHidden()
         if ruling:
             self.street.hide()  # the switches need the room
+            self.match_label.hide()
         else:
             self._rules_timer.stop()
+            self.match_label.setVisible(bool(self.match_label.text()))
         for part in (self.note_input, self.log_btn, getattr(getattr(self, "lore", None), "stash_bar", None)):
             if part is not None:
                 part.setVisible(not ruling)
@@ -1446,6 +1453,7 @@ class BrokermanOverlay(QWidget):
         if self.back_room.match_id:
             self._leave_match(self.back_room.match_id)
         if phase == "NO_LOG":
+            self.match_label.setText("")
             self.match_label.hide()  # the match poller takes over with the public API
             self._hold_corner()
             return
@@ -1956,6 +1964,11 @@ class BrokermanOverlay(QWidget):
         self._rules_timer.start(1000)
         self.rules.layout().activate()
         self._refresh_street()
+
+    def _try_volume(self):
+        """Saved when you let go, and he lets you hear it."""
+        broker_switches.set_volume(self.volume.value, keep=not self.demo)
+        broker_sound.VOICE.say("How is that?")
 
     def _show_season(self):
         self.season_btn.setText({"date": "Season: auto", "off": "Season: none"}.get(broker_switches.season(), f"Season: {broker_switches.season()}"))

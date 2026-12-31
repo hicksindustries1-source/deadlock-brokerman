@@ -16,6 +16,7 @@ import time
 import zlib
 from pathlib import Path
 
+import broker_sound
 import broker_style as style
 import broker_switches
 from live_api import MATCH_PHASES, find_deadlock_window, get_steam_match_history, write_json
@@ -288,6 +289,9 @@ class Shop(QObject):
         self._react_timer.setSingleShot(True)
         self._react_timer.timeout.connect(lambda: self._look(self._standing(self.overlay.back_room.stash())))
         self._last_stash: dict = {}
+        self._to_meep, self._meep_timer = "", QTimer(self)
+        self._meep_timer.setSingleShot(True)
+        self._meep_timer.timeout.connect(self._meep_now)
         self._phase = ""
         self._hero = ""
         self._heroes_met: set[str] = set()
@@ -355,6 +359,7 @@ class Shop(QObject):
                 title = random.choice([self._call(), self.lines.pick("titles", max_words=3)]) or title
             plain_insight(title, message, *args, **kwargs)
             toast_in.play()
+            self._meep(str(message))
 
         def toggle_card(facts):
             stage = card.next_stage(facts)
@@ -363,6 +368,8 @@ class Shop(QObject):
             plain_toggle(self._with_opener(facts) if stage == "full" else facts)
             if card.isVisible():
                 card_in.play()
+                if stage == "quick":
+                    self._meep("Here you go.")
 
         toast.show_insight, card.toggle_card = show_insight, toggle_card
 
@@ -464,9 +471,25 @@ class Shop(QObject):
         reaction = self._reaction(before, stash) if before else ""
         if reaction:
             self._look(reaction)
+            self._meep(broker_sound.NOISES[reaction], is_noise=True)
             self._react_timer.start(REACTS_MS)
         elif not self._react_timer.isActive():
             self._look(self._standing(stash))
+
+    # --- His meeps ---
+
+    def _meep(self, text: str, is_noise: bool = False):
+        """One sound for what happens at the same moment. Words go before noises."""
+        if is_noise and self._meep_timer.isActive():
+            return
+        self._to_meep = text
+        self._meep_timer.start(broker_sound.SETTLE_MS)
+
+    def _meep_now(self):
+        ears = self.overlay.ears
+        if ears is not None and ears.busy:
+            return  # the microphone is open: he would hear himself
+        broker_sound.VOICE.say(self._to_meep, bool(self.overlay._teams) and not self.overlay.demo)
 
     # --- His eyes ---
 
@@ -603,6 +626,8 @@ class Shop(QObject):
     # --- Giving the keyboard back ---
 
     def eventFilter(self, watched, event):
+        if watched is self.overlay.panel and event.type() in (QEvent.Type.Show, QEvent.Type.Hide) and not event.spontaneous():
+            self._meep(broker_sound.NOISES["open" if event.type() == QEvent.Type.Show else "close"], is_noise=True)
         if watched is self.overlay.panel and event.type() == QEvent.Type.Hide:
             QTimer.singleShot(0, self._back_to_game)
         elif watched is self.overlay.note_input and event.type() in (QEvent.Type.KeyPress, QEvent.Type.MouseButtonPress):

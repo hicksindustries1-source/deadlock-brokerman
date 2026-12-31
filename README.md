@@ -39,6 +39,7 @@ Players don't need any of this: `py -3.12 packaging/build_zip.py . out` builds o
 - **Business:** sell him intel, take jobs, bet on your own win. His Souls are play money.
 - **Seasons:** snow and lights in winter, blossoms in spring, a block party in summer, falling leaves in autumn. It follows your PC's date and time zone. The Season button in House rules picks one or turns it off. Nothing falls during a match.
 - **His eyes:** they show where you stand with him. Heat makes him suspicious, then angry. Good intel warms him up.
+- **He boops.** One soft bubble sound per word when he speaks, a rising one when you get paid, a falling one when you take a strike. In a match it is a single short boop. The slider "His boops" in House rules sets the volume, and all the way left turns it off. The sound is made in code; no game audio is used.
 - **House rules:** switches for everything he does by himself, also for the moving paper and eyes.
 
 ## Keys

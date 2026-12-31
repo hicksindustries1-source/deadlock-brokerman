@@ -546,6 +546,82 @@ class Switch(QPushButton):
         painter.end()
 
 
+class Slider(QWidget):
+    """A line to pull along: words on the left, how much on the right. All the way left is off."""
+
+    changed = _core.pyqtSignal(int) if hasattr(_core, "pyqtSignal") else _core.Signal(int)
+    let_go = _core.pyqtSignal() if hasattr(_core, "pyqtSignal") else _core.Signal()
+    TRACK_W = 112
+
+    def __init__(self, words: str, value: int):
+        super().__init__()
+        self._words, self.value, self._is_held = words, value, False
+        self.setFixedHeight(20)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._words_font = QFont(body_family())
+        self._words_font.setPixelSize(15)
+
+    def _track(self) -> tuple[float, float]:
+        right = self.width() - 42.0
+        return right - self.TRACK_W, right
+
+    def _pull(self, event):
+        left, right = self._track()
+        value = round(max(0.0, min(1.0, (event.pos().x() - left) / (right - left))) * 20) * 5
+        self._set(value)
+
+    def _set(self, value: int):
+        value = max(0, min(100, value))
+        if value != self.value:
+            self.value = value
+            self.changed.emit(value)
+            self.update()
+
+    def mousePressEvent(self, event):
+        event.accept()  # or the panel would be dragged along
+        if event.button() == Qt.MouseButton.LeftButton and event.pos().x() >= self._track()[0] - 10:
+            self._is_held = True
+            self._pull(event)
+
+    def mouseMoveEvent(self, event):
+        event.accept()
+        if self._is_held:
+            self._pull(event)
+
+    def mouseReleaseEvent(self, event):
+        event.accept()
+        if self._is_held:
+            self._is_held = False
+            self.let_go.emit()
+
+    def wheelEvent(self, event):
+        event.accept()
+        self._set(self.value + (5 if event.angleDelta().y() > 0 else -5))
+        self.let_go.emit()
+
+    def paintEvent(self, _event):
+        painter = QPainter(self)
+        painter.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.TextAntialiasing)
+        middle, is_on = Qt.AlignmentFlag.AlignVCenter, self.value > 0
+        painter.setFont(self._words_font)
+        painter.setPen(QColor(LIME if self.underMouse() else CREAM if is_on else FADED))
+        painter.drawText(self.rect(), middle | Qt.AlignmentFlag.AlignLeft, self._words)
+        painter.setFont(poster_font(13))
+        painter.setPen(QColor(LIME if is_on else FADED))
+        painter.drawText(self.rect(), middle | Qt.AlignmentFlag.AlignRight, str(self.value) if is_on else "OFF")
+        (left, right), y = self._track(), self.height() / 2
+        at = left + (right - left) * self.value / 100
+        painter.setPen(QPen(QColor(FADED), 2))
+        painter.drawLine(QPointF(left, y), QPointF(right, y))
+        painter.setPen(QPen(QColor(LIME), 3))
+        if is_on:
+            painter.drawLine(QPointF(left, y), QPointF(at, y))
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor("#FFFBE8" if is_on else FADED))
+        painter.drawEllipse(QPointF(at, y), 5.5, 5.5)
+        painter.end()
+
+
 class Tab(PaperButton):
     """What stays on screen while you play: a scrap of paper with two eyes looking out of it."""
 
