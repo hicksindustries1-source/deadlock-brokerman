@@ -67,8 +67,10 @@ REMOVE HIM
 Delete the folder. Nothing is installed anywhere else.
 
 SOMETHING BROKE
-Open "Set up Brokerman" and see what is not ready. Still broken? Send
-overlay_errors.log from the app folder. It contains your folder paths.
+Open "Set up Brokerman" and see what is not ready. Still broken? Ask on Discord:
+https://discord.gg/caRtw6j7mM
+It helps to share overlay_errors.log from the app folder. It contains your folder
+paths.
 
 Free, and always will be. Fan project, not made, approved or supported by Valve.
 Deadlock, its heroes, items and pictures belong to Valve.
