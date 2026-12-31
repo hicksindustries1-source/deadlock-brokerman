@@ -9,6 +9,7 @@ import sys
 import time
 from pathlib import Path
 
+__file__ = os.path.abspath(__file__)  # before the folder changes
 APP, MODE = Path(sys.argv[1]).resolve() / "app", (sys.argv[2:] or ["all"])[0]
 faulthandler.dump_traceback_later(170, exit=True)
 
@@ -85,7 +86,7 @@ def check_silence():
 
 
 def start_again(mode):
-    subprocess.run([sys.executable, __file__, sys.argv[1], mode], check=True, timeout=80)
+    subprocess.run([sys.executable, __file__, str(APP.parent), mode], check=True, timeout=80)
 
 
 wait(0.5)
