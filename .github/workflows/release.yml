@@ -1,0 +1,62 @@
+# Builds the download on a real Windows machine, starts it, and attaches it to a release.
+# Runs when a version tag such as v1.0.0 is pushed, or by hand (build and test only).
+name: Build the download
+on:
+  push:
+    tags: ["v[0-9]*"]
+  workflow_dispatch:
+    inputs:
+      engine:
+        description: Also fetch the 2 GB language model and get a real answer
+        type: boolean
+        default: false
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: speech-model
+          path: packaging/.cache/model
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python packaging/build_zip.py . out
+      - name: Unzip, start the demo and press his keys
+        timeout-minutes: 6
+        shell: pwsh
+        run: |
+          Expand-Archive out/Deadlock-Brokerman-Windows.zip test
+          $said = test/Deadlock-Brokerman/python/python.exe packaging/smoke_test.py test/Deadlock-Brokerman shots 2>&1 | Out-String
+          $code = $LASTEXITCODE
+          $said
+          if ($code) { "::error::" + ($said.Substring([Math]::Max(0, $said.Length - 1500)) -replace "`r?`n", "%0A") }
+          exit $code
+      - name: Give the keyboard back to the game
+        timeout-minutes: 6
+        shell: pwsh
+        run: test/Deadlock-Brokerman/python/python.exe packaging/front_test.py test/Deadlock-Brokerman
+      - name: Fetch the real language model and get an answer
+        if: inputs.engine
+        shell: pwsh
+        run: test/Deadlock-Brokerman/python/python.exe packaging/engine_test.py test/Deadlock-Brokerman
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshots
+          path: shots
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Deadlock-Brokerman-Windows
+          path: |
+            out/Deadlock-Brokerman-Windows.zip
+            out/SHA256.txt
+      - if: startsWith(github.ref, 'refs/tags/')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create $env:GITHUB_REF_NAME out/Deadlock-Brokerman-Windows.zip out/SHA256.txt --title "Deadlock Brokerman $env:GITHUB_REF_NAME" --generate-notes
