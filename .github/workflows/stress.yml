@@ -13,6 +13,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - {mode: again 1, code: old, folder: 'C:\test', n: 2}
           - {mode: again 12, code: new, folder: 'C:\test', n: 3}
           - {mode: again 12, code: new, folder: 'C:\test', n: 4}
           - {mode: names engine, code: new, folder: 'C:\Łódź żółć 東京 & Co (1)', n: 6}
@@ -29,7 +30,7 @@ jobs:
           Invoke-WebRequest https://github.com/hicksindustries1-source/deadlock-brokerman/releases/download/v1.1.0/Deadlock-Brokerman-Windows.zip -OutFile z.zip
           Expand-Archive z.zip $env:WHERE
           $root = "$env:WHERE\Deadlock-Brokerman"
-          if ("${{ matrix.code }}" -eq "new") { Copy-Item app\* "$root\app" -Recurse -Force }
+          if ("${{ matrix.code }}" -eq "new") { Copy-Item app\* "$root\app" -Recurse -Force; Copy-Item packaging\files\* $root -Force }
           if ($env:MODE -like "again*") { & "$root\python\python.exe" -c "import sys; sys.path.insert(0, sys.argv[1]); import PyQt6.QtWidgets, launcher; launcher.get_pictures(print)" "$root\app" }
           if ($env:MODE -eq "locked") { icacls $root /deny "*S-1-1-0:(OI)(CI)(WD,AD)" /T /C /Q | Select-Object -Last 1 }
           $parts = $env:MODE.Split(" ")

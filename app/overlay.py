@@ -1999,7 +1999,7 @@ class BrokermanOverlay(QWidget):
         if self.demo or self.tongue.state != "missing" or not LAUNCHER.exists():
             return
         try:
-            subprocess.Popen([sys.executable, str(LAUNCHER), "--setup"], cwd=str(LAUNCHER.parent))
+            subprocess.Popen([sys.executable, *subprocess._args_from_interpreter_flags(), str(LAUNCHER), "--setup"], cwd=str(LAUNCHER.parent))
         except OSError as e:
             print(f"[overlay] The launcher did not open: {e!r}", flush=True)
 

@@ -7,6 +7,7 @@ overlay.py at once. --setup always opens the window. Nothing is installed withou
 """
 import hashlib
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -35,6 +36,10 @@ IS_UP = "He is up."  # what overlay.py writes to the start log then
 ERROR_LOG = HERE / "overlay_errors.log"
 LOCKED = "Windows does not let him write in this folder. Move his whole folder to Documents or the desktop and start him there."
 OVERLAY_ARGS = ("--demo", "--lore")
+# The download starts him with -E -s, so another Python's settings and packages on this PC stay out. Passed on.
+PYTHON_FLAGS = [flag for flag, is_on in (("-E", sys.flags.ignore_environment), ("-s", sys.flags.no_user_site)) if is_on]
+# Other programs set these for everybody, and then Qt looks for its Windows part in their folders and gives up.
+FOREIGN_QT = ("QT_PLUGIN_PATH", "QT_QPA_PLATFORM_PLUGIN_PATH", "QT_QPA_PLATFORM")
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 READY, NEEDED, OPTIONAL, BUSY = "Ready", "Needed", "Optional", "Working"
@@ -238,7 +243,7 @@ def get_voice(tell):
     import setup_voice
     if _voice_missing():
         tell("Getting the speech part...")
-        done = subprocess.run([_console_python(), "-m", "pip", "install", "--only-binary=:all:", *setup_voice.PACKAGES],
+        done = subprocess.run([_console_python(), *PYTHON_FLAGS, "-m", "pip", "install", "--only-binary=:all:", *setup_voice.PACKAGES],
                               capture_output=True, creationflags=NO_WINDOW)
         if done.returncode:
             raise Trouble("The speech part did not install. Check the internet connection and try again.")
@@ -301,7 +306,7 @@ def start_overlay(args: list[str]) -> str:
     except OSError:
         return LOCKED
     with log:
-        him = subprocess.Popen([sys.executable, str(HERE / "overlay.py"), *args], cwd=HERE, close_fds=True,
+        him = subprocess.Popen([sys.executable, *PYTHON_FLAGS, str(HERE / "overlay.py"), *args], cwd=HERE, close_fds=True,
                                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=log)
     while time.time() - began < STARTS_IN_S:
         try:
@@ -587,6 +592,9 @@ def open_window(args: list[str], trouble: str = "") -> int:
 
 def main() -> int:
     sys.excepthook = _log_error
+    if sys.platform == "win32":
+        for name in FOREIGN_QT:  # before the first import of Qt, and overlay.py inherits it
+            os.environ.pop(name, None)
     args = [a for a in sys.argv[1:] if a in OVERLAY_ARGS]
     trouble = ""
     try:

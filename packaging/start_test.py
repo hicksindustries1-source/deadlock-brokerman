@@ -6,6 +6,7 @@ locked  a folder Windows does not let him write in: the window has to say so and
 """
 import ctypes
 import faulthandler
+import os
 import subprocess
 import sys
 import time
@@ -55,11 +56,21 @@ def read(name) -> str:
         return ""
 
 
-def again(times: int) -> bool:
+def another_python() -> dict:
+    """A PC where somebody else's Python and Qt have left their settings and a broken package."""
+    mess = Path(os.environ["TEMP"]) / "other"
+    users = Path(os.environ["APPDATA"]) / "Python" / "Python312" / "site-packages"
+    for folder, name in ((mess, "numpy"), (users, "PyQt6")):
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / f"{name}.py").write_text(f"raise ImportError('the wrong {name}')")
+    return {**os.environ, "PYTHONPATH": str(mess), "QT_PLUGIN_PATH": str(mess), "QT_QPA_PLATFORM_PLUGIN_PATH": str(mess)}
+
+
+def again(times: int, env=None) -> bool:
     good = True
     for turn in range(times):
         began = time.monotonic()
-        subprocess.check_call(["cmd", "/c", "Try the demo.bat"], cwd=ROOT)
+        subprocess.check_call(["cmd", "/c", "Try the demo.bat"], cwd=ROOT, env=env)
         up = 0.0
         while time.monotonic() - began < 60:
             now = running()
@@ -166,7 +177,7 @@ def locked() -> bool:
 
 
 try:
-    fine = again(int(sys.argv[3])) if MODE == "again" else names() & again(1) if MODE == "names" else locked()
+    fine = again(int(sys.argv[3])) & again(2, another_python()) if MODE == "again" else names() & again(1) if MODE == "names" else locked()
 except Exception as error:
     fine = False
     said.append(repr(error))
