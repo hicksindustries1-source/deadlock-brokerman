@@ -36,6 +36,10 @@ jobs:
           $said
           if ($code) { "::error::" + ($said.Substring([Math]::Max(0, $said.Length - 1500)) -replace "`r?`n", "%0A") }
           exit $code
+      - name: His taskbar button and start icon
+        timeout-minutes: 6
+        shell: pwsh
+        run: test/Deadlock-Brokerman/python/python.exe packaging/logo_test.py test/Deadlock-Brokerman shots
       - name: Give the keyboard back to the game
         timeout-minutes: 6
         shell: pwsh

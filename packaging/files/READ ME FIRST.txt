@@ -7,6 +7,9 @@ START
    and helps with the rest. After that he starts at once.
 2. In Deadlock's video settings, use borderless windowed. Then play.
 No match handy? Double-click "Try the demo".
+After the first start this folder has a "Deadlock Brokerman" icon that starts him
+too. "Desktop icon" in the setup window puts one on your desktop. While he runs he
+has a button on the taskbar: click it for his shop, right-click it to pin him.
 
 THE SETUP WINDOW
 "Set up Brokerman" opens it again at any time.
