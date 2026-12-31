@@ -1,4 +1,4 @@
-"""Run with the zip's own Python on Windows: starts the demo, presses his keys, saves screenshots."""
+"""Run with the zip's own Python on Windows: checks every piece, starts the demo, presses his keys, saves screenshots."""
 import ctypes
 import subprocess
 import sys
@@ -8,7 +8,8 @@ from pathlib import Path
 import mss
 import mss.tools
 
-APP, SHOTS = Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve()
+ROOT, SHOTS = Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve()
+APP = ROOT / "app"
 SHOTS.mkdir(exist_ok=True)
 
 
@@ -26,18 +27,37 @@ def press(code):
     time.sleep(2)
 
 
-subprocess.check_call([sys.executable, "-c", "import live_api as a; a.sync_hero_portraits(); a.sync_item_icons(verbose=False)"], cwd=APP)
+PIECES = """
+import PyQt6.QtWidgets, live_api, launcher, broker_ears, numpy
+from PIL import Image, ImageDraw, ImageFont
+picture = Image.new("L", (900, 120), 255)
+ImageDraw.Draw(picture).text((20, 20), "MATCH 12345678", font=ImageFont.truetype("assets/fonts/Laila-SemiBold.ttf", 48), fill=0)
+assert "12345678" in live_api.read_text(picture), "screen text"
+broker_ears.Speech().words(numpy.zeros(16000, dtype=numpy.float32))
+assert "Everything is here" in launcher.look_at_voice()[1], "voice"
+assert launcher.look_at_pictures()[0] == launcher.NEEDED, "pictures before"
+launcher.get_pictures(print)
+assert launcher.look_at_log()[0] == launcher.NEEDED and launcher.look_at_words()[0] == launcher.OPTIONAL
+"""
+subprocess.check_call([sys.executable, "-c", PIECES], cwd=APP)
 before = shot("0-before")
-app = subprocess.Popen([sys.executable, "overlay.py", "--demo"], cwd=APP)
-time.sleep(20)
+window = subprocess.Popen([sys.executable, str(APP / "launcher.py")])
+time.sleep(12)
+setup_window = shot("1-setup")
+assert setup_window != before and window.poll() is None, "the setup window did not open"
+window.kill()
+time.sleep(1)
+subprocess.check_call(["cmd", "/c", "Try the demo.bat"], cwd=ROOT)
+time.sleep(25)
 seen = [before, shot("1-started")]
 for name, code in (("2-F9", 0x78), ("3-F6", 0x75), ("4-F8", 0x77)):
     press(code)
     seen.append(shot(name))
-alive = app.poll() is None
-app.kill()
+names = subprocess.run(
+    ["powershell", "-NoProfile", "-Command", "(Get-CimInstance Win32_Process).CommandLine"], capture_output=True, text=True).stdout
+alive = "overlay.py" in names
 log = APP / "overlay_errors.log"
 errors = log.read_text(encoding="utf-8", errors="replace") if log.exists() else ""
 print("still running:", alive, "| each step changed the screen:", [a != b for a, b in zip(seen, seen[1:])])
-print(errors)
+print(errors, (APP / "overlay_start.log").read_text(encoding="utf-8", errors="replace"))
 sys.exit(0 if alive and not errors and all(a != b for a, b in zip(seen, seen[1:])) else 1)

@@ -36,6 +36,42 @@ COLLATERAL_PATH = BASE_DIR / "broker_collateral.json"
 
 OLLAMA_URL = "http://localhost:11434/api/chat"
 OLLAMA_MODEL = "llama3.2:3b"
+MODEL_DOWNLOAD_GB = 2.0
+MODEL_MAX_GB = 7        # a bigger one takes too long to answer, or does not fit beside the game
+# Without the wanted one he talks with another that is there, these first.
+OTHER_MODELS = ("llama3.2", "qwen3:8b", "qwen3:4b", "llama3.1:8b", "gemma3:4b", "qwen2.5:7b", "qwen2.5:3b", "mistral", "phi4-mini")
+_NO_TALKER = re.compile(r"embed|minilm|bge-|rerank|code|coder|vision|llava|moondream|ocr|guard|math|:0\.|:1b|:1\.|:270m|:135m|:360m|cloud", re.IGNORECASE)
+_model = [OLLAMA_MODEL]  # the one in use, set by whoever last looked
+
+
+def choose_model(installed: list) -> str:
+    """The one he talks with, from the "models" of Ollama's /api/tags. "" when none of them will do."""
+    there = {str(m.get("name", "")): m.get("size") or 0 for m in installed if isinstance(m, dict)} if isinstance(installed, list) else {}
+    for name in (OLLAMA_MODEL, f"{OLLAMA_MODEL}:latest"):
+        if name in there:
+            return name
+    fits = [name for name, size in there.items()
+            if name and not _NO_TALKER.search(name) and isinstance(size, (int, float)) and 1e9 < size <= MODEL_MAX_GB * 1e9]
+    for wanted in OTHER_MODELS:
+        found = next((name for name in fits if name.startswith(wanted)), "")
+        if found:
+            return found
+    return min(fits, key=lambda name: there[name], default="")
+
+
+def model_in_use() -> str:
+    return _model[0]
+
+
+def use_model(name: str):
+    _model[0] = name or OLLAMA_MODEL
+
+
+def without_thinking(payload: dict) -> dict:
+    """Models that think out loud first take far too long. Others refuse the setting, so only these get it."""
+    if re.match(r"qwen3(?![.\w]*coder)|deepseek-r1|magistral", str(payload.get("model", ""))):
+        payload["think"] = False
+    return payload
 
 DEAL_COST = 100
 MAX_HEAT = 3
@@ -522,15 +558,15 @@ def _call_broker_llm(
         f"CONTEXT: {context}"
     )
 
-    payload = json.dumps({
-        "model": OLLAMA_MODEL,
+    payload = json.dumps(without_thinking({
+        "model": model_in_use(),
         "stream": False,
         "options": {"temperature": 0.6},
         "messages": [
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": user_text.strip()},
         ],
-    }).encode("utf-8")
+    })).encode("utf-8")
 
     try:
         req = urllib.request.Request(

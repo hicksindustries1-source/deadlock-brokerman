@@ -9,24 +9,29 @@ A free companion overlay for Deadlock. The Broker spots who you're up against an
 Windows 10 or 11, with [Python 3.12](https://www.python.org/downloads/release/python-31210/).
 
 ```
-py -3.12 -m pip install -r packaging/pinned.txt
-py -3.12 -c "import live_api as a; a.sync_hero_portraits(); a.sync_item_icons()"
-py -3.12 overlay.py --demo
+setup.bat
+run_brokerman.bat
 ```
 
-The second line fetches the hero and item pictures. The demo is a saved example match, so it works without the game. For a real match, add `-condebug` to Deadlock's launch options in Steam, play in borderless windowed, and start `overlay.py` without `--demo`.
+`setup.bat` installs the Python packages into this folder. `run_brokerman.bat` starts him. The first time it opens a window that shows what is ready and helps with the rest:
 
-To talk to him, run `py -3.12 setup_voice.py` once (about 85 MB). It gets the speech model from this repository's `voice-model` release, so it works for others once the repository is public.
+![The setup window](docs/setup.webp)
 
-Players don't need any of this: `py -3.12 packaging/build_zip.py . out` builds one zip with everything inside.
+- **Deadlock's game log** (needed): `-condebug` in the game's Steam launch options.
+- **Pictures** (needed): download by themselves.
+- **His own words** (optional): [Ollama](https://ollama.com) and `llama3.2:3b`, about 6 GB together, installed after you say yes. The model is unloaded during matches. Without it he keeps to written lines.
+- **Talking to him** (optional): about 85 MB, then a microphone test. The speech model comes from this repository's `speech-model` branch, so that download works for others once the repository is public.
 
-**His own words (optional).** With [Ollama](https://ollama.com) installed, run `ollama pull llama3.2:3b` once (about 2 GB). Between matches he then answers in his own words, on your PC. During matches the model is unloaded. Without Ollama he uses his written lines.
+`run_brokerman.bat --setup` opens the window again. Play in borderless windowed. `run_brokerman_demo.bat` shows a saved example match, without the game.
+
+Players don't need any of this: `py -3.12 packaging/build_zip.py . out` builds one zip with Python, the packages and the speech model inside. The code is in `app`.
 
 ## What he can do
 
 - **Your lane:** one order for each enemy, then the full play with counters, build and ability order.
 - **Big fights:** how to take the Rift, Urn or Mid-Boss with these two teams.
 - **Your builds:** he reads your recent games on the hero and names the next buy in your usual order, or a counter when strong players clearly buy one against this team.
+- **Anything else:** ask him whatever you like, not only about the match. Try "what's the word in New York". His gossip retells headlines from the game's own newspaper.
 - **Any item:** ask "Healbane or Metal Skin?" or "why?". This works offline.
 - **Business:** sell him intel, take jobs, bet on your own win. His Souls are play money.
 - **House rules:** switches for everything he does by himself.
@@ -39,7 +44,7 @@ Players don't need any of this: `py -3.12 packaging/build_zip.py . out` builds o
 | F6 | The next big fight. Again: the one after it. |
 | F8 | Open or close his shop. The X closes him. |
 | F10 | "The match starts now", if the timers have no clock. |
-| N | Hold to talk to him, once voice is set up. |
+| N | Hold to talk to him, once you switched it on in the setup window. |
 
 ## What he reads
 

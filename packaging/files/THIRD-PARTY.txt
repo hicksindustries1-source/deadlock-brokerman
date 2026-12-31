@@ -1,5 +1,5 @@
 Deadlock Brokerman is free software under the GNU General Public License v3 (LICENSE.txt).
-Its complete source code is the .py files in this folder.
+Its complete source code is the .py files in the app folder.
 
 Included, each under its own licence (full texts are in the python folder):
 Python 3.12.10            PSF License
@@ -12,12 +12,18 @@ Pillow                    MIT-CMU
 mss                       MIT
 pytesseract               Apache 2.0
 packaging                 Apache 2.0 or BSD 2-Clause
-Fonts Piedra and Laila    SIL Open Font License 1.1 (assets/fonts)
+Fonts Piedra and Laila    SIL Open Font License 1.1 (app/assets/fonts)
+tesserocr with Tesseract  MIT, Apache 2.0   (reads text off the screen)
+Tesseract English data    Apache 2.0        (app/tessdata)
+sherpa-onnx               Apache 2.0
+GigaSpeech Zipformer      Apache 2.0        (app/voice, an unchanged copy of the k2-fsa
+                          speech model sherpa-onnx-zipformer-gigaspeech-2023-12-12)
+python-sounddevice        MIT               (with PortAudio, MIT)
+cffi, pycparser           MIT, BSD 3-Clause
 
-Downloaded only if you set up voice:
-sherpa-onnx and its GigaSpeech Zipformer model   Apache 2.0
-  (an unchanged copy of the model, from this project's own voice-model release)
-python-sounddevice with PortAudio                MIT
+Installed only if you say yes in the setup window:
+Ollama                    MIT               https://ollama.com
+Llama 3.2 3B              Llama 3.2 Community License. Built with Llama.
 
 Hero and item pictures are downloaded from the public deadlock-api.com on first start.
 They belong to Valve. Builds and counters come from match data on deadlock-api.com.

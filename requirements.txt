@@ -1,0 +1,7 @@
+PyQt6>=6.5
+numpy
+opencv-python
+mss
+Pillow
+pytesseract
+tesserocr

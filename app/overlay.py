@@ -4,6 +4,7 @@ import json
 import os
 import random
 import re
+import subprocess
 import sys
 import threading
 import time
@@ -37,7 +38,7 @@ from fight_calls import DATA as FIGHT_DATA, build_fight_call, call_order
 from broker_auto import AutoPilot
 from broker_habits import BuyAdvisor, Habits, PurchaseWatch, reason, speak
 from broker_manners import is_about_the_match, is_feeling
-from broker_mind import THINK_S, THINKING, ItemJudge, Tongue, is_chat
+from broker_mind import LOAD_S, STILL_THINKING, THINKING, ItemJudge, Tongue, is_chat, is_lore
 from broker_deals import JOB_PAY, LOST_BET_S, RIFT_PAY, TAGS, ANYTIME, BackRoom, answers_to, item_price, plan_from, read_tag
 from agent import (
     GAME_DATA,
@@ -108,6 +109,19 @@ STALE_S = 10     # a line that had to wait longer than this is dropped
 BUFFS_EVERY_S = 300
 BELOW_FACES = 0.145  # he starts below the row of faces, so the open panel never hides an enemy
 HUSH_S = 300     # told to be quiet, he keeps to fights and timers this long
+LAUNCHER = Path(__file__).resolve().parent / "launcher.py"  # installs what is missing
+# Words of his trade in talk about something else: "what's the deal with airline food", "is there free will".
+ELSEWHERE = re.compile(
+    r"\bwhat'?s the deal with\b|\bdeal(?:ing)? with (?:my|this|people|stress|life|being|losing)\b|\b(?:big|no|good|great|ideal) deal\b|\bfree (?:will|time|speech|country|fall|weekend)\b|"
+    r"\b(?:my|a new|real|day|dream|lost|find|get|hate) (?:\w+ )?jobs?\b|\bheat (?:wave|death|like)\b|\bheat\b.*\b(?:summer|weather|kitchen|oven|outside)\b|"
+    r"\b(?:summer|weather|kitchen|oven|miami)\b.*\bheat\b|\b(?:fight|fought|boxing|ufc|bar) (?:last night|on tv|with my|fight)\b|\bfight (?:a|an|with my)\b|"
+    r"\b(?:i|you|he|she|they) bet (?:you|he|she|they|it|that)\b", re.IGNORECASE)
+# Said by someone who may mean it. No joke, no model: a plain answer, also in the middle of a match.
+IN_TROUBLE = re.compile(
+    r"\b(?:kill|killing|hurt|hurting|harm|harming|cut|cutting) myself\b(?! (?:with|on) (?:the |my )?(?:own )?(?:ult|bomb|rocket|tower|guardian|walker))|"
+    r"\bsuicid\w*|\bend (?:my life|it all)\b|\b(?:want|wanna|wish|going|gonna) (?:to )?(?:die|be dead)\b|\bdon'?t want to (?:live|be alive)\b|\bself.?harm\w*", re.IGNORECASE)
+IN_TROUBLE_SAYS = "No jokes on this one. Please talk to someone tonight."
+IN_TROUBLE_WHERE = "In the US, call or text 988. Elsewhere: findahelpline.com"
 READ_MS = 3500       # an answer stays at least this long before a timer may take its place
 STRIP_STEP_MS = 600   # how long each face stays lit while you hold the key
 STRIP_FIRST_MS = 800  # the first one a little longer, to find it
@@ -740,7 +754,11 @@ class BrokermanOverlay(QWidget):
         self.tongue = Tongue()          # his own words, when the local model is there
         self._thinking: tuple = ()      # (which question, what you said, his written line for it)
         if not demo:
-            self.tongue.look()
+            self.tongue.look(start=broker_switches.on("own_words"))
+        self._told_why = False          # he has said once why he is on written lines
+        self._still_timer = QTimer(self)
+        self._still_timer.setSingleShot(True)
+        self._still_timer.timeout.connect(self._still_thinking)
         self.bridge = bridge
         self.toast = toast
         self.is_expanded = False
@@ -929,6 +947,10 @@ class BrokermanOverlay(QWidget):
         rules_label.setFixedWidth(self.panel.width() - PANEL_MARGIN * 2)
         rules_label.setFixedHeight(rules_label.heightForWidth(rules_label.width()) + 4)
         rules.addWidget(rules_label)
+        self.rules_label = rules_label
+        rules_label.mousePressEvent = lambda _event: self._open_launcher()
+        self._rules_timer = QTimer(self)
+        self._rules_timer.timeout.connect(self._show_words_state)
         self.switches = {}
         for key, words in broker_switches.rows():
             switch = style.Switch(words, broker_switches.on(key))
@@ -1094,6 +1116,8 @@ class BrokermanOverlay(QWidget):
         dealing = ruling or not self.counter.isHidden()
         if ruling:
             self.street.hide()  # the switches need the room
+        else:
+            self._rules_timer.stop()
         for part in (self.note_input, self.log_btn, getattr(getattr(self, "lore", None), "stash_bar", None)):
             if part is not None:
                 part.setVisible(not ruling)
@@ -1551,6 +1575,7 @@ class BrokermanOverlay(QWidget):
             self.close_counter()
             self.pill_btn.hide()
             self.panel.show()
+            self.get_ready_to_talk()
         else:
             self.panel.hide()
             self.pill_btn.show()
@@ -1873,6 +1898,8 @@ class BrokermanOverlay(QWidget):
         self.asks.hide()
         self.counter.hide()
         self.rules.show()
+        self._show_words_state()
+        self._rules_timer.start(1000)
         self.rules.layout().activate()
         self._refresh_street()
 
@@ -1884,6 +1911,35 @@ class BrokermanOverlay(QWidget):
         if key == "own_words" and not is_on:
             self._stop_thinking()
             self.tongue.rest()
+        elif key == "own_words" and not self.demo:
+            self.tongue.look(start=True)
+        if key == "match_talk" and not is_on and self._teams:
+            self._stop_thinking()
+            self.tongue.rest()
+        self._show_words_state()
+
+    def _show_words_state(self):
+        """The line above the switches: normally a question, but when he is short of words it says why."""
+        state = self.tongue.state if not self.demo and broker_switches.on("own_words") else ""
+        can_fix = LAUNCHER.exists() and state in ("missing", "no_model")
+        says = {
+            "missing": "No Ollama here, so I use written lines.",
+            "no_model": "Ollama has no model, so I use written lines.",
+            "asleep": "Ollama won't start, so I use written lines.",
+            "waking": "Finding my own words. One moment.",
+        }.get(state, "What do I do for you?")
+        self.rules_label.setText(says)
+        self.rules_label.setToolTip("Click to set it up" if can_fix else "")
+        self.rules_label.setCursor(Qt.CursorShape.PointingHandCursor if can_fix else Qt.CursorShape.ArrowCursor)
+
+    def _open_launcher(self):
+        """A click on "No Ollama here" opens the window that installs what is missing."""
+        if self.demo or self.tongue.state not in ("missing", "no_model") or not LAUNCHER.exists():
+            return
+        try:
+            subprocess.Popen([sys.executable, str(LAUNCHER), "--setup"], cwd=str(LAUNCHER.parent))
+        except OSError as e:
+            print(f"[overlay] The launcher did not open: {e!r}", flush=True)
 
     def take_offer(self, number: int):
         """One click on the counter. Each deal checks Souls and Heat again before it charges."""
@@ -2018,6 +2074,11 @@ class BrokermanOverlay(QWidget):
         note = " ".join(str(text).split())[:200]
         if not note:
             return False
+        if IN_TROUBLE.search(note):
+            self._stop_thinking()
+            self.matchup_card.dismiss()
+            self.toast.show_insight("THE BROKER", IN_TROUBLE_SAYS, 20000, [IN_TROUBLE_WHERE])
+            return True
         if self._intel_busy:  # the box is locked meanwhile, so you said this one out loud
             self._heard_next = note
             return True
@@ -2026,7 +2087,8 @@ class BrokermanOverlay(QWidget):
         if self._answer_plainly(room.plain_ask(note)):
             return True
         # "How do I deal with healing" is no deal, and "healing reduction" is a shopping list.
-        note = re.sub(r"\b[Dd]eal(?:ing)? with\b", "counter", note)
+        if not ELSEWHERE.search(note):
+            note = re.sub(r"\b[Dd]eal(?:ing)? with\b(?! (?:my|this|people|stress|life|being|a|losing)\b)", "counter", note)
         note = re.sub(r"\banti-?\s?heal\w*|\bheal\w* reduction\b", "a counter to healing", note, flags=re.IGNORECASE)
         if self._judge_item(note):
             return True
@@ -2035,12 +2097,14 @@ class BrokermanOverlay(QWidget):
         if answer:
             return self._talk(note, answer, self._your_title())
         if intent != "intel":
-            if intent == "say" and room.said in ("hello", "thanks", "lost"):
+            if intent == "say" and room.said in ("hello", "thanks"):
                 return self._talk(note, rest[0])
-            if intent == "ask" and not rest and is_chat(note):
-                # "Do you ever get lonely?" is for him, not a question about the match.
-                if self._may_think() or re.search(r"\byou(?:r|'?re)?\b", note, re.IGNORECASE):
-                    return self._talk(note, room.manners.line(room.me, "talk") or room.say("lost"))
+            if self._is_small_talk(note, intent, rest):
+                return self._talk(note, room.manners.improvise(note))
+            if intent == "say" and room.said == "lost":
+                self.matchup_card.dismiss()
+                self.show_matchup_card(None)  # "should I go in?" gets his orders, not a joke
+                return True
             if intent == "say":
                 self.toast.show_insight("THE BROKER", rest[0])
             elif intent == "gossip":
@@ -2070,11 +2134,17 @@ class BrokermanOverlay(QWidget):
         if verdict[1] == "no_hero" and self._picked:
             note = f"{self._picked[-1]} {note}"  # "keeps diving me", said about the face you picked
             verdict = _validate_intel(note)
-        if verdict[1] in ("brother", "junk") and len(note.split()) >= 3 and self._may_think():
-            return self._talk(note, room.manners.line(room.me, "talk") or room.say("lost"))
-        # He asks again instead of fining you for a note he cannot place.
+        if verdict[1] == "junk" and len(note.split()) >= 3 or verdict[1] == "brother" and self._may_talk():
+            return self._talk(note, room.manners.improvise(note))
+        # He asks again instead of fining you for a note he cannot place. Anything else is just talk.
         if verdict[1] in ("too_short", "no_hero"):
-            return self._talk(note, room.say("unclear")) and self._may_think()
+            if re.search(r"\bwhat (?:do|should|can|would) (?:i|we|you) (?:buy|get|build)\b", note, re.IGNORECASE):
+                self.matchup_card.dismiss()
+                self.show_matchup_card(None)
+                return True
+            if (read_tag(note) or is_about_the_match(note)) and not room.manners.is_about_something(note):
+                return self._talk(note, room.say("unclear")) and self._may_talk()
+            return self._talk(note, room.manners.improvise(note))
         if verdict[0] and room.heard_before(note):
             self.toast.show_insight("THE BROKER", room.say("heard"))
             return True
@@ -2178,33 +2248,85 @@ class BrokermanOverlay(QWidget):
         self.tongue.remember(note, f"{found.order} {found.aside}".strip())
         return True
 
+    def _is_small_talk(self, note: str, intent: str, rest: list[str]) -> bool:
+        """"What's the word in New York?" is for him. "What now?" and "any deals?" are business."""
+        if rest and intent != "say":
+            return False  # about a hero
+        if intent in ("fight", "deal", "bet", "say") and ELSEWHERE.search(note):
+            return True
+        if intent not in ("ask", "gossip") and not (intent == "say" and self.back_room.said == "lost"):
+            return False
+        if not is_chat(note) or intent == "gossip" and re.search(r"\bstory\b", note, re.IGNORECASE):
+            return False  # "tell me a story" is about you
+        return not self._wants_orders(note)
+
+    def _wants_orders(self, note: str) -> bool:
+        """Mid match "should I go in?" wants orders. "Should I call my ex?" does not."""
+        return bool(
+            (self._teams or self.demo)
+            and re.search(r"\b(?:should|do|can|must|could) (?:i|we)\b|\b(?:where|when|how) (?:to|do)\b|\bare we\b", note, re.IGNORECASE)
+            and not self.back_room.manners.is_about_something(note)
+        )
+
     def _may_think(self) -> bool:
-        """The local model needs the graphics card, so it rests while a match is on."""
-        return not self.demo and not self._teams and broker_switches.on("own_words") and self.tongue.ready()
+        """The local model needs the graphics card, so it rests while a match is on, unless you want it then too."""
+        return (
+            not self.demo and broker_switches.on("own_words") and (not self._teams or broker_switches.on("match_talk"))
+            and self.tongue.ready()
+        )
+
+    def get_ready_to_talk(self):
+        """You opened the panel or hold the talk key: he loads the model now, so his answer comes quicker."""
+        if not self.demo and not self._teams and broker_switches.on("own_words"):
+            self.tongue.warm()
+
+    def _may_talk(self) -> bool:
+        """Like _may_think, but between matches he also waits for a model that still has to be started."""
+        if self._may_think():
+            return True
+        return not self.demo and not self._teams and broker_switches.on("own_words") and self.tongue.may_come()
 
     def _talk(self, note: str, written: str, title: str = "THE BROKER") -> bool:
         """He answers in his own words when the local model is there, else with his written line."""
-        if not self._may_think():
+        exact = self.back_room.manners.exact(note)
+        if exact or not self._may_talk():
             self._stop_thinking()
-            self.toast.show_insight(title, written)
+            if exact:
+                written = exact
+                self.toast.show_insight(title, exact)
+            else:
+                self._say_written(title, written)
             self.tongue.remember(note, written)
             return True
         room, me = self.back_room, self._who()
         stash, item = room.stash(), self.judge.topic()
+        manners = room.manners
         others = [name for name in _parse_hero_names(note)[0] if name != me][:2]
+        # About the world outside he may speak freely. About heroes, items and lore only from what he knows.
+        loose = not (others or is_about_the_match(note) or is_lore(note) or is_lore(manners.mend(me, note)))
+        if loose and manners.asks_for_news(note):
+            loose = "some"  # news is what the paper printed, not what he made up
+        now = f"It is {time.strftime('%A')}, {time.strftime('%B')} {int(time.strftime('%d'))}, {int(time.strftime('%I'))}:{time.strftime('%M %p')}."
+        business = re.search(r"\b(?:souls?|heat|owe|debt|balance|rich|broke)\b", note, re.IGNORECASE)
         facts = [
+            now if re.search(r"\b(?:today|tonight|tomorrow|date|day|time|year|late|early|month|week)\b", note, re.IGNORECASE) else "",
+            *(f"Word on the street today: {x}" for x in (manners.news(3) if manners.asks_for_news(note) else ())),
+            "A match is on right now. Keep it to one short sentence." if self._teams else "",
+            *manners.knows(me)[:2],
+        ] if loose and not business else [
             *(f"About {name}: {self._remark('known', name)}" for name in others),
             self.judge.does(item) if item else "",
             f"They have {stash.get('souls', 0)} Souls with you, and Heat {room.heat()} of 3. Souls are earned by selling you intel.",
-            "There is no match running. They are in the hideout.",
-            *room.manners.knows(me)[:6],
+            "A match is on right now. Keep it to one short sentence." if self._teams else "There is no match running.",
+            *manners.knows(me)[:6],
         ]
         turn = self.tongue.think(
-            note, me, room.manners.call(me), room.manners.tone(me), facts,
-            lambda number, said: self.bridge.thought.emit(number, said), bool(others),
+            note, me, manners.call(me), manners.tone(me), facts,
+            lambda number, said: self.bridge.thought.emit(number, said), bool(others), loose,
         )
         self._thinking = (turn, note, written, title)
-        self.toast.show_insight(title, random.choice(THINKING), (THINK_S + 2) * 1000)
+        self.toast.show_insight(title, random.choice(THINKING), 2 * LOAD_S * 1000)
+        self._still_timer.start(8000)
         return True
 
     def _on_thought(self, turn: int, said: str):
@@ -2212,15 +2334,36 @@ class BrokermanOverlay(QWidget):
             return  # you asked something else since, or a match began
         _, note, written, title = self._thinking
         self._thinking = ()
-        self._in_turn(lambda: self._teams or self.toast.show_insight(title, said or written))
+        self._still_timer.stop()
+        in_match = bool(self._teams)
+        self._in_turn(lambda: bool(self._teams) != in_match or (
+            self.toast.show_insight(title, said) if said else self._say_written(title, written)))
         self.tongue.remember(note, said or written)
+
+    def _say_written(self, title: str, written: str):
+        """A written line. The first time he also says why it is not his own words."""
+        why = {
+            "missing": "Written line. My own words need Ollama.",
+            "no_model": "Written line. Ollama has no model for me.",
+            "asleep": "Written line. Ollama won't start.",
+        }.get(self.tongue.state, "")
+        if why and not (self._told_why or self.demo or self._teams) and broker_switches.on("own_words"):
+            self._told_why = True
+            self.toast._aside = why
+        self.toast.show_insight(title, written)
+
+    def _still_thinking(self):
+        """The model is still loading: he shows that he has not forgotten you."""
+        if self._thinking:
+            self.toast.show_insight(self._thinking[3], random.choice(STILL_THINKING), 2 * LOAD_S * 1000)
 
     def _stop_thinking(self):
         """A match began, or you moved on: whatever he was mulling over is dropped."""
+        self._still_timer.stop()
         if self._thinking:
             self._thinking = ()
             self.toast.fade_out()
-        if self._teams:
+        if self._teams and not broker_switches.on("match_talk"):
             self.tongue.rest()
 
     def _who(self) -> str:
@@ -2241,8 +2384,10 @@ class BrokermanOverlay(QWidget):
         valid, reason, about = _validate_intel(note)
         if reason in ("insult", "brother"):
             return ""  # he has always had an answer for those
+        if ELSEWHERE.search(note) or intent != "intel" and self._wants_orders(note):
+            return ""
         if intent == "gossip" and not rest:
-            return room.manners.line(me, "who") if re.search(r"\bwho\b", note, re.IGNORECASE) else ""
+            return room.manners.line(me, "who") if re.search(r"\bwho(?:'?s| is| am| do you think)? (?:am )?(?:i|me)\b", note, re.IGNORECASE) else ""
         named = [name for name in _parse_hero_names(note)[0] if name != me]
         if named:
             # "I hate Pocket" is between you two. It is neither a question nor intel worth paying for.
@@ -2391,6 +2536,7 @@ if __name__ == "__main__":
         overlay.ears = open_ears(overlay, toast)
         if overlay.ears:
             overlay.ears.heard.connect(overlay.hear)
+            overlay.ears.listening.connect(lambda is_on: is_on and overlay.get_ready_to_talk())
     except Exception:
         log_error(*sys.exc_info())
 
@@ -2407,6 +2553,7 @@ if __name__ == "__main__":
 
     overlay.show()
     exit_code = app.exec()
+    overlay.tongue.close()  # an Ollama he started himself does not stay behind
     # The worker threads may still be waiting on the network. Saved files are replaced in one
     # step, so stopping here at once cannot damage them, and nothing is left running.
     if running_copy:

@@ -45,6 +45,7 @@ h1{font-size:clamp(46px,8vw,92px);color:var(--acid)}
 .shots .pic{width:min(440px,100%);justify-self:center}
 .steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(24px,4vw,52px);padding:0;margin:34px 0 0;list-style:none}
 .steps p{margin-top:10px}
+.setup{display:block;width:min(560px,100%);height:auto;margin:40px 0 0}
 code{font:600 .92em/1.4 Consolas,Menlo,monospace;background:#000;color:var(--acid);padding:3px 8px;overflow-wrap:anywhere}
 .note{margin-top:38px;padding-top:26px;border-top:1px solid #ffffff2e;max-width:none}
 .two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(36px,6vw,80px)}
@@ -72,7 +73,7 @@ footer p{max-width:80ch;margin-top:8px}
     <h1>Deadlock Brokerman</h1>
     <p>A free overlay for Deadlock that puts the Broker in your corner. He spots who you're up against, then tells you what to do in one short order.</p>
     <a class="get" href="https://github.com/hicksindustries1-source/deadlock-brokerman/releases/latest/download/Deadlock-Brokerman-Windows.zip">Download for Windows</a>
-    <p class="small">Windows 10 or 11, 64-bit. 78 MB zip, nothing to install.</p>
+    <p class="small">Windows 10 or 11, 64-bit. 185 MB zip with everything he needs inside.</p>
   </div>
   <img src="card.webp" width="790" height="552" alt="The overlay's lane card, with one order for Haze, one for Lash, and the next buy.">
 </div></header>
@@ -88,7 +89,7 @@ footer p{max-width:80ch;margin-top:8px}
   <div><h2>He's still a broker</h2><p>Sell him intel, take his jobs, or bet on your own win. Push your luck and his prices go up. He knows which hero walked in, and who you have history with.</p><p>His Souls are play money. Nothing here costs real money, and nothing ever will.</p></div>
   <img class="pic" src="shop.webp" width="785" height="1220" loading="lazy" alt="His shop panel, with Souls, Heat, the enemy team's faces and buttons for What do I do, Next fight and Make a deal.">
 </div><div class="in flip">
-  <div><h2>He learns how you build</h2><p>He looks at your recent games on the hero and names your next buy in the order you usually go. When strong players clearly buy a counter against the team you're facing, he says so first. Ask about any item and he'll tell you what he thinks.</p><p>Don't want something? The House rules switch off next buys, timers, enemy tips, his chatter or reading your past builds.</p><p>With the free Ollama app on your PC, he can also answer in his own words between matches. Without it he sticks to his written lines.</p></div>
+  <div><h2>He learns how you build</h2><p>He looks at your recent games on the hero and names your next buy in the order you usually go. When strong players clearly buy a counter against the team you're facing, he says so first. Ask about any item and he'll tell you what he thinks.</p><p>Don't want something? The House rules switch off next buys, timers, enemy tips, his chatter or reading your past builds.</p><p>Want him to answer anything between matches in his own words? The setup window offers the free Ollama app and a language model, about 6 GB, and runs it on your PC. Without it he sticks to his written lines.</p></div>
   <img class="pic" src="rules.webp" width="668" height="814" loading="lazy" alt="The House rules list, with a switch for each thing he does by himself.">
 </div></section>
 
@@ -96,9 +97,10 @@ footer p{max-width:80ch;margin-top:8px}
   <h2>Get started</h2>
   <ol class="steps">
     <li><h3>Unzip him</h3><p>Right-click the zip and choose Extract All. He won't run from inside the zip.</p></li>
-    <li><h3>Let him see the match</h3><p>In Steam, open Deadlock's Properties and add <code>-condebug</code> to Launch Options. In the game, use borderless windowed.</p></li>
-    <li><h3>Open for business</h3><p>Double-click Start Brokerman, then play. No match handy? Try the demo works without the game.</p></li>
+    <li><h3>Start him</h3><p>Double-click Start Brokerman. The first time, a window shows what's ready and helps with the rest. It copies <code>-condebug</code> for you, to paste into Deadlock's Launch Options in Steam.</p></li>
+    <li><h3>Open for business</h3><p>Set Deadlock to borderless windowed, then play. No match handy? Try the demo works without the game.</p></li>
   </ol>
+  <img class="pic setup" src="setup.webp" width="1280" height="1156" loading="lazy" alt="The setup window: the game log, pictures, his own words and talking to him, each marked ready, needed or optional.">
   <p class="note">Windows may say it doesn't recognise the app, because it isn't signed. To run it anyway, choose More info, then Run anyway. The <a href="https://github.com/hicksindustries1-source/deadlock-brokerman">full source code</a> is there to check first.</p>
 </div></section>
 
@@ -109,7 +111,7 @@ footer p{max-width:80ch;margin-top:8px}
       <dt>F6</dt><dd>The next big fight. Again for the one after.</dd>
       <dt>F8</dt><dd>Open or close his shop. The X in there sends him home.</dd>
       <dt>F10</dt><dd>"The match starts now", if the timers have no clock.</dd>
-      <dt>N</dt><dd>Hold to talk to him. Optional: run Set up voice first, about 85 MB to download.</dd>
+      <dt>N</dt><dd>Hold to talk to him. Optional: switch it on in Set up Brokerman, after a quick microphone test.</dd>
     </dl>
   </div>
   <div id="reads"><h2>What he reads</h2>
@@ -117,7 +119,7 @@ footer p{max-width:80ch;margin-top:8px}
       <li>The log file Deadlock writes when you add <code>-condebug</code>.</li>
       <li>Your screen, for the hero portraits and your items.</li>
       <li>Your Steam ID. He sends it, with your hero, to the public service deadlock-api.com to find your match, your past games and your published builds. Switch off "Reads my past builds" and he stops asking for past games and builds.</li>
-      <li>Your microphone, only if you set up voice and only while you hold the key. Speech becomes text on your PC, and the sound is never saved or sent.</li>
+      <li>Your microphone, only if you switch it on and only while you hold the key. Speech becomes text on your PC, and the sound is never saved or sent.</li>
     </ul>
   </div>
 </div></section>

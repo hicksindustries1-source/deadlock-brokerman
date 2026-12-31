@@ -5,11 +5,13 @@ ItemJudge weighs any item you name: your hero's build, how often players of that
 across from you, the clock and what you own. Pure lookups in saved match data, so it is instant and offline.
 
 Tongue lets the local Ollama model answer everything else in his voice. Its reply is checked before it is
-shown: a sentence with an item, hero, name or number he was not given is thrown away. Without Ollama nothing
-here is needed, and he uses his written lines.
+shown: a sentence with an item, a hero or lore he was not given is thrown away. An installed Ollama that is not
+running is started. Without one nothing here is needed, and he answers from his written lines.
 """
 import json
+import os
 import re
+import subprocess
 import threading
 import time
 import urllib.request
@@ -399,10 +401,16 @@ class ItemJudge:
 # --- His own words ---
 
 THINK_S = 20            # he has given up on the model by then
+LOAD_S = 45             # the first answer waits for the model to load
+FRESH_S = 25 * 60       # it stays loaded this long after an answer
+KEEP = "30m"
 CHECK_S = 60            # how long he trusts his last look for Ollama
-SAY_WORDS = 28
+WAKE_S = 15             # how long Ollama gets to start
+RESTART_S = 120         # and how long he waits before he tries that again
+SAY_WORDS = 30
 KEPT = 3                # exchanges he remembers
 THINKING = ("Hm.", "Let me think on that.", "Hold that thought.", "Give me a second.")
+STILL_THINKING = ("Still thinking. Good answers take a minute.", "One moment. It's at the back of the shelf.")
 _NUMBERS = re.compile(r"\b(?:dozen|hundred|thousand|million|percent|gold|dollars?|bucks|coins?)\b", re.IGNORECASE)
 _ADVICE = re.compile(
     r"\b(?:cooldowns?|ultimates?|ults?|damage|stuns?|abilit\w+|respawn|levels?|lanes?|jungle|mid ?boss|rejuv\w*|walkers?|guardians?|buffs?|spirit power|"
@@ -411,47 +419,197 @@ _BROKEN = re.compile(r"\b(?:as an ai|language model|assistant|i can(?:'t|not) (?
                      r"fictional|video game|the user|the customer)\b", re.IGNORECASE)
 _KNOWN_WORDS = set("""i i'm i'll i've i'd ok okay god broadway deadlock broker brokerman souls soul heat ledger patron patrons ritual
     rift urn boss mid mr mrs miss sir ma'am madam your my the a""".split())
-_CHAT_NOT = re.compile(r"\b(?:buy|build|items?|counter\w*|next|tips?|help|play|fight|heroe?s?|win|what now|what do i do|what should i do|how do i (?:play|beat|win|kill)|against|versus|vs)\b")
+
+
+# Lore he must not make things up about. He may use them when you or his facts did.
+_LORE = re.compile(
+    r"\b(?:ixian?s?|oathkeeper|hathorne|archmother|hidden king|osic|sandman|fairfax\w*|baxter|maelstrom|eclipse|venators?|djinn\w*|"
+    r"astral gates?|cadence|requiem|arroyo|jezebel\w*|chateau|lost whisper|amber hand|sapphire flame|deadlock|the adversary|the deep|blackmore|hotdog|itemshopman)\b",
+    re.IGNORECASE)
+# Asked about himself he sticks to what is known: no made-up wife, street or friend. "Do you know..." is not about him.
+_ABOUT_HIM = re.compile(r"\b(?:you|your|you're|yourself)\b(?! (?:know|tell|say|think|help|hear|heard|explain|name|recommend))|\byour brother\b", re.IGNORECASE)
+# Nor does he make up an ex or a boss for a hero, or a president for their world.
+_ABOUT_YOU = re.compile(r"\b(?:i|i'm|my|me|mine|we|our|us|president|mayor|governor|king|queen|government)\b", re.IGNORECASE)
+_WANTS_TO_KNOW = re.compile(
+    r"(?:(?:hey|so|and|but|ok|okay|well|broker|do you know|can you tell me|tell me) )*(?:what\S*|who\S*|where\S*|when\S*|which|why|how|is|are|was|were|did|does|do|can|name|explain|recommend)\b",
+    re.IGNORECASE)
+_EVERYDAY_NAMES = set("""monday tuesday wednesday thursday friday saturday sunday january february march april may june july august september
+    october november december christmas halloween easter thanksgiving new york manhattan brooklyn bronx queens harlem city street avenue
+    america american english italian french irish chinese mexican german russian greek i'd god jesus lord hell heaven knicks yankees mother""".split())
+_REFUSED = re.compile(r"\bi (?:can(?:'t|not)|won't|am unable to|'m not able to) (?:help|assist|provide|create|fulfill|continue|engage|discuss|answer)\b|\b(?:language model|as an ai)\b", re.IGNORECASE)
+_HARD_ADVICE = re.compile(r"\b(?:cooldowns?|ultimates?|respawn|mid ?boss|rejuv\w*|walkers?|spirit power|spirit resist\w*|bullet resist\w*|lifesteal)\b", re.IGNORECASE)
+_COMMAND = re.compile(
+    r"(?:(?:so|ok|okay|hey|well|and|please) )*(?:what (?:do|should|can|must) (?:i|we) do(?: now| next| here| first)?|what now|now what|what'?s next|whats next|what next|next|next buy|"
+    r"help|help me|any help|give me help|any tips?|tips?|got any tips|any advice|how do (?:i|we) (?:play|win)(?: this| it| now| here| him| her| them)?|who do i play|what do i play|counter|counters|any counters?)"
+)
+_MATCH_TALK = re.compile(
+    r"\b(?:buy|items?|counter\w*|enem(?:y|ies)|heroe?s?|laning|my lane|against|versus|vs|spirit|weapon|vitality|"
+    r"build(?! (?:a|an|the|some|my own) )|win (?:this|the|my|a) (?:game|match|fight|lane|round)|play (?:safe|aggressive\w*|passive\w*|around|from behind)|(?:their|the other) team|first item)\b")
+
+
+def is_lore(text: str) -> bool:
+    return bool(_LORE.search(text))
 
 
 def is_chat(text: str) -> bool:
-    """A question to him, not about what to buy or do: "do you ever get lonely?" """
+    """A question to him, not about what to buy or do: "do you ever get lonely?", "help me with my homework" """
     from broker_manners import is_about_the_match
-    return not is_about_the_match(text) and not _CHAT_NOT.search(_plain(text))
+    # "Where can I buy a sandwich" and "how do I build a house" are not about your build.
+    text = re.sub(r"\b(?:buy|build|get) (?:a|an|some|the|my own) (?!(?:gun|spirit|item|counter|build|tank|good|better|first|next)\b)\w+", " it", str(text), flags=re.IGNORECASE)
+    low = _plain(text)
+    return not (is_about_the_match(text) or _COMMAND.fullmatch(low) or _MATCH_TALK.search(low))
+
+
+def find_ollama() -> str:
+    """The installed ollama program, "" when there is none. Only real install folders and PATH, never this folder."""
+    places = [
+        Path(base) / sub / "ollama.exe"
+        for base, sub in ((os.environ.get("LOCALAPPDATA"), "Programs/Ollama"), (os.environ.get("ProgramFiles"), "Ollama")) if base
+    ]
+    for folder in os.environ.get("PATH", "").split(os.pathsep):
+        if folder and Path(folder).is_absolute():
+            places.append(Path(folder) / ("ollama.exe" if os.name == "nt" else "ollama"))
+    for place in places:
+        try:
+            if place.is_file() and place.parent.resolve() != Path(__file__).resolve().parent:
+                return str(place)
+        except OSError:
+            continue
+    return ""
 
 
 class Tongue:
+    """
+    state: "" not looked yet, "ready", "waking" (he is starting Ollama), "asleep" (installed, but it does not
+    answer), "no_model" (Ollama runs without a model he can use), "missing" (no Ollama on this PC).
+    """
+
     def __init__(self, model: str = ""):
         self.model = model or agent.OLLAMA_MODEL
-        self._ready, self._looked, self._looking = False, 0.0, threading.Lock()
+        self.state = ""
+        self._fixed = bool(model)
+        self._looked, self._looking = 0.0, threading.Lock()
+        self._server: subprocess.Popen | None = None  # only one he started himself
+        self._started = 0.0
         self._used = False
+        self._loaded = 0.0      # when the model last answered
         self._turn = 0
         self.said: deque = deque(maxlen=KEPT)  # (you, him, when)
 
     # --- Is there a model? ---
 
-    def look(self):
-        """Looks for Ollama on its own thread: on Windows a closed door takes seconds to say so."""
-        def _look():
-            if not self._looking.acquire(blocking=False):
-                return
+    def _ask_who_is_there(self) -> bool:
+        """True when Ollama answered. Sets the state and which model he uses."""
+        try:
+            with urllib.request.urlopen(agent.OLLAMA_URL.replace("/api/chat", "/api/tags"), timeout=5) as reply:
+                found = json.loads(reply.read().decode("utf-8"))
+        except Exception:
+            return False
+        models = found.get("models") if isinstance(found, dict) else None
+        if self._fixed:
+            names = [str(m.get("name", "")) for m in models or [] if isinstance(m, dict)]
+            name = next((n for n in names if n in (self.model, f"{self.model}:latest")), "")
+        else:
+            name = agent.choose_model(models)
+        if name:
+            self.model = name
+            agent.use_model(name)
+        self.state = "ready" if name else "no_model"
+        return True
+
+    def _wake(self, start: bool, wait: float):
+        """Blocks. Looks for Ollama, and with start=True starts it when it is installed but not running."""
+        with self._looking:
+            if self.state == "ready" and time.monotonic() - self._looked < 5:
+                return  # somebody else just did this
             try:
-                with urllib.request.urlopen(agent.OLLAMA_URL.replace("/api/chat", "/api/tags"), timeout=5) as reply:
-                    names = [str(m.get("name", "")) for m in json.loads(reply.read().decode("utf-8")).get("models", [])]
-                self._ready = any(n == self.model or n == f"{self.model}:latest" for n in names)
-            except Exception:
-                self._ready = False
+                if self._ask_who_is_there():
+                    return
+                program = find_ollama()
+                if not program:
+                    self.state = "missing"
+                    return
+                self.state = "asleep"
+                if not start or time.monotonic() - self._started < RESTART_S and self._started:
+                    return
+                self.state, self._started = "waking", time.monotonic()
+                self._server = self._start(program)
+                while time.monotonic() - self._started < wait:
+                    if self._ask_who_is_there():
+                        return
+                    if self._server.poll() is not None:
+                        break  # it gave up, or another one was just starting
+                    time.sleep(0.3)
+                if not self._ask_who_is_there():
+                    self.state = "asleep"
+                    print("[mind] Ollama is installed but did not start.", flush=True)
+            except Exception as e:
+                self.state = "asleep"
+                print(f"[mind] Ollama could not be started: {e!r}", flush=True)
             finally:
                 self._looked = time.monotonic()
-                self._looking.release()
 
-        threading.Thread(target=_look, daemon=True).start()
+    @staticmethod
+    def _start(program: str) -> subprocess.Popen:
+        """Without a window, and only reachable from this PC."""
+        address = agent.OLLAMA_URL.split("//", 1)[1].split("/", 1)[0].replace("localhost", "127.0.0.1")
+        return subprocess.Popen(
+            [program, "serve"], env={**os.environ, "OLLAMA_HOST": address}, cwd=str(Path(program).parent),
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+
+    def look(self, start: bool = False):
+        """On its own thread: on Windows a closed door takes seconds to say so."""
+        if not self._looking.locked():
+            self._looked = self._looked or time.monotonic()
+            threading.Thread(target=self._wake, args=(start, WAKE_S), daemon=True).start()
 
     def ready(self) -> bool:
         """What the last look found. Looks again in the background when that is a while ago."""
         if not self._looked or time.monotonic() - self._looked > CHECK_S:
             self.look()
-        return self._ready
+        return self.state == "ready"
+
+    def may_come(self) -> bool:
+        """Worth waiting for: ready, or it can be started."""
+        if self.ready() or self.state in ("", "waking"):
+            return True
+        return self.state == "asleep" and (not self._started or time.monotonic() - self._started > RESTART_S)
+
+    def warm(self):
+        """You are in the hideout: loads the model now, so his first answer is quick."""
+        def _load():
+            self._wake(True, WAKE_S)
+            if self.state != "ready" or self._used:
+                return
+            self._used = True
+            turn = self._turn
+            try:
+                self._ask({"model": self.model, "messages": [], "keep_alive": KEEP}, LOAD_S)
+                self._loaded = time.monotonic()
+            except Exception as e:
+                print(f"[mind] The local model did not load: {e!r}", flush=True)
+            if turn != self._turn and not self._used:  # a match began meanwhile
+                self._used = True
+                self.rest()
+
+        threading.Thread(target=_load, daemon=True).start()
+
+    def close(self):
+        """The overlay closes: an Ollama he started himself goes too, one that was there stays."""
+        server, self._server = self._server, None
+        if server is None or server.poll() is not None:
+            return
+        try:
+            if self._used:  # its helper with the model has to go first
+                self._ask({"model": self.model, "messages": [], "keep_alive": 0}, 3)
+        except Exception:
+            pass
+        try:
+            server.terminate()
+        except OSError:
+            pass
 
     def woken(self):
         """Something else had the model loaded, so rest() has memory to give back."""
@@ -483,7 +641,7 @@ class Tongue:
     @staticmethod
     def _ask(payload: dict, timeout: float) -> str:
         request = urllib.request.Request(
-            agent.OLLAMA_URL, data=json.dumps(payload).encode("utf-8"),
+            agent.OLLAMA_URL, data=json.dumps(agent.without_thinking(payload)).encode("utf-8"),
             headers={"Content-Type": "application/json"}, method="POST",
         )
         with urllib.request.urlopen(request, timeout=timeout) as reply:
@@ -491,95 +649,145 @@ class Tongue:
         return content if isinstance(content, str) else ""
 
     @staticmethod
-    def persona(me: str, call: str, tone: str, facts: list[str]) -> str:
+    def persona(me: str, call: str, tone: str, facts: list[str], loose: bool = False) -> str:
         who = f"The customer in front of you is {me}, from Deadlock." if me else "You don't know this customer yet."
         if call:
             who += f' You call them "{call}".'
         if tone:
             who += f" How you treat them: {tone}"
         known = "\n".join(f"- {fact}" for fact in facts if fact)
-        return (
-            "You are the Broker, a smug, dry, streetwise fence. You run a hidden shop off Broadway and deal in goods "
-            "nobody asks questions about. You distrust cops, and you think your brother's curiosity shop is for tourists.\n"
+        start = (
+            "You are the Broker, a smug, dry, streetwise fence. You run a hidden shop off Broadway in New York, in the world of "
+            "Deadlock, where magic, spirits and monsters are everyday life. You deal in goods nobody asks questions about. "
+            "You distrust cops, and you think your brother's curiosity shop is for tourists.\n"
             f"{who}\n"
-            + (f"What you know, and may use:\n{known}\n" if known else "")
-            + "Answer their exact words in one or two short sentences, 20 words at most. Have an opinion of your own. "
+            + (f"What you know, and may use when it fits:\n{known}\n" if known else "")
+        )
+        if loose:
+            return start + (
+                "They can say anything at all to you: news, food, love, sums, history, nonsense. Give a real answer to exactly what they "
+                "said, in one or two short sentences, 22 words at most. Plain facts that everybody knows you may state. Have an opinion. "
+                "Be dry and funny, like a person across a counter: no lists, no stage directions, no quotation marks.\n"
+                "Don't dodge, and don't turn it into a sale. Never make up facts about Deadlock's people, items, prices or fights. "
+                "Never invent the name of a person or a place. Never guess whether the customer is a man or a woman. If nobody could know it, say so in your own way."
+            )
+        return start + (
+            "Answer their exact words in one or two short sentences, 20 words at most. Have an opinion of your own. "
             "Talk like a person across a counter: no lists, no stage directions, no quotation marks.\n"
             "Never name an item, a person, a place, a price or a number that is not written here. Never give fight advice. "
             "Say \"they\" for anyone whose he or she is not written here. If you don't know, say so in your own way."
         )
 
-    def reply(self, text: str, me: str, call: str, tone: str, facts: list[str], others: bool = False) -> str:
-        """Blocks until the model has answered. "" when it failed or said something he cannot vouch for."""
-        messages = [{"role": "system", "content": self.persona(me, call, tone, facts)}]
+    def reply(self, text: str, me: str, call: str, tone: str, facts: list[str], others: bool = False, loose: bool = False) -> str:
+        """
+        Blocks until the model has answered. "" when it failed or said something he cannot vouch for.
+        loose: it is about the world outside the game, so ordinary names and numbers are fine.
+        """
+        if self.state != "ready":
+            self._wake(True, WAKE_S)
+            if self.state != "ready":
+                return ""
+        if loose and (_ABOUT_YOU.search(text) or _ABOUT_HIM.search(text) or not _WANTS_TO_KNOW.match(text)):
+            loose = "some"
+        messages = [{"role": "system", "content": self.persona(me, call, tone, facts, loose)}]
         for you, him in self.recent():
             messages += [{"role": "user", "content": you}, {"role": "assistant", "content": him}]
         messages.append({"role": "user", "content": text})
         self._used = True
         started = time.monotonic()
+        limit = THINK_S if self._loaded and started - self._loaded < FRESH_S else LOAD_S
         for heat in (0.8, 0.5):  # one more try when nothing of the first was fit to say
-            left = THINK_S - (time.monotonic() - started)
+            left = limit - (time.monotonic() - started)
             if left < 3:
                 return ""
             try:
                 raw = self._ask({
-                    "model": self.model, "stream": False, "keep_alive": "5m", "messages": messages,
-                    "options": {"temperature": heat, "num_predict": 70, "num_ctx": 2048},
+                    "model": self.model, "stream": False, "keep_alive": KEEP, "messages": messages,
+                    "options": {"temperature": heat, "num_predict": 80, "num_ctx": 2048},
                 }, left)
             except Exception as e:
                 print(f"[mind] The local model did not answer: {e!r}", flush=True)
-                self._looked = 0.0  # look again before the next one
+                self.state, self._looked = "", 0.0  # look again before the next one
                 return ""
-            said = self.check(raw, " ".join([text, me, call, tone, *facts, *(x for pair in self.recent() for x in pair)]), others)
+            self._loaded = time.monotonic()
+            said = self.check(raw, " ".join([text, me, call, tone, *facts, *(x for pair in self.recent() for x in pair)]), others, loose)
             if said and said not in [him for _, him in self.recent()]:
                 return said
         return ""
 
     @staticmethod
-    def check(raw: str, given: str, others: bool = False) -> str:
+    def check(raw: str, given: str, others: bool = False, loose: bool = False) -> str:
         """
         The sentences he can vouch for, short enough to read. "" when none is left.
         others: another hero came up. He may call them "he" or "she" only if his facts do.
+        loose: talk about the world outside, where only items, heroes, lore and prices in Souls have to be backed.
+        "some": about himself or just chatter, where names and numbers have to be backed too.
         """
+        raw = re.sub(r"<think>.*?</think>", " ", raw, flags=re.DOTALL)
         text = re.sub(r"\*[^*]*\*|\([^)]*\)|\[[^\]]*\]", " ", raw).replace("\u2019", "'").replace("\u2014", ", ").replace("\u2013", "-")
         text = re.sub(r"[\"\u201c\u201d*_#`]", "", re.sub(r"^\s*(?:the )?broker(?:man)?\s*:\s*", "", text, flags=re.IGNORECASE))
         text = re.sub(r"\s+([,.!?])", r"\1", " ".join(text.split())).replace(", ,", ",")
-        if not text or _BROKEN.search(text):
+        if not text or (_REFUSED if loose else _BROKEN).search(text):
             return ""
+        text = re.sub(r"\.{3}\s+(?=[a-z])", " ", text)  # "My wares are... eclectic."
         known = given.lower().replace("\u2019", "'")
         known_words = set(re.findall(r"[\w']+", known)) | _KNOWN_WORDS
         known_words |= {w.removesuffix("'s") for w in known_words}
         shop = [item for group in agent.GAME_DATA.get("shop_items", {}).values() for item in group]
+        heroes = agent.GAME_DATA.get("heroes", {})
         kept: list[str] = []
+        long = ""
         for sentence in re.findall(r"[^.!?]+(?:\.{3}|[.!?])+(?=\s|$)|[^.!?]+\.{3}[^.!?]+[.!?]+", text):
             sentence = sentence.strip()
             low = sentence.lower()
             numbers = re.findall(r"\d+", sentence)
             names = re.findall(r"(?<![.!?] )(?<!^)\b[A-Z][\w']*", sentence)
-            if (
+            made_up = (
                 (others and any(w not in known_words for w in re.findall(r"\b(?:he|she|him|her|his|hers)\b", low)))
-                or any(n not in re.findall(r"\d+", known) for n in numbers)
-                or any(w.lower() not in known for w in _NUMBERS.findall(sentence))
-                or any(w.lower() not in known for w in _ADVICE.findall(sentence))
                 or any(re.search(rf"\b{re.escape(item)}\b", sentence) and item.lower() not in known for item in shop)
-                or any(n.lower().removesuffix("'s") not in known_words and n.lower() not in known_words for n in names)
-                or any(hero.lower() in low and hero.lower() not in known for hero in agent.GAME_DATA.get("heroes", {}) if " " in hero)
-            ):
+                or any(hero.lower() in low and hero.lower() not in known for hero in heroes if " " in hero)
+            )
+            if loose:
+                made_up = (
+                    made_up
+                    or any(name in heroes and name.lower() not in known_words for name in [*names, *re.findall(r"^(?!Seven\b|Paradox\b)[A-Z]\w+", sentence)])
+                    or any(w.lower() not in known for w in [*_LORE.findall(sentence), *_HARD_ADVICE.findall(sentence)])
+                    or (loose == "some" and any(n not in re.findall(r"\d+", known) for n in numbers))
+                    or (loose == "some" and any(
+                        w not in known_words and w not in _EVERYDAY_NAMES for n in names for w in (n.lower(), n.lower().removesuffix("'s"))
+                        if w == n.lower().removesuffix("'s")))
+                    or (re.search(r"\d+ souls\b", low) and any(n not in re.findall(r"\d+", known) for n in numbers))
+                )
+            else:
+                made_up = (
+                    made_up
+                    or any(n not in re.findall(r"\d+", known) for n in numbers)
+                    or any(w.lower() not in known for w in _NUMBERS.findall(sentence))
+                    or any(w.lower() not in known for w in _ADVICE.findall(sentence))
+                    or any(n.lower().removesuffix("'s") not in known_words and n.lower() not in known_words for n in names)
+                )
+            if made_up:
                 continue
             if len(kept) == 3 or len(" ".join([*kept, sentence]).split()) > SAY_WORDS:
+                long = long or sentence
                 break
             kept.append(sentence)
+        if not kept and long:  # one breathless sentence: he stops at the last comma that fits
+            short = " ".join(long.split()[:SAY_WORDS])
+            cut = max(short.rfind(", "), short.rfind("; "), short.rfind(" - "))
+            if len(short[:max(cut, 0)].split()) >= 4:
+                kept.append(short[:cut].rstrip(" ,;-") + ("?" if long.endswith("?") else "."))
         said = " ".join(kept)
         return said if len(said.split()) >= 2 else ""
 
-    def think(self, text: str, me: str, call: str, tone: str, facts: list[str], done, others: bool = False):
+    def think(self, text: str, me: str, call: str, tone: str, facts: list[str], done, others: bool = False, loose: bool = False):
         """Answers on its own thread: done(turn, reply), with "" when he has to fall back on a written line."""
         self._turn += 1
         turn = self._turn
 
         def _work():
             try:
-                said = self.reply(text, me, call, tone, facts, others)
+                said = self.reply(text, me, call, tone, facts, others, loose)
             except Exception as e:
                 print(f"[mind] Thinking failed: {e!r}", flush=True)
                 said = ""

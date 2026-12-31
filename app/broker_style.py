@@ -266,7 +266,7 @@ class Switch(QPushButton):
         super().__init__(words)
         self.setCheckable(True)
         self.setChecked(is_on)
-        self.setFixedHeight(22)
+        self.setFixedHeight(20)
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self._words_font = QFont(body_family())

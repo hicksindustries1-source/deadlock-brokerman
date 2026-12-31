@@ -15,7 +15,7 @@ MODEL_DIR = HERE / "voice"
 SETTINGS_FILE = HERE / "broker_ears.json"
 PACKAGES = ["sherpa-onnx==2.0.4", "sherpa-onnx-core==2.0.4", "sounddevice==0.5.6", "numpy"]
 MODEL_URL = (
-    "https://github.com/hicksindustries1-source/deadlock-brokerman/releases/download/voice-model/"
+    "https://github.com/hicksindustries1-source/deadlock-brokerman/raw/speech-model/"
     "brokerman-speech-model.tar.bz2"
 )
 SHA256 = {

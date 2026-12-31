@@ -11,6 +11,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tarfile
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -20,9 +21,9 @@ PYTHON_URL = "https://api.nuget.org/v3-flatcontainer/python/3.12.10/python.3.12.
 PYTHON_SHA256 = "0eb85c2dfccccf1b17352de4c397f69194035b7d37149eacc16f1147d93de3b8"
 CODE = """overlay.py live_api.py agent.py fight_calls.py broker_deals.py broker_auto.py broker_style.py
 broker_lore.py broker_manners.py broker_ears.py broker_mind.py
-broker_switches.py broker_habits.py setup_voice.py""".split()
+broker_switches.py broker_habits.py setup_voice.py launcher.py""".split()
 DATA = """broker_lore.json broker_ties.json broker_manners.json broker_items.json broker_counters.json fight_calls.json deadlock_data.json counter_matrix.json
-deadlock_heroes_cache.json demo_match.json voice_pieces.txt""".split()
+deadlock_heroes_cache.json demo_match.json voice_pieces.txt tessdata/eng.traineddata""".split()
 FONTS = ["Laila-OFL.txt", "Laila-SemiBold.ttf", "Piedra-OFL.txt", "Piedra-Regular.ttf"]
 
 # The overlay draws plain windows and uses a local socket. Everything else in Qt is dead weight.
@@ -85,8 +86,31 @@ def install_packages(site: Path):
     shutil.rmtree(site / "bin", ignore_errors=True)
 
 
+def add_speech_model(target: Path, setup_voice: str):
+    """The four tested files, so voice works without a download. Checked against setup_voice.py's own checksums."""
+    wanted = dict(re.findall(r'"([\w.-]+\.(?:onnx|txt))": "([0-9a-f]{64})"', setup_voice))
+    if len(wanted) != 4:
+        raise SystemExit("setup_voice.py no longer lists four model files.")
+    packed = HERE / ".cache" / "model" / "brokerman-speech-model.tar.bz2"  # the speech-model branch, checked out here
+    if not packed.is_file():
+        packed.parent.mkdir(parents=True, exist_ok=True)
+        with urllib.request.urlopen("".join(re.search(r'MODEL_URL = \(\s*"(.+)"\s*"(.+)"', setup_voice).groups()), timeout=120) as r:
+            packed.write_bytes(r.read())
+    target.mkdir()
+    with tarfile.open(packed) as archive:
+        for member in archive:
+            name = Path(member.name).name
+            if member.isfile() and name in wanted:
+                data = archive.extractfile(member).read()
+                if hashlib.sha256(data).hexdigest() != wanted.pop(name):
+                    raise SystemExit(f"{name} is not the speech model he was tested with.")
+                (target / name).write_bytes(data)
+    if wanted:
+        raise SystemExit(f"The speech model is not complete: {', '.join(wanted)}")
+
+
 def main():
-    source, out = Path(sys.argv[1]), Path(sys.argv[2])
+    source, out = Path(sys.argv[1]) / "app", Path(sys.argv[2])
     names = CODE + DATA + [f"assets/fonts/{n}" for n in FONTS]
     missing = [n for n in names if not (source / n).is_file()]
     if missing:
@@ -99,12 +123,14 @@ def main():
     root = out / "Deadlock-Brokerman"
     if root.exists():
         shutil.rmtree(root)
-    root.mkdir(parents=True)
+    app = root / "app"
+    app.mkdir(parents=True)
     unpack_python(root / "python")
     install_packages(root / "python" / "Lib" / "site-packages")
     for name in names:
-        (root / name).parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(source / name, root / name)
+        (app / name).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source / name, app / name)
+    add_speech_model(app / "voice", (source / "setup_voice.py").read_text(encoding="utf-8"))
     for f in (HERE / "files").iterdir():  # start buttons, first steps, licences
         text = f.read_text(encoding="utf-8").replace("\r\n", "\n").replace("\n", "\r\n")
         (root / f.name).write_bytes(text.encode("utf-8"))

@@ -23,9 +23,13 @@ voice/
 .api_cache/
 .icon_cache/
 __pycache__/
-assets/items/
-assets/heroes/
+app/assets/items/
+app/assets/heroes/
 deadlock_items_cache.json
 deadlock_portraits_cache.json
 out/
 packaging/.cache/
+broker_setup.json
+overlay_start.log
+backups/
+old/

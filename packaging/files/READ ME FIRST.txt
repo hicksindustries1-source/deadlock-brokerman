@@ -3,12 +3,23 @@ DEADLOCK BROKERMAN
 Windows 10 or 11, 64-bit. Nothing to install. Extract the whole zip first.
 
 START
-1. In Steam, right-click Deadlock, Properties, Launch Options, and add:  -condebug
-   That makes the game write the log he reads. Without it he can't see your match.
-2. In Deadlock's video settings, use borderless windowed.
-3. Double-click "Start Brokerman", then play. The first start fetches hero and
-   item pictures, so give him a minute.
+1. Double-click "Start Brokerman". The first time, a window shows what is ready
+   and helps with the rest. After that he starts at once.
+2. In Deadlock's video settings, use borderless windowed. Then play.
 No match handy? Double-click "Try the demo".
+
+THE SETUP WINDOW
+"Set up Brokerman" opens it again at any time.
+- Deadlock's game log (needed). The button copies  -condebug  and opens
+  Deadlock's properties in Steam. Paste it into Launch Options. It makes the game
+  write the log he follows your match with.
+- Hero and item pictures (needed). They download by themselves, about a minute.
+- His own words (optional). Installs the free program Ollama from ollama.com and
+  a language model, about 6 GB together, after asking you. He can then answer
+  anything between matches. Without it he keeps to his written lines.
+- Talking to him (optional). Everything is in this folder. It tests your
+  microphone and switches the talk key on.
+Everything else he needs is inside the zip.
 
 Windows may say it does not know this app, because it is not signed. To run it
 anyway, choose "More info", then "Run anyway". Only do that if you got the zip
@@ -20,17 +31,11 @@ F9   One order per lane enemy, and your next buy. Again: the full play. Again: h
 F6   The next big fight. Again: the one after it. Again: hide.
 F8   Open or close his shop.
 F10  "The match starts now", if the timers have no clock.
-N    Hold to talk to him, after running "Set up voice (optional)".
+N    Hold to talk to him, once you switched it on in "Set up Brokerman".
 
 HOUSE RULES
 Open his shop and press "House rules" to switch parts of him on or off. Asking
 him directly always works.
-
-HIS OWN WORDS (optional)
-Install Ollama from ollama.com, then run this once in a terminal, about 2 GB:
-    ollama pull llama3.2:3b
-Between matches he then answers in his own words. It all runs on your PC.
-Without it he uses his written lines.
 
 WHAT HE READS
 - The log file Deadlock writes with -condebug.
@@ -52,10 +57,12 @@ STOP HIM
 Open his shop and click the X.
 
 REMOVE HIM
-Delete the folder. Nothing is installed anywhere else.
+Delete the folder. If you let him install Ollama, remove that in Windows Settings,
+Apps.
 
 SOMETHING BROKE
-Send overlay_errors.log from this folder. It contains your folder paths.
+Open "Set up Brokerman" and see what is not ready. Still broken? Send
+overlay_errors.log from the app folder. It contains your folder paths.
 
 Free, and always will be. Fan project, not made, approved or supported by Valve.
 Deadlock, its heroes, items and pictures belong to Valve.

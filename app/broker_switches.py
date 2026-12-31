@@ -23,6 +23,7 @@ ROWS = (
     ("remarks", "Remarks about heroes", True, ""),
     ("small_talk", "Chatter between matches", True, ""),
     ("own_words", "Makes up his own replies", True, ""),
+    ("match_talk", "Own replies in a match", False, ""),
     ("voice", "Hears me when I talk", True, "broker_ears.json"),
 )
 _FIRST = {key: first for key, _, first, _ in ROWS}

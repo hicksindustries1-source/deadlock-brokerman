@@ -1,7 +1,7 @@
 @echo off
 cd /d "%~dp0"
 if not exist "python\pythonw.exe" goto unzip
-start "" "python\pythonw.exe" overlay.py
+start "" "python\pythonw.exe" app\launcher.py
 exit /b
 :unzip
 echo The Brokerman is still inside the zip.

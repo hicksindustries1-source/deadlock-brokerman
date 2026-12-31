@@ -2,11 +2,13 @@
 How the Brokerman treats the hero who just walked into his shop. Every line is in broker_manners.json.
 
 Answers talk that is not a question for advice and not intel: "I fight for Ixia", "you old crook", "good
-evening". Pure lookups, so it is instant and works offline. A missing file means he says what he said before.
+evening". improvise() has an answer for anything else, off the top of his head, when the local model is not
+there. Pure lookups, so it is instant and works offline. A missing file means he says what he said before.
 """
 import json
 import random
 import re
+import time
 from difflib import SequenceMatcher
 from pathlib import Path
 
@@ -23,7 +25,7 @@ _MOODS = (
     ("bye", r"^(?:bye|goodbye|good bye|farewell|so long|good ?night|see you|see ya|later|i must go|i have to go|i'?m (?:off|leaving)|until (?:next|we))\b"),
     ("thanks", r"\bthanks?\b|\bthank you\b|\bgrateful\b|\bappreciate\b|\bmuch obliged\b"),
     ("won", r"\b(?:i|we)(?:'?ve)? (?:just )?won\b|\bvictory is (?:ours|mine)\b"),
-    ("lost", r"\b(?:i|we)(?:'?ve)? (?:just )?lost\b|\bdefeated (?:me|us)\b"),
+    ("lost", r"\b(?:i|we)(?:'?ve)? (?:just )?lost\b(?! (?:my|our|a|the|all|some) (?!(?:last )?(?:game|match|lane|round|fight|bout|duel)))|\bdefeated (?:me|us)\b"),
     ("who", r"\bwho (?:am i|are you|do you think)\b|\bdo you (?:know|remember|recogni[sz]e) (?:who|me|my)\b|\bremember me\b|\bmy name(?:'?s| is)\b|\bcall me\b"),
     ("business", r"\bwares\b|\bfor sale\b|\bbusiness\b|\bmerchandise\b|\bshopping\b|\bpurchase\b|\bwhat (?:do|have|are) you (?:have|sell|selling|got)\b|"
                  r"\bshow me (?:what|your|the)\b|\byour (?:finest|best)\b|\btrade\b|\bhere to buy\b|\bbuy something\b|\bneed (?:a|some|something|new) ?\w*$|\bgoods\b"),
@@ -40,8 +42,26 @@ _TACTICS = re.compile(
 )
 _TO_HIM = re.compile(r"\b(?:i|i'?m|i'?ll|i'?ve|i'?d|me|my|mine|we|our|ours|you|you'?re|your|yours)\b")
 _FEELING = re.compile(
-    r"\b(?:hate|love|miss|despise|adore|loathe|trust|forgive|avenge|marry|married|betray\w*)\b|\bfriends? (?:of|with)\b|"
+    r"\bdo you (?:like|know|trust|hate|miss|remember)\b|\b(?:hate|love|miss|despise|adore|loathe|trust|forgive|avenge|marry|married|betray\w*)\b|\bfriends? (?:of|with)\b|"
     r"\bi(?:'?ll| will| shall| must|'?m going to|'?m gonna| am going to| want to| have to) (?:\w+ )?(?:kill|end|crush|destroy|bury|beat|defeat|hunt|stop|find|save|protect)\b"
+)
+_SUM = re.compile(r"^(?:(?:what'?s|what is|how much is|hey|broker|so|and|ok|calculate|solve|what) )*(\d{1,6}) ?(plus|times|multiplied by|minus|divided by|x|[-+*/]) ?(\d{1,6}) ?=?\??$")
+_DO = {
+    "plus": lambda a, b: a + b, "+": lambda a, b: a + b, "minus": lambda a, b: a - b, "-": lambda a, b: a - b,
+    "times": lambda a, b: a * b, "multiplied by": lambda a, b: a * b, "x": lambda a, b: a * b, "*": lambda a, b: a * b,
+    "divided by": lambda a, b: a / b if b else None, "/": lambda a, b: a / b if b else None,
+}
+_KINDS = (
+    ("or", r"^(?!.*\bwhat\b).*\b\w+ or \w+"),
+    ("why", r"^(?:but |and |so )?(?:why|how come)\b"),
+    ("how_much", r"^(?:but |and |so )?how (?:much|many|tall|big|long|far|heavy|fast|rich|strong|often|deep|high|wide)\b"),
+    ("how", r"^(?:but |and |so )?how\b"),
+    ("who", r"^(?:but |and |so )?(?:who|whose)\b"),
+    ("when", r"^(?:but |and |so )?when\b"),
+    ("where", r"^(?:but |and |so )?where\b"),
+    ("which", r"^(?:but |and |so )?which\b"),
+    ("what", r"^(?:but |and |so )?what\b"),
+    ("yesno", r"^(?:but |and |so )?(?:is|are|am|was|were|do|does|did|can|could|will|would|should|have|has|had|ever|isn't|aren't|don't|doesn't|didn't|won't|can't)\b"),
 )
 _ASKS = re.compile(r"^(?:what|how|should|where|which|when|any|got any|give|help|vs|versus|against)\b")
 
@@ -60,7 +80,7 @@ def read_file() -> dict:
         print(f"[manners] broker_manners.json could not be read: {e!r}", flush=True)
         data = {}
     data = data if isinstance(data, dict) else {}
-    return {part: data[part] if isinstance(data.get(part), dict) else {} for part in ("heroes", "names")}
+    return {part: data[part] if isinstance(data.get(part), dict) else {} for part in ("heroes", "names", "anything")}
 
 
 def _lines(found) -> list[str]:
@@ -82,7 +102,13 @@ def is_feeling(text: str) -> bool:
 class Manners:
     def __init__(self):
         data = read_file()
-        self._heroes, self._names = data["heroes"], data["names"]
+        self._heroes, self._names, self._any = data["heroes"], data["names"], data["anything"]
+        self._topics: list[tuple[int, re.Pattern, list[str], bool]] = []
+        for number, entry in enumerate(found if isinstance(found := self._any.get("topics"), list) else []):
+            try:
+                self._topics.append((number, re.compile(entry[0]), _lines(entry[1]), "weak" in entry[2:]))
+            except (re.error, TypeError, IndexError, KeyError) as e:
+                print(f"[manners] Topic {number} in broker_manners.json is not right: {e!r}", flush=True)
         self._last: dict[str, str] = {}
 
     def _of(self, me: str) -> dict:
@@ -126,6 +152,62 @@ class Manners:
                 text = re.sub(rf"\b{re.escape(heard)}\b", name, text, flags=re.IGNORECASE)
         return text
 
+    # --- Anything else ---
+
+    def news(self, how_many: int = 1) -> list[str]:
+        """The word in New York, from the game's own newspaper."""
+        found = _lines(self._any.get("news"))
+        return random.sample(found, min(how_many, len(found)))
+
+    def asks_for_news(self, text: str) -> bool:
+        """The first topic is the news."""
+        return bool(self._topics and self._topics[0][1].search(plain(text)))
+
+    def is_about_something(self, text: str) -> bool:
+        """He has a line for the subject itself. The weak ones ("should I", "kill") are also words of a match."""
+        low = plain(text)
+        return any(not weak and words.search(low) for _, words, _, weak in self._topics)
+
+    @staticmethod
+    def exact(text: str) -> str:
+        """Sums, the clock and the date: a model may get these wrong. "" for anything else."""
+        low = plain(text)
+        found = _SUM.search(" ".join(str(text).lower().split()))
+        if found:
+            total = _DO[found.group(2)](int(found.group(1)), int(found.group(3)))
+            if total is not None:
+                return f"{total:g}. I count for a living." if abs(total) < 1e6 else f"{total:.0f}. I count for a living."
+        if re.search(r"\bwhat time is it\b|\bwhat(?:'?s| is) the time\b(?! of)|^what time$|\b(?:got|have) the time\b", low):
+            return f"{int(time.strftime('%I'))}:{time.strftime('%M %p')}. Late enough to be up to something."
+        if re.search(r"\bwhat(?:'?s| is) (?:the |today'?s )?date\b(?! of)|\bwhat day is (?:it|today)\b|\bwhat(?:'?s| is) today$", low):
+            return f"{time.strftime('%A, %B')} {int(time.strftime('%d'))}. I date nothing. Dates are evidence."
+        return ""
+
+    def improvise(self, text: str, sure: bool = False) -> str:
+        """
+        An answer to anything at all, off the top of his head: some seventy subjects, then by the kind of
+        question. sure=True: "" when it is about nothing he has a line for.
+        """
+        low = plain(text)
+        if self.exact(text):
+            return self.exact(text)
+        if self.asks_for_news(text):
+            line = self._pick("news", _lines(self._any.get("news")))
+            if line:
+                return line
+        for number, words, lines, _ in self._topics:
+            if lines and words.search(low):
+                return self._pick(f"topic/{number}", lines)
+        if sure:
+            return ""
+        kind = next((kind for kind, words in _KINDS if re.search(words, low)), "what" if "?" in str(text) else "")
+        asks = self._any.get("asks")
+        lines = _lines(asks.get(kind)) if kind and isinstance(asks, dict) else []
+        if not lines:
+            kind = "short" if len(low.split()) < 3 else "says"
+            lines = _lines(self._any.get(kind))
+        return self._pick(f"any/{kind}", lines) or "You've got me there. That's rare."
+
     def _topic(self, me: str, low: str) -> str:
         words, named = set(low.replace("'s", "").split()), {x.lower() for x in self.names(me)}
         for who in (me, ANYONE):
@@ -160,6 +242,10 @@ class Manners:
         if line or sure or _TACTICS.search(low):
             return line
         mood = next((mood for mood, words in _MOODS if words.search(low)), "")
-        if not mood:
-            mood = "talk" if _TO_HIM.search(low) else ""
+        asks = "?" in text or any(re.search(words, low) for _, words in _KINDS)
+        if mood in ("cause", "won", "lost") and asks:  # "who would win, a bear or a shark?" is no battle cry
+            return self.improvise(text, sure=True) or self.line(me, mood)
+        if not mood and _TO_HIM.search(low):
+            # "Do you like pizza" gets pizza. "As you wish" is for the words that are about nothing else.
+            return self.improvise(text, sure=not asks) or self.line(me, "talk")
         return self.line(me, mood) if mood else ""
