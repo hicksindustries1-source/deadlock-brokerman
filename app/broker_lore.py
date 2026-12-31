@@ -52,6 +52,13 @@ RESULT_WAITS_S = (20, 40, 60, 120)  # the public API lists a match a while after
 HEAT_COLORS = (QColor("#FFF8DC"), QColor(style.LIME), QColor("#FFA63D"), QColor(style.DANGER))
 
 
+# Deadlock slows itself to about 40 frames a second while another window has the keyboard. So he gives it back
+# as soon as you are done with him: pointer off his panel, nothing being typed.
+FRONT_MS = 300
+TYPING_S, CHATTING_S = 15, 8   # half a line still in the box, and just after you sent one between matches
+MATCH_IDLE_S = 4               # in a match he does not wait for the pointer longer than this
+
+
 class Lines:
     """broker_lore.json. A missing or odd entry means he keeps quiet, never an error."""
 
@@ -286,6 +293,13 @@ class Shop(QObject):
             self._dress_panel(stash)
             self._set_heat(stash)
             overlay.panel.installEventFilter(self)
+            overlay.note_input.installEventFilter(self)
+            self._game_was_front = False  # only then is the keyboard the game's to get back
+            self._touched, self._typed, self._ready_ticks, self._pointer = 0.0, 0.0, 0, None
+            self._front_timer = QTimer(self)
+            self._front_timer.timeout.connect(self._watch_front)
+            if sys.platform == "win32":
+                self._front_timer.start(FRONT_MS)
         except Exception:
             # He is not coming, so the plain Souls line has to be back.
             if self.stash_bar is not None:
@@ -545,7 +559,50 @@ class Shop(QObject):
     def eventFilter(self, watched, event):
         if watched is self.overlay.panel and event.type() == QEvent.Type.Hide:
             QTimer.singleShot(0, self._back_to_game)
+        elif watched is self.overlay.note_input and event.type() in (QEvent.Type.KeyPress, QEvent.Type.MouseButtonPress):
+            sent = event.type() == QEvent.Type.KeyPress and event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter)
+            # Between matches you may want to say more. In a match you go straight back to playing.
+            self._typed = 0.0 if sent and self._is_playing() else time.monotonic()
         return False
+
+    def _watch_front(self):
+        """Panel open and he holds the keyboard: gives it back once you are done, never while you type."""
+        overlay = self.overlay
+        try:
+            if not overlay.isActiveWindow():
+                window = self._game_window()
+                front = ctypes.windll.user32.GetForegroundWindow() or 0
+                self._game_was_front = bool(window) and (front - window) % 2**32 == 0
+                self._ready_ticks = 0
+                return
+        except (AttributeError, OSError):
+            return
+        if not self._game_was_front or not self._is_done_with_him():
+            self._ready_ticks = 0
+            return
+        self._ready_ticks += 1
+        if self._ready_ticks >= 2:  # not in the moment the pointer slips off the edge
+            self._ready_ticks = 0
+            window = self._game_window()
+            if window:
+                ctypes.windll.user32.SetForegroundWindow(window)
+
+    def _is_done_with_him(self) -> bool:
+        overlay, now = self.overlay, time.monotonic()
+        pointer = _gui.QCursor.pos()
+        if pointer != self._pointer:
+            self._pointer, self._touched = pointer, now
+        if _widgets.QApplication.mouseButtons() != Qt.MouseButton.NoButton:
+            self._touched = now
+            return False
+        if self._typed and now - self._typed < (TYPING_S if overlay.note_input.text().strip() else CHATTING_S):
+            return False
+        if overlay.frameGeometry().contains(pointer):
+            return self._is_playing() and now - self._touched >= MATCH_IDLE_S
+        return True
+
+    def _is_playing(self) -> bool:
+        return bool(self.overlay._teams) and not self.overlay.demo
 
     @staticmethod
     def _game_window() -> int:

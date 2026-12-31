@@ -1,5 +1,6 @@
 """Run with the zip's own Python on Windows: checks every piece, starts the demo, presses his keys, saves screenshots."""
 import ctypes
+import faulthandler
 import subprocess
 import sys
 import time
@@ -11,6 +12,7 @@ import mss.tools
 ROOT, SHOTS = Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve()
 APP = ROOT / "app"
 SHOTS.mkdir(exist_ok=True)
+faulthandler.dump_traceback_later(270, exit=True)  # says where it hangs
 
 
 def shot(name):
