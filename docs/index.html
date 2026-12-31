@@ -9,6 +9,13 @@
 <meta name="description" content="A free companion overlay for Deadlock. The Broker spots your lane, tells you what to do in one short order, and does business with you.">
 <meta property="og:title" content="Deadlock Brokerman">
 <meta property="og:description" content="A free companion overlay for Deadlock. One short order at a time, from the Broker himself.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://hicksindustries1-source.github.io/deadlock-brokerman/">
+<meta property="og:image" content="https://hicksindustries1-source.github.io/deadlock-brokerman/share.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:alt" content="The Brokerman's logo, two eyes in a torn black shape on purple rays, beside his name.">
+<meta name="twitter:card" content="summary_large_image">
 <style>
 @font-face{font-family:Piedra;src:url(Piedra-Regular.woff2) format("woff2");font-display:swap}
 @font-face{font-family:Laila;src:url(Laila-SemiBold.woff2) format("woff2");font-weight:600;font-display:swap}
@@ -28,8 +35,7 @@ p{margin:0;max-width:62ch}
 nav{display:flex;flex-wrap:wrap;gap:6px 26px;align-items:center;padding:18px max(5vw,16px)}
 nav a{color:var(--ink);text-decoration:none;padding:10px 0}
 nav a:hover{color:var(--acid)}
-nav .eyes{margin-right:auto;display:flex;gap:9px}
-.eyes i{width:15px;height:15px;border-radius:50%;background:#fff;box-shadow:0 0 14px 5px #e9ff9b88}
+nav .logo{margin-right:auto}
 .hero{padding-block:clamp(20px,4vw,56px) clamp(20px,3vw,40px)}
 .hero .in{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:clamp(28px,5vw,72px);align-items:center}
 h1{font-size:clamp(46px,8vw,92px);color:var(--acid)}
@@ -65,7 +71,7 @@ footer p{max-width:80ch;margin-top:8px}
 </head>
 <body>
 <nav aria-label="Page">
-  <span class="eyes" aria-hidden="true"><i></i><i></i></span>
+  <img class="logo" src="logo.svg" width="52" height="52" alt="">
   <a href="#does">What he does</a><a href="#start">Get started</a><a href="#keys">Keys</a><a href="#reads">What he reads</a>
 </nav>
 
