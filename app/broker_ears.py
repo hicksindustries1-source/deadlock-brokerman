@@ -19,7 +19,7 @@ from pathlib import Path
 import broker_switches
 from agent import GAME_DATA, _parse_hero_names, _validate_intel
 from broker_manners import Manners, is_about_the_match
-from live_api import find_deadlock_window
+from live_api import find_deadlock_window, plain_path
 
 # Use whichever Qt overlay.py already loaded.
 _QT = next(name for name in ("PyQt6", "PySide6", "PyQt5") if f"{name}.QtWidgets" in sys.modules)
@@ -272,9 +272,9 @@ class Speech:
         if missing:
             raise FileNotFoundError(f"speech model not found in {MODEL_DIR}: {', '.join(missing)}")
         self._model = sherpa_onnx.OfflineRecognizer.from_transducer(
-            **{part: str(MODEL_DIR / name) for part, name in MODEL_FILES.items()},
+            **{part: plain_path(MODEL_DIR / name) for part, name in MODEL_FILES.items()},
             num_threads=1, decoding_method="modified_beam_search", hotwords_score=NAME_BOOST,
-            modeling_unit="bpe", bpe_vocab=str(PIECES_FILE),
+            modeling_unit="bpe", bpe_vocab=plain_path(PIECES_FILE),
         )
         names = [hero.replace("&", "and") for hero in GAME_DATA.get("heroes", {})]
         words = [*names, "mid boss", "rift", "urn", "walker", "guardian", "patron", "geist", "talon", "krill"]
