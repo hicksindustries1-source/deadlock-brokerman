@@ -1,10 +1,10 @@
 import json
 import re
-import urllib.request
 import zlib
 from datetime import datetime, timezone
 from pathlib import Path
 from fight_calls import lane_order, suits
+from broker_engine import ENGINE
 from live_api import (
     detect_items_in_slots,
     detect_logged_in_steam32_id,
@@ -33,45 +33,6 @@ STEAM_CONFIG_PATH = BASE_DIR / "steam_profile.json"
 STASH_PATH = BASE_DIR / "broker_stash.json"
 PATCHES_PATH = BASE_DIR / "broker_patches.json"
 COLLATERAL_PATH = BASE_DIR / "broker_collateral.json"
-
-OLLAMA_URL = "http://localhost:11434/api/chat"
-OLLAMA_MODEL = "llama3.2:3b"
-MODEL_DOWNLOAD_GB = 2.0
-MODEL_MAX_GB = 7        # a bigger one takes too long to answer, or does not fit beside the game
-# Without the wanted one he talks with another that is there, these first.
-OTHER_MODELS = ("llama3.2", "qwen3:8b", "qwen3:4b", "llama3.1:8b", "gemma3:4b", "qwen2.5:7b", "qwen2.5:3b", "mistral", "phi4-mini")
-_NO_TALKER = re.compile(r"embed|minilm|bge-|rerank|code|coder|vision|llava|moondream|ocr|guard|math|:0\.|:1b|:1\.|:270m|:135m|:360m|cloud", re.IGNORECASE)
-_model = [OLLAMA_MODEL]  # the one in use, set by whoever last looked
-
-
-def choose_model(installed: list) -> str:
-    """The one he talks with, from the "models" of Ollama's /api/tags. "" when none of them will do."""
-    there = {str(m.get("name", "")): m.get("size") or 0 for m in installed if isinstance(m, dict)} if isinstance(installed, list) else {}
-    for name in (OLLAMA_MODEL, f"{OLLAMA_MODEL}:latest"):
-        if name in there:
-            return name
-    fits = [name for name, size in there.items()
-            if name and not _NO_TALKER.search(name) and isinstance(size, (int, float)) and 1e9 < size <= MODEL_MAX_GB * 1e9]
-    for wanted in OTHER_MODELS:
-        found = next((name for name in fits if name.startswith(wanted)), "")
-        if found:
-            return found
-    return min(fits, key=lambda name: there[name], default="")
-
-
-def model_in_use() -> str:
-    return _model[0]
-
-
-def use_model(name: str):
-    _model[0] = name or OLLAMA_MODEL
-
-
-def without_thinking(payload: dict) -> dict:
-    """Models that think out loud first take far too long. Others refuse the setting, so only these get it."""
-    if re.match(r"qwen3(?![.\w]*coder)|deepseek-r1|magistral", str(payload.get("model", ""))):
-        payload["think"] = False
-    return payload
 
 DEAL_COST = 100
 MAX_HEAT = 3
@@ -402,7 +363,7 @@ def _speak_ap(text: str) -> str:
 
 def build_matchup_card(hero_text: str, lane_text: str) -> dict:
     """
-    Free matchup facts from deadlock_data.json. Never touches the network, Ollama,
+    Free matchup facts from deadlock_data.json. Never touches the network, the local model,
     Souls or Heat, so it is safe to call on the UI thread.
     lane_text is the enemies, or "allies vs enemies".
     """
@@ -558,31 +519,16 @@ def _call_broker_llm(
         f"CONTEXT: {context}"
     )
 
-    payload = json.dumps(without_thinking({
-        "model": model_in_use(),
-        "stream": False,
-        "options": {"temperature": 0.6},
-        "messages": [
+    try:
+        content = ENGINE.chat([
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": user_text.strip()},
-        ],
-    })).encode("utf-8")
-
-    try:
-        req = urllib.request.Request(
-            OLLAMA_URL,
-            data=payload,
-            headers={"Content-Type": "application/json"},
-            method="POST",
-        )
-        with urllib.request.urlopen(req, timeout=20) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-            content = data.get("message", {}).get("content", "")
-            checked = _check_reply(content, f"{user_text} {context}") if isinstance(content, str) else ""
-            if checked:
-                return checked
-    except Exception:
-        pass
+        ], timeout=20, temperature=0.6)
+        checked = _check_reply(content, f"{user_text} {context}")
+        if checked:
+            return checked
+    except Exception as e:
+        print(f"[agent] The local model did not answer: {e!r}", flush=True)
 
     if fallback:
         return fallback

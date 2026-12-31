@@ -753,8 +753,6 @@ class BrokermanOverlay(QWidget):
         self.judge.plan = self._next_buy  # and he never argues with his own orders
         self.tongue = Tongue()          # his own words, when the local model is there
         self._thinking: tuple = ()      # (which question, what you said, his written line for it)
-        if not demo:
-            self.tongue.look(start=broker_switches.on("own_words"))
         self._told_why = False          # he has said once why he is on written lines
         self._still_timer = QTimer(self)
         self._still_timer.setSingleShot(True)
@@ -1648,7 +1646,7 @@ class BrokermanOverlay(QWidget):
         )
 
     def show_matchup_card(self, foes: list[str] | None = None):
-        """F9: local data only, no Souls, no network, no Ollama."""
+        """F9: local data only, no Souls, no network, no model."""
         if foes is not None:
             self._card_foes = foes
         elif not self.matchup_card.isVisible():
@@ -1911,8 +1909,6 @@ class BrokermanOverlay(QWidget):
         if key == "own_words" and not is_on:
             self._stop_thinking()
             self.tongue.rest()
-        elif key == "own_words" and not self.demo:
-            self.tongue.look(start=True)
         if key == "match_talk" and not is_on and self._teams:
             self._stop_thinking()
             self.tongue.rest()
@@ -1921,20 +1917,18 @@ class BrokermanOverlay(QWidget):
     def _show_words_state(self):
         """The line above the switches: normally a question, but when he is short of words it says why."""
         state = self.tongue.state if not self.demo and broker_switches.on("own_words") else ""
-        can_fix = LAUNCHER.exists() and state in ("missing", "no_model")
+        can_fix = LAUNCHER.exists() and state == "missing"
         says = {
-            "missing": "No Ollama here, so I use written lines.",
-            "no_model": "Ollama has no model, so I use written lines.",
-            "asleep": "Ollama won't start, so I use written lines.",
-            "waking": "Finding my own words. One moment.",
+            "missing": "Written lines only. Click to fix that." if can_fix else "Written lines only. My model is missing.",
+            "asleep": "Written lines only. My model won't start.",
         }.get(state, "What do I do for you?")
         self.rules_label.setText(says)
         self.rules_label.setToolTip("Click to set it up" if can_fix else "")
         self.rules_label.setCursor(Qt.CursorShape.PointingHandCursor if can_fix else Qt.CursorShape.ArrowCursor)
 
     def _open_launcher(self):
-        """A click on "No Ollama here" opens the window that installs what is missing."""
-        if self.demo or self.tongue.state not in ("missing", "no_model") or not LAUNCHER.exists():
+        """A click on "Written lines only" opens the window that installs what is missing."""
+        if self.demo or self.tongue.state != "missing" or not LAUNCHER.exists():
             return
         try:
             subprocess.Popen([sys.executable, str(LAUNCHER), "--setup"], cwd=str(LAUNCHER.parent))
@@ -2134,7 +2128,7 @@ class BrokermanOverlay(QWidget):
         if verdict[1] == "no_hero" and self._picked:
             note = f"{self._picked[-1]} {note}"  # "keeps diving me", said about the face you picked
             verdict = _validate_intel(note)
-        if verdict[1] == "junk" and len(note.split()) >= 3 or verdict[1] == "brother" and self._may_talk():
+        if verdict[1] == "junk" and len(note.split()) >= 3 or verdict[1] == "brother" and self._may_think():
             return self._talk(note, room.manners.improvise(note))
         # He asks again instead of fining you for a note he cannot place. Anything else is just talk.
         if verdict[1] in ("too_short", "no_hero"):
@@ -2143,20 +2137,18 @@ class BrokermanOverlay(QWidget):
                 self.show_matchup_card(None)
                 return True
             if (read_tag(note) or is_about_the_match(note)) and not room.manners.is_about_something(note):
-                return self._talk(note, room.say("unclear")) and self._may_talk()
+                return self._talk(note, room.say("unclear")) and self._may_think()
             return self._talk(note, room.manners.improvise(note))
         if verdict[0] and room.heard_before(note):
             self.toast.show_insight("THE BROKER", room.say("heard"))
             return True
-        # Ollama can take up to 20s, so it never runs on the UI thread, and never during a match. One
+        # The local model can take up to 20s, so it never runs on the UI thread, and never during a match. One
         # sale at a time: two at once would overwrite each other's Souls in broker_stash.json.
         self._intel_busy = True
         self._selling = (note, verdict)
         self.note_input.setEnabled(False)
         self.log_btn.setEnabled(False)
         chatty = self._may_think()
-        if chatty:
-            self.tongue.woken()
         practice = room.stash() if self.demo else None
 
         def _worker():
@@ -2280,16 +2272,10 @@ class BrokermanOverlay(QWidget):
         if not self.demo and not self._teams and broker_switches.on("own_words"):
             self.tongue.warm()
 
-    def _may_talk(self) -> bool:
-        """Like _may_think, but between matches he also waits for a model that still has to be started."""
-        if self._may_think():
-            return True
-        return not self.demo and not self._teams and broker_switches.on("own_words") and self.tongue.may_come()
-
     def _talk(self, note: str, written: str, title: str = "THE BROKER") -> bool:
         """He answers in his own words when the local model is there, else with his written line."""
         exact = self.back_room.manners.exact(note)
-        if exact or not self._may_talk():
+        if exact or not self._may_think():
             self._stop_thinking()
             if exact:
                 written = exact
@@ -2343,9 +2329,8 @@ class BrokermanOverlay(QWidget):
     def _say_written(self, title: str, written: str):
         """A written line. The first time he also says why it is not his own words."""
         why = {
-            "missing": "Written line. My own words need Ollama.",
-            "no_model": "Written line. Ollama has no model for me.",
-            "asleep": "Written line. Ollama won't start.",
+            "missing": "Written line. The model for my own words is missing.",
+            "asleep": "Written line. My model won't start.",
         }.get(self.tongue.state, "")
         if why and not (self._told_why or self.demo or self._teams) and broker_switches.on("own_words"):
             self._told_why = True
@@ -2553,7 +2538,7 @@ if __name__ == "__main__":
 
     overlay.show()
     exit_code = app.exec()
-    overlay.tongue.close()  # an Ollama he started himself does not stay behind
+    overlay.tongue.close()  # the model does not stay behind
     # The worker threads may still be waiting on the network. Saved files are replaced in one
     # step, so stopping here at once cannot damage them, and nothing is left running.
     if running_copy:

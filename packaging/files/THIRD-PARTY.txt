@@ -20,10 +20,13 @@ GigaSpeech Zipformer      Apache 2.0        (app/voice, an unchanged copy of the
                           speech model sherpa-onnx-zipformer-gigaspeech-2023-12-12)
 python-sounddevice        MIT               (with PortAudio, MIT)
 cffi, pycparser           MIT, BSD 3-Clause
+llama.cpp b12939          MIT               (app/engine, runs his language model)
+LLVM OpenMP               Apache 2.0 with LLVM exceptions   (app/engine)
+Visual C++ runtime files  Microsoft Visual C++ redistributable files   (app/engine)
 
-Installed only if you say yes in the setup window:
-Ollama                    MIT               https://ollama.com
-Llama 3.2 3B              Llama 3.2 Community License. Built with Llama.
+Downloaded only if you say yes in the setup window:
+Llama 3.2 3B Instruct     Llama 3.2 Community License. Built with Llama.
+The licenses folder has the texts for llama.cpp and Llama 3.2.
 
 Hero and item pictures are downloaded from the public deadlock-api.com on first start.
 They belong to Valve. Builds and counters come from match data on deadlock-api.com.

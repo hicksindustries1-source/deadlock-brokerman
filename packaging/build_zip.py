@@ -21,7 +21,7 @@ PYTHON_URL = "https://api.nuget.org/v3-flatcontainer/python/3.12.10/python.3.12.
 PYTHON_SHA256 = "0eb85c2dfccccf1b17352de4c397f69194035b7d37149eacc16f1147d93de3b8"
 CODE = """overlay.py live_api.py agent.py fight_calls.py broker_deals.py broker_auto.py broker_style.py
 broker_lore.py broker_manners.py broker_ears.py broker_mind.py
-broker_switches.py broker_habits.py setup_voice.py launcher.py""".split()
+broker_switches.py broker_habits.py setup_voice.py launcher.py broker_engine.py""".split()
 DATA = """broker_lore.json broker_ties.json broker_manners.json broker_items.json broker_counters.json fight_calls.json deadlock_data.json counter_matrix.json
 deadlock_heroes_cache.json demo_match.json voice_pieces.txt tessdata/eng.traineddata""".split()
 FONTS = ["Laila-OFL.txt", "Laila-SemiBold.ttf", "Piedra-OFL.txt", "Piedra-Regular.ttf"]
@@ -120,6 +120,9 @@ def main():
         forgotten = [m for m in used if (source / f"{m}.py").is_file() and f"{m}.py" not in CODE]
         if forgotten:
             raise SystemExit(f"{n} needs {', '.join(forgotten)}.py. Add it to CODE.")
+    sys.path.insert(0, str(source))
+    import broker_engine
+    import launcher
     root = out / "Deadlock-Brokerman"
     if root.exists():
         shutil.rmtree(root)
@@ -131,6 +134,11 @@ def main():
         (app / name).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source / name, app / name)
     add_speech_model(app / "voice", (source / "setup_voice.py").read_text(encoding="utf-8"))
+    engine = HERE / ".cache" / f"engine-{launcher.RUNTIME_SHA256[:8]}-{broker_engine.ENGINE_SHA256[:8]}"
+    if not engine.is_dir():
+        launcher.get_engine(engine, lambda words: None)
+    shutil.copytree(engine, app / "engine")
+    shutil.copytree(HERE / "licenses", root / "licenses")
     for f in (HERE / "files").iterdir():  # start buttons, first steps, licences
         text = f.read_text(encoding="utf-8").replace("\r\n", "\n").replace("\n", "\r\n")
         (root / f.name).write_bytes(text.encode("utf-8"))

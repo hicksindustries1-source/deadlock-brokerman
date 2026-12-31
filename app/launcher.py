@@ -5,26 +5,30 @@ Looks for every piece the Brokerman uses. When something he needs is missing, or
 start, it opens a window that says what is ready and gets the rest after a click. Otherwise it starts
 overlay.py at once. --setup always opens the window. Nothing is installed without a yes.
 """
+import hashlib
 import json
-import os
 import re
 import shutil
 import subprocess
 import sys
-import tempfile
 import threading
 import time
 import urllib.error
 import urllib.request
+import zipfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 SEEN_FILE = HERE / "broker_setup.json"  # that this PC has been through the window once
 START_LOG = HERE / "overlay_start.log"
 OPTION = "-condebug"
-OLLAMA_SETUP = "https://ollama.com/download/OllamaSetup.exe"
-OLLAMA_PAGE = "https://ollama.com/download"
-SPARE_GB = 4         # what Ollama itself takes up, by its own documentation
+MODEL_URL = "https://registry-1.docker.io/v2/ai/llama3.2/blobs/sha256:"  # plus its checksum, see broker_engine.py
+MODEL_TOKEN_URL = "https://auth.docker.io/token?service=registry.docker.io&scope=repository:ai/llama3.2:pull"
+RUNTIME_URL = ("https://files.pythonhosted.org/packages/98/33/be9ef68901200813fc174a06758b4ae48ca4eb58fa783280dd879d5fd048/"
+               "msvc_runtime-14.51.36231-cp312-cp312-win_amd64.whl")
+RUNTIME_BYTES = 2052033
+RUNTIME_SHA256 = "89f70d1a37bb64164cdb09d02dd82d6b1400e1310be2995b4ed5a9f23efe2222"
+RUNTIME_FILES = ("msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll")
 STARTS_IN_S = 6      # he is up by then, or he has failed
 OVERLAY_ARGS = ("--demo", "--lore")
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -108,125 +112,101 @@ def get_pictures(tell):
         raise Trouble("Some pictures did not arrive. Check the internet connection and try again.")
 
 
-# --- His own words: Ollama and a model ---
-
-def _ask_ollama(path: str, body: dict | None = None, timeout: float = 5):
-    import agent
-    url = agent.OLLAMA_URL.replace("/api/chat", path)
-    data = json.dumps(body).encode("utf-8") if body is not None else None
-    return urllib.request.urlopen(urllib.request.Request(url, data, {"Content-Type": "application/json"}), timeout=timeout)
-
-
-def ollama_models() -> list[dict] | None:
-    """The models on this PC, or None when Ollama does not answer."""
-    try:
-        with _ask_ollama("/api/tags") as reply:
-            return json.loads(reply.read().decode("utf-8")).get("models") or []
-    except (OSError, ValueError, AttributeError):
-        return None
-
-
-_server = None  # the Ollama this window started, stopped again before he starts his own
-
-
-def wake_ollama(wait_s: float = 25) -> list[dict] | None:
-    """Starts an installed Ollama in the background when it is not running."""
-    global _server
-    models, program = ollama_models(), broker_mind().find_ollama()
-    if models is not None or not program:
-        return models
-    if _server is None or _server.poll() is not None:
-        _server = subprocess.Popen([program, "serve"], creationflags=NO_WINDOW, close_fds=True,
-                                   stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    until = time.monotonic() + wait_s
-    while models is None and time.monotonic() < until:
-        time.sleep(0.5)
-        models = ollama_models()
-    return models
-
-
-def rest_ollama():
-    if _server is not None and _server.poll() is None:
-        _server.terminate()
-
-
-def broker_mind():
-    import broker_mind as mind
-    return mind
-
+# --- His own words: broker_engine.py's server and model ---
 
 def look_at_words() -> tuple[str, str]:
-    import agent
-    size = agent.MODEL_DOWNLOAD_GB
-    if not broker_mind().find_ollama() and ollama_models() is None:
-        return OPTIONAL, ("Lets him answer anything between matches. Needs the free program Ollama and a language model, "
-                          f"about {SPARE_GB + size:.0f} GB, all on your PC. Without it he keeps to written lines.")
-    models = wake_ollama()
-    if models is None:
-        return OPTIONAL, "Ollama is installed but does not start. Open it from the Start menu, then check again."
-    model = agent.choose_model(models)
-    if model:
-        return READY, f"He answers in his own words, with {model}."
-    return OPTIONAL, f"Ollama is here. His language model is missing, a download of about {size:.0f} GB."
+    import broker_engine
+    lacking = broker_engine.missing()
+    if not lacking:
+        return READY, "He answers in his own words between matches. It all runs on your PC."
+    size = "about 2 GB" if "model" in lacking else "about 40 MB"
+    return OPTIONAL, (f"Lets him answer anything between matches. One download of {size}, and it all runs on your PC. "
+                      "Without it he keeps to written lines.")
 
 
-def _download(url: str, target: Path, tell, words: str):
-    with urllib.request.urlopen(url, timeout=60) as reply, open(target, "wb") as out:
-        total, done = int(reply.headers.get("Content-Length") or 0), 0
-        while block := reply.read(1 << 20):
-            out.write(block)
-            done += len(block)
-            tell(f"{words}: {done / 1e6:.0f} of {total / 1e6:.0f} MB" if total else f"{words}: {done / 1e6:.0f} MB")
-    if total and done != total:
-        raise Trouble("The download broke off. Try again.")
+def _download(url: str, target: Path, size: int, sha256: str, tell, words: str, token=lambda: ""):
+    """Carries on where it stopped, also after a restart. Only a file with the right checksum gets its name."""
+    part = target.with_name(target.name + ".part")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tries = 0
+    while (done := part.stat().st_size if part.is_file() else 0) < size:
+        request = urllib.request.Request(url, headers={"Range": f"bytes={done}-"} if done else {})
+        if key := token():
+            request.add_unredirected_header("Authorization", f"Bearer {key}")  # never sent on to the storage host
+        try:
+            with urllib.request.urlopen(request, timeout=60) as reply, open(part, "ab" if reply.status == 206 else "wb") as out:
+                done = out.tell()
+                while block := reply.read(1 << 20):
+                    out.write(block)
+                    done += len(block)
+                    tries = 0
+                    tell(f"{words}: {done / 1e6:.0f} of {size / 1e6:.0f} MB")
+        except OSError:
+            tries += 1
+            if tries == 4:
+                raise Trouble("The connection broke off. Try again, it carries on where it stopped.")
+            tell(f"{words}: the connection broke off, trying again...")
+            time.sleep(3 * tries)
+        else:
+            tries += part.stat().st_size < size
+            if tries == 4:
+                raise Trouble("The download keeps breaking off. Try again later, it carries on where it stopped.")
+    tell("Checking the file...")
+    with open(part, "rb") as file:
+        good = hashlib.file_digest(file, "sha256").hexdigest() == sha256
+    if not good:
+        part.unlink()
+        raise Trouble("The file that arrived is not the one he was tested with, so it was not used. Try again.")
+    part.replace(target)
 
 
-def _is_from_ollama(setup: Path) -> bool:
-    """Windows itself checks the signature, so a wrong or changed file is never run."""
-    check = ("$s = Get-AuthenticodeSignature -LiteralPath $env:BROKER_FILE; "
-             "if ($s.Status -eq 'Valid') { $s.SignerCertificate.Subject }")
-    # A PSModulePath left by PowerShell 7 would keep Windows PowerShell from loading the command.
-    env = {k: v for k, v in os.environ.items() if k.upper() != "PSMODULEPATH"} | {"BROKER_FILE": str(setup)}
-    done = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", check], capture_output=True, text=True,
-                          env=env, creationflags=NO_WINDOW, timeout=120)
-    return "ollama" in done.stdout.lower()
+def get_engine(folder: Path, tell):
+    """llama.cpp's server and the Visual C++ files it needs. packaging/build_zip.py uses this too."""
+    import broker_engine as e
+    work = folder.with_name(folder.name + ".new")
+    shutil.rmtree(work, ignore_errors=True)
+    server, runtime = work / "server.zip", work / "runtime.zip"
+    _download(e.ENGINE_URL, server, e.ENGINE_BYTES, e.ENGINE_SHA256, tell, "Getting his engine")
+    _download(RUNTIME_URL, runtime, RUNTIME_BYTES, RUNTIME_SHA256, tell, "Getting his engine")
+    wanted = (lambda name: name in e.ENGINE_FILES or name.startswith(e.ENGINE_FILES_START) and name.endswith(".dll"),
+              lambda name: name in RUNTIME_FILES)
+    for packed, is_wanted in zip((server, runtime), wanted):
+        with zipfile.ZipFile(packed) as z:
+            for member in z.namelist():
+                name = member.rsplit("/", 1)[-1]
+                if name and is_wanted(name):  # by name only, and only into this folder
+                    (work / name).write_bytes(z.read(member))
+        packed.unlink()
+    lacking = [name for name in (*e.ENGINE_FILES, *RUNTIME_FILES) if not (work / name).is_file()]
+    if lacking:
+        raise Trouble(f"His engine is not complete: {', '.join(lacking)}")
+    shutil.rmtree(folder, ignore_errors=True)
+    work.replace(folder)
+
+
+def _model_token() -> str:
+    """Docker Hub gives one to anybody, for ten minutes or so, without an account."""
+    with urllib.request.urlopen(MODEL_TOKEN_URL, timeout=30) as reply:
+        return json.loads(reply.read().decode("utf-8"))["token"]
 
 
 def get_words(tell):
-    import agent
-    if not broker_mind().find_ollama() and ollama_models() is None:
-        folder = Path(tempfile.mkdtemp(prefix="brokerman-"))
-        try:
-            setup = folder / "OllamaSetup.exe"
-            _download(OLLAMA_SETUP, setup, tell, "Downloading Ollama")
-            tell("Checking the file...")
-            if not _is_from_ollama(setup):
-                raise Trouble(f"That file is not signed by Ollama, so it was not opened. Get it yourself from {OLLAMA_PAGE}")
-            tell("Follow the Ollama installer, then come back here.")
-            subprocess.run([str(setup)])
-        finally:
-            shutil.rmtree(folder, ignore_errors=True)
-        if not broker_mind().find_ollama():
-            raise Trouble("Ollama was not installed. He keeps to his written lines until it is.")
-    tell("Starting Ollama...")
-    models = wake_ollama(60)
-    if models is None:
-        raise Trouble("Ollama does not start. Open it from the Start menu, then try again.")
-    if not agent.choose_model(models):
-        pull_model(agent.OLLAMA_MODEL, tell)
-
-
-def pull_model(model: str, tell):
-    import agent
-    with _ask_ollama("/api/pull", {"model": model}, timeout=300) as reply:
-        for line in reply:
-            step = json.loads(line)
-            if step.get("error"):
-                raise Trouble(f"Ollama says: {step['error']}")
-            total, done = step.get("total") or 0, step.get("completed") or 0
-            tell(f"Downloading {model}: {done / 1e9:.1f} of {total / 1e9:.1f} GB" if total > 1e8 else "Downloading the model...")
-    if not agent.choose_model(ollama_models() or []):
-        raise Trouble("The model did not arrive. Try again, it carries on where it stopped.")
+    import broker_engine as e
+    lacking = e.missing()
+    if "engine" in lacking:
+        get_engine(e.ENGINE_DIR, tell)
+    if "model" in lacking:
+        _download(MODEL_URL + e.MODEL_SHA256, e.MODEL_DIR / e.MODEL_NAME, e.MODEL_BYTES, e.MODEL_SHA256, tell,
+                  "Getting his language model", _model_token)
+    tell("Trying him out...")
+    try:
+        answer = e.ENGINE.chat([{"role": "user", "content": "Say hello in one word."}], 120, max_tokens=8)
+    except OSError:
+        answer = ""
+    finally:
+        e.ENGINE.close()
+    if not answer.strip():
+        raise Trouble("Everything is here, but the language model does not run on this PC. He keeps to his written lines.")
 
 
 # --- Talking to him ---
@@ -413,17 +393,14 @@ def open_window(args: list[str], trouble: str = "") -> int:
         return QMessageBox.question(window, title, text) == QMessageBox.StandardButton.Yes
 
     def ask_words() -> bool:
-        import agent
-        has_ollama = bool(broker_mind().find_ollama())
-        size = agent.MODEL_DOWNLOAD_GB
-        need = size + (0 if has_ollama else SPARE_GB)
-        free = shutil.disk_usage(Path.home()).free / 1e9
-        if free < need + 2:
-            QMessageBox.information(window, "Not enough room", f"This needs about {need:.0f} GB and your drive has {free:.0f} GB free.")
+        import broker_engine
+        need = 2.1 if "model" in broker_engine.missing() else 0.2
+        free = shutil.disk_usage(HERE).free / 1e9
+        if free < need + 1:
+            QMessageBox.information(window, "Not enough room", f"This needs about {need:.1f} GB and the drive has {free:.1f} GB free.")
             return False
-        parts = [] if has_ollama else ["the free program Ollama, from ollama.com"]
-        parts.append(f"the language model {agent.OLLAMA_MODEL}, about {size:.0f} GB")
-        return yes("His own words", f"Download and install {' and '.join(parts)}?\n\nIt runs on your PC and can be removed in Windows Settings, Apps.")
+        return yes("His own words", f"Download his language model, Llama 3.2, about {need:.1f} GB?\n\n"
+                   "It goes into his own folder, runs on your PC and is gone when you delete him. Built with Llama.")
 
     def open_steam(_tell):
         page = "gameproperties" if live_api.find_console_log() else "store"
@@ -509,7 +486,6 @@ def open_window(args: list[str], trouble: str = "") -> int:
         SEEN_FILE.write_text(json.dumps({"seen": True}), encoding="utf-8")
         start.setEnabled(False)
         start.setText("Starting...")
-        rest_ollama()
         threading.Thread(target=lambda: mail.started.emit(start_overlay(args)), daemon=True).start()
 
     def on_started(wrong):
@@ -530,9 +506,7 @@ def open_window(args: list[str], trouble: str = "") -> int:
     start.clicked.connect(go)
     check_all(first=True)
     window.show()
-    code = app.exec()
-    rest_ollama()
-    return code
+    return app.exec()
 
 
 def main() -> int:

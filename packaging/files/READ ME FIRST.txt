@@ -14,9 +14,11 @@ THE SETUP WINDOW
   Deadlock's properties in Steam. Paste it into Launch Options. It makes the game
   write the log he follows your match with.
 - Hero and item pictures (needed). They download by themselves, about a minute.
-- His own words (optional). Installs the free program Ollama from ollama.com and
-  a language model, about 6 GB together, after asking you. He can then answer
-  anything between matches. Without it he keeps to his written lines.
+- His own words (optional). Downloads his language model, about 2 GB, after
+  asking you. He can then answer anything between matches. It runs on your PC and
+  closes when a match begins. Already have Ollama with llama3.2:3b? Then he uses
+  that copy. A graphics card helps but is not needed. Without the model he keeps
+  to his written lines.
 - Talking to him (optional). Everything is in this folder. It tests your
   microphone and switches the talk key on.
 Everything else he needs is inside the zip.
@@ -57,8 +59,7 @@ STOP HIM
 Open his shop and click the X.
 
 REMOVE HIM
-Delete the folder. If you let him install Ollama, remove that in Windows Settings,
-Apps.
+Delete the folder. Nothing is installed anywhere else.
 
 SOMETHING BROKE
 Open "Set up Brokerman" and see what is not ready. Still broken? Send

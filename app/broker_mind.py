@@ -4,23 +4,21 @@ The Brokerman's own judgement.
 ItemJudge weighs any item you name: your hero's build, how often players of that hero really buy it, who is
 across from you, the clock and what you own. Pure lookups in saved match data, so it is instant and offline.
 
-Tongue lets the local Ollama model answer everything else in his voice. Its reply is checked before it is
-shown: a sentence with an item, a hero or lore he was not given is thrown away. An installed Ollama that is not
-running is started. Without one nothing here is needed, and he answers from his written lines.
+Tongue lets the local model (broker_engine.py) answer everything else in his voice. Its reply is checked before it is
+shown: a sentence with an item, a hero or lore he was not given is thrown away. Without a model nothing here is
+needed, and he answers from his written lines.
 """
 import json
-import os
 import re
-import subprocess
 import threading
 import time
-import urllib.request
 from collections import deque
 from difflib import SequenceMatcher
 from pathlib import Path
 
 import agent
 import fight_calls
+from broker_engine import ENGINE, missing
 from broker_deals import _build, _stage_of, item_price, next_buy
 
 ITEMS_FILE = Path(__file__).resolve().parent / "broker_items.json"
@@ -402,11 +400,8 @@ class ItemJudge:
 
 THINK_S = 20            # he has given up on the model by then
 LOAD_S = 45             # the first answer waits for the model to load
-FRESH_S = 25 * 60       # it stays loaded this long after an answer
-KEEP = "30m"
-CHECK_S = 60            # how long he trusts his last look for Ollama
-WAKE_S = 15             # how long Ollama gets to start
-RESTART_S = 120         # and how long he waits before he tries that again
+CHECK_S = 10            # how long he trusts his last look for the files
+RESTART_S = 120         # when the model did not start, how long he leaves it alone
 SAY_WORDS = 30
 KEPT = 3                # exchanges he remembers
 THINKING = ("Hm.", "Let me think on that.", "Hold that thought.", "Give me a second.")
@@ -460,175 +455,52 @@ def is_chat(text: str) -> bool:
     return not (is_about_the_match(text) or _COMMAND.fullmatch(low) or _MATCH_TALK.search(low))
 
 
-def find_ollama() -> str:
-    """The installed ollama program, "" when there is none. Only real install folders and PATH, never this folder."""
-    places = [
-        Path(base) / sub / "ollama.exe"
-        for base, sub in ((os.environ.get("LOCALAPPDATA"), "Programs/Ollama"), (os.environ.get("ProgramFiles"), "Ollama")) if base
-    ]
-    for folder in os.environ.get("PATH", "").split(os.pathsep):
-        if folder and Path(folder).is_absolute():
-            places.append(Path(folder) / ("ollama.exe" if os.name == "nt" else "ollama"))
-    for place in places:
-        try:
-            if place.is_file() and place.parent.resolve() != Path(__file__).resolve().parent:
-                return str(place)
-        except OSError:
-            continue
-    return ""
-
-
 class Tongue:
-    """
-    state: "" not looked yet, "ready", "waking" (he is starting Ollama), "asleep" (installed, but it does not
-    answer), "no_model" (Ollama runs without a model he can use), "missing" (no Ollama on this PC).
-    """
+    """state: "ready", "missing" (no model or no program to run it) or "asleep" (it would not start a moment ago)."""
 
-    def __init__(self, model: str = ""):
-        self.model = model or agent.OLLAMA_MODEL
-        self.state = ""
-        self._fixed = bool(model)
-        self._looked, self._looking = 0.0, threading.Lock()
-        self._server: subprocess.Popen | None = None  # only one he started himself
-        self._started = 0.0
-        self._used = False
-        self._loaded = 0.0      # when the model last answered
+    def __init__(self):
+        self.state = "missing"
+        self._looked = self._failed = 0.0
         self._turn = 0
         self.said: deque = deque(maxlen=KEPT)  # (you, him, when)
+        self.look()
 
     # --- Is there a model? ---
 
-    def _ask_who_is_there(self) -> bool:
-        """True when Ollama answered. Sets the state and which model he uses."""
-        try:
-            with urllib.request.urlopen(agent.OLLAMA_URL.replace("/api/chat", "/api/tags"), timeout=5) as reply:
-                found = json.loads(reply.read().decode("utf-8"))
-        except Exception:
-            return False
-        models = found.get("models") if isinstance(found, dict) else None
-        if self._fixed:
-            names = [str(m.get("name", "")) for m in models or [] if isinstance(m, dict)]
-            name = next((n for n in names if n in (self.model, f"{self.model}:latest")), "")
+    def look(self):
+        """Only checks which files are there, so it costs nothing."""
+        self._looked = time.monotonic()
+        if missing():
+            self.state = "missing"
         else:
-            name = agent.choose_model(models)
-        if name:
-            self.model = name
-            agent.use_model(name)
-        self.state = "ready" if name else "no_model"
-        return True
-
-    def _wake(self, start: bool, wait: float):
-        """Blocks. Looks for Ollama, and with start=True starts it when it is installed but not running."""
-        with self._looking:
-            if self.state == "ready" and time.monotonic() - self._looked < 5:
-                return  # somebody else just did this
-            try:
-                if self._ask_who_is_there():
-                    return
-                program = find_ollama()
-                if not program:
-                    self.state = "missing"
-                    return
-                self.state = "asleep"
-                if not start or time.monotonic() - self._started < RESTART_S and self._started:
-                    return
-                self.state, self._started = "waking", time.monotonic()
-                self._server = self._start(program)
-                while time.monotonic() - self._started < wait:
-                    if self._ask_who_is_there():
-                        return
-                    if self._server.poll() is not None:
-                        break  # it gave up, or another one was just starting
-                    time.sleep(0.3)
-                if not self._ask_who_is_there():
-                    self.state = "asleep"
-                    print("[mind] Ollama is installed but did not start.", flush=True)
-            except Exception as e:
-                self.state = "asleep"
-                print(f"[mind] Ollama could not be started: {e!r}", flush=True)
-            finally:
-                self._looked = time.monotonic()
-
-    @staticmethod
-    def _start(program: str) -> subprocess.Popen:
-        """Without a window, and only reachable from this PC."""
-        address = agent.OLLAMA_URL.split("//", 1)[1].split("/", 1)[0].replace("localhost", "127.0.0.1")
-        return subprocess.Popen(
-            [program, "serve"], env={**os.environ, "OLLAMA_HOST": address}, cwd=str(Path(program).parent),
-            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-        )
-
-    def look(self, start: bool = False):
-        """On its own thread: on Windows a closed door takes seconds to say so."""
-        if not self._looking.locked():
-            self._looked = self._looked or time.monotonic()
-            threading.Thread(target=self._wake, args=(start, WAKE_S), daemon=True).start()
+            self.state = "asleep" if self._failed and self._looked - self._failed < RESTART_S else "ready"
 
     def ready(self) -> bool:
-        """What the last look found. Looks again in the background when that is a while ago."""
-        if not self._looked or time.monotonic() - self._looked > CHECK_S:
+        if time.monotonic() - self._looked > CHECK_S:
             self.look()
         return self.state == "ready"
 
-    def may_come(self) -> bool:
-        """Worth waiting for: ready, or it can be started."""
-        if self.ready() or self.state in ("", "waking"):
-            return True
-        return self.state == "asleep" and (not self._started or time.monotonic() - self._started > RESTART_S)
-
     def warm(self):
-        """You are in the hideout: loads the model now, so his first answer is quick."""
-        def _load():
-            self._wake(True, WAKE_S)
-            if self.state != "ready" or self._used:
-                return
-            self._used = True
-            turn = self._turn
-            try:
-                self._ask({"model": self.model, "messages": [], "keep_alive": KEEP}, LOAD_S)
-                self._loaded = time.monotonic()
-            except Exception as e:
-                print(f"[mind] The local model did not load: {e!r}", flush=True)
-            if turn != self._turn and not self._used:  # a match began meanwhile
-                self._used = True
-                self.rest()
+        """You are about to talk: loads the model now, so his first answer is quick."""
+        if self.ready() and not ENGINE.running():
+            threading.Thread(target=self._start, args=(self._turn,), daemon=True).start()
 
-        threading.Thread(target=_load, daemon=True).start()
+    def _start(self, turn: int):
+        if not ENGINE.start() and turn == self._turn:
+            self._gave_up()
 
-    def close(self):
-        """The overlay closes: an Ollama he started himself goes too, one that was there stays."""
-        server, self._server = self._server, None
-        if server is None or server.poll() is not None:
-            return
-        try:
-            if self._used:  # its helper with the model has to go first
-                self._ask({"model": self.model, "messages": [], "keep_alive": 0}, 3)
-        except Exception:
-            pass
-        try:
-            server.terminate()
-        except OSError:
-            pass
-
-    def woken(self):
-        """Something else had the model loaded, so rest() has memory to give back."""
-        self._used = True
+    def _gave_up(self):
+        self._failed = time.monotonic()
+        self.look()
 
     def rest(self):
         """A match starts: gives the memory the model takes back to the game."""
         self._turn += 1  # an answer still on its way is too late
-        if not self._used:
-            return
-        self._used = False
+        ENGINE.stop()
 
-        def _unload():
-            try:
-                self._ask({"model": self.model, "messages": [], "keep_alive": 0}, 10)
-            except Exception:
-                pass
-
-        threading.Thread(target=_unload, daemon=True).start()
+    @staticmethod
+    def close():
+        ENGINE.close()
 
     # --- Talking ---
 
@@ -639,14 +511,8 @@ class Tongue:
         return [(you, him) for you, him, at in self.said if time.monotonic() - at < 600]
 
     @staticmethod
-    def _ask(payload: dict, timeout: float) -> str:
-        request = urllib.request.Request(
-            agent.OLLAMA_URL, data=json.dumps(agent.without_thinking(payload)).encode("utf-8"),
-            headers={"Content-Type": "application/json"}, method="POST",
-        )
-        with urllib.request.urlopen(request, timeout=timeout) as reply:
-            content = json.loads(reply.read().decode("utf-8")).get("message", {}).get("content", "")
-        return content if isinstance(content, str) else ""
+    def _ask(messages: list[dict], timeout: float, heat: float) -> str:
+        return ENGINE.chat(messages, timeout, heat)
 
     @staticmethod
     def persona(me: str, call: str, tone: str, facts: list[str], loose: bool = False) -> str:
@@ -683,33 +549,26 @@ class Tongue:
         Blocks until the model has answered. "" when it failed or said something he cannot vouch for.
         loose: it is about the world outside the game, so ordinary names and numbers are fine.
         """
-        if self.state != "ready":
-            self._wake(True, WAKE_S)
-            if self.state != "ready":
-                return ""
         if loose and (_ABOUT_YOU.search(text) or _ABOUT_HIM.search(text) or not _WANTS_TO_KNOW.match(text)):
             loose = "some"
         messages = [{"role": "system", "content": self.persona(me, call, tone, facts, loose)}]
         for you, him in self.recent():
             messages += [{"role": "user", "content": you}, {"role": "assistant", "content": him}]
         messages.append({"role": "user", "content": text})
-        self._used = True
-        started = time.monotonic()
-        limit = THINK_S if self._loaded and started - self._loaded < FRESH_S else LOAD_S
+        started, turn = time.monotonic(), self._turn
+        limit = THINK_S if ENGINE.running() else LOAD_S
         for heat in (0.8, 0.5):  # one more try when nothing of the first was fit to say
             left = limit - (time.monotonic() - started)
             if left < 3:
                 return ""
             try:
-                raw = self._ask({
-                    "model": self.model, "stream": False, "keep_alive": KEEP, "messages": messages,
-                    "options": {"temperature": heat, "num_predict": 80, "num_ctx": 2048},
-                }, left)
+                raw = self._ask(messages, left, heat)
             except Exception as e:
-                print(f"[mind] The local model did not answer: {e!r}", flush=True)
-                self.state, self._looked = "", 0.0  # look again before the next one
+                if turn == self._turn:  # else a match began and it was stopped on purpose
+                    print(f"[mind] The local model did not answer: {e!r}", flush=True)
+                    if not ENGINE.running():
+                        self._gave_up()
                 return ""
-            self._loaded = time.monotonic()
             said = self.check(raw, " ".join([text, me, call, tone, *facts, *(x for pair in self.recent() for x in pair)]), others, loose)
             if said and said not in [him for _, him in self.recent()]:
                 return said
@@ -724,6 +583,8 @@ class Tongue:
         "some": about himself or just chatter, where names and numbers have to be backed too.
         """
         raw = re.sub(r"<think>.*?</think>", " ", raw, flags=re.DOTALL)
+        # "*leans in* Evening." is a stage direction. "Two *very* different things" is only stress.
+        raw = re.sub(r"(?<=[\w,;:'] )\*{1,2}([^*\n]{1,40}?)\*{1,2}|\*\*([^*\n]+)\*\*", lambda m: m.group(1) or m.group(2), raw)
         text = re.sub(r"\*[^*]*\*|\([^)]*\)|\[[^\]]*\]", " ", raw).replace("\u2019", "'").replace("\u2014", ", ").replace("\u2013", "-")
         text = re.sub(r"[\"\u201c\u201d*_#`]", "", re.sub(r"^\s*(?:the )?broker(?:man)?\s*:\s*", "", text, flags=re.IGNORECASE))
         text = re.sub(r"\s+([,.!?])", r"\1", " ".join(text.split())).replace(", ,", ",")

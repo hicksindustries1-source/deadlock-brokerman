@@ -19,7 +19,7 @@ run_brokerman.bat
 
 - **Deadlock's game log** (needed): `-condebug` in the game's Steam launch options.
 - **Pictures** (needed): download by themselves.
-- **His own words** (optional): [Ollama](https://ollama.com) and `llama3.2:3b`, about 6 GB together, installed after you say yes. The model is unloaded during matches. Without it he keeps to written lines.
+- **His own words** (optional): a small language model that runs on your PC, about 2 GB, fetched after you say yes. No account, nothing goes online. If you already have Ollama with `llama3.2:3b`, he uses that copy. A graphics card helps but isn't needed; without one, leave about 5 GB of memory free. He closes it when a match begins. Without it he keeps to written lines.
 - **Talking to him** (optional): about 85 MB, then a microphone test. The speech model comes from this repository's `speech-model` branch, so that download works for others once the repository is public.
 
 `run_brokerman.bat --setup` opens the window again. Play in borderless windowed. `run_brokerman_demo.bat` shows a saved example match, without the game.
@@ -57,3 +57,5 @@ He sends your Steam ID and hero to the public service deadlock-api.com to find y
 Fan project. Not made, approved or supported by Valve. Deadlock, its heroes, items and pictures belong to Valve. Builds and counters come from match data on deadlock-api.com. Code, interface and the Brokerman's lines were made with AI help.
 
 [GPL v3](LICENSE). [Third-party parts](packaging/files/THIRD-PARTY.txt). Fonts: Piedra and Laila, SIL Open Font License.
+
+Built with Llama. Llama 3.2 is licensed under the Llama 3.2 Community License, Copyright © Meta Platforms, Inc. All Rights Reserved. The program that runs it is [llama.cpp](https://github.com/ggml-org/llama.cpp) (MIT). Their licenses are in [packaging/licenses](packaging/licenses).
