@@ -10,6 +10,8 @@ import zlib
 from pathlib import Path
 from typing import Optional
 
+from broker_habits import with_parts
+
 FIGHT_CALLS_FILE = Path(__file__).resolve().parent / "fight_calls.json"
 
 PLACES = {"rift": "ring", "mid": "pit", "urn": "Urn"}
@@ -136,6 +138,7 @@ def _approaches(objective: str, me: str, allies: list[str], enemies: list[str], 
 
 def _purchase(names: list[str], owned: set[str], budget: int, me: str = "") -> str:
     """The first counter for these heroes the player can use: one to buy, or one already owned to hold."""
+    inside = with_parts(owned)  # an item built into a bigger one is off the row, but not missing
     for name in names:
         hero = DATA["heroes"][name]
         for item, order in hero["items"]:
@@ -143,6 +146,8 @@ def _purchase(names: list[str], owned: set[str], budget: int, me: str = "") -> s
                 if item in DATA["active_items"]:
                     return f"Hold {item} for {name}."
                 break  # this hero is covered
+            if item in inside:
+                break
             cost = DATA["items"][item]
             if cost > budget or not suits(me, item):
                 continue

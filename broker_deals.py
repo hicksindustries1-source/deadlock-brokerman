@@ -158,10 +158,11 @@ def next_buy(hero: str, owned, clock) -> tuple[str, int]:
     """
     if clock is not None and clock > GEAR_KNOWN_S and not owned:
         return "", 0
+    have = with_parts(owned)
     build, stages = _build(hero), ["Lane", "Mid", "Late"]
     for stage in stages[stages.index(_stage_of(clock)):]:
         for item in build.get(stage, []):
-            if item not in owned:
+            if item not in have:
                 return item, item_price(item)
     return "", 0
 

@@ -20,7 +20,9 @@ F9   One order per lane enemy, and your next buy. Again: the full play. Again: h
 F6   The next big fight. Again: the one after it. Again: hide.
 F8   Open or close his shop.
 F10  "The match starts now", if the timers have no clock.
-N    Hold to talk to him, after running "Set up voice (optional)".
+N    Hold to talk to him, if voice is already set up.
+     New setups are unavailable for now: the speech model he was tested with has
+     changed at its source, and he won't use a file nobody tested.
 
 HOUSE RULES
 Open his shop and press "House rules" to switch parts of him on or off. Asking
@@ -39,7 +41,7 @@ WHAT HE READS
   deadlock-api.com to find your match, your past games and your published
   builds. Switch off "Reads my past builds" in House rules and he stops asking
   for past games and builds.
-- Your microphone, only if you set up voice, and only while you hold the key.
+- Your microphone, only if voice is set up, and only while you hold the key.
   Speech is turned into text on your PC. The sound is never saved or sent.
 He does not touch the game's memory, does not change its files, and presses
 nothing for you.

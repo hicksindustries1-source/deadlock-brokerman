@@ -26,9 +26,13 @@ SHA256 = {
 }
 
 
+def _is_tested(data: bytes, name: str) -> bool:
+    return hashlib.sha256(data).hexdigest() == SHA256[name]
+
+
 def _fine(name: str) -> bool:
     path = MODEL_DIR / name
-    return path.is_file() and hashlib.sha256(path.read_bytes()).hexdigest() == SHA256[name]
+    return path.is_file() and _is_tested(path.read_bytes(), name)
 
 
 class _Counted:
@@ -49,17 +53,28 @@ class _Counted:
 
 
 def fetch_model():
-    if all(_fine(name) for name in SHA256):
+    wanted = {name for name in SHA256 if not _fine(name)}
+    if not wanted:
         print("Speech model: already here.")
         return
     MODEL_DIR.mkdir(exist_ok=True)
     print("Fetching the speech model. Once only.", flush=True)
+    other = []
     with urllib.request.urlopen(MODEL_URL, timeout=60) as response:
         with tarfile.open(fileobj=_Counted(response), mode="r|bz2") as archive:
             for member in archive:
                 name = Path(member.name).name
-                if member.isfile() and name in SHA256:  # only these names, only into this folder
-                    (MODEL_DIR / name).write_bytes(archive.extractfile(member).read())
+                if member.isfile() and name in wanted:  # only these names, only into this folder
+                    data = archive.extractfile(member).read()
+                    if _is_tested(data, name):
+                        (MODEL_DIR / name).write_bytes(data)
+                    else:
+                        other.append(name)  # whole, but not the file he was tested with: never used
+    if other:
+        raise OSError(
+            f"the site now has a different file than the one he was tested with ({', '.join(other)}), so it was "
+            "not used. Trying again won't help until he gets an update. The overlay works as before without it"
+        )
     bad = [name for name in SHA256 if not _fine(name)]
     if bad:
         raise OSError(f"the download is damaged ({', '.join(bad)}). Run this again")

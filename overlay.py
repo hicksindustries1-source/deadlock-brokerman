@@ -18,6 +18,7 @@ from live_api import (
     detect_items_in_slots,
     _get_json as get_json,
     detect_logged_in_steam32_id,
+    fetch_pictures,
     load_hero_id_map,
     fetch_active_match,
     fetch_listed_match,
@@ -1302,12 +1303,16 @@ class BrokermanOverlay(QWidget):
 
     def start_item_scanner_poller(self):
         def _scan_loop():
-            watch, match = PurchaseWatch(), None
+            watch, match, pictures = PurchaseWatch(), None, False
             while True:
                 # The item row only exists in a match. Without the log there is no telling, so look anyway.
                 phase = self._latest_game.get("phase", "NO_LOG")
                 if phase not in ("IN_MATCH", "NO_LOG"):
                     match = None  # the next match may open with the very same items
+                    try:
+                        pictures = pictures or fetch_pictures()
+                    except Exception as e:
+                        print(f"[overlay] Fetching the pictures failed: {e!r}", flush=True)
                     time.sleep(2)
                     continue
                 try:

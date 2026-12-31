@@ -359,6 +359,43 @@ def _get_json(url: str, timeout: int = 10) -> Optional[dict | list]:
         return None
 
 
+LIST_RETRY_S = 20  # the hero and item lists are not asked for again sooner than this after a failure
+_list_failed_at: dict[str, float] = {}
+
+
+def _get_list(url: str, timeout: int = 15) -> list:
+    """One of the public lists, or [] while it cannot be had."""
+    if time.monotonic() - _list_failed_at.get(url, -LIST_RETRY_S) < LIST_RETRY_S:
+        return []
+    data = _get_json(url, timeout=timeout)
+    if isinstance(data, list) and data:
+        _list_failed_at.pop(url, None)
+        return data
+    _list_failed_at[url] = time.monotonic()
+    return []
+
+
+def _save_picture(url: str, path: Path) -> bool:
+    """Downloads one picture. Anything that is no picture, or only half of one, is not kept."""
+    temp = path.with_name(f"{path.name}.{threading.get_ident()}.tmp")
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "DeadlockBrokerman/1.0"})
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            raw = resp.read()
+        if cv2.imdecode(np.frombuffer(raw, dtype=np.uint8), cv2.IMREAD_UNCHANGED) is None:
+            return False
+        temp.write_bytes(raw)
+        os.replace(temp, path)
+        return True
+    except (OSError, http.client.HTTPException, ValueError, cv2.error):
+        return False
+    finally:
+        try:
+            temp.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
 def get_anchored_box(
     mon: dict,
     ref_x: int,
@@ -394,8 +431,8 @@ def load_hero_id_map() -> dict[int, str]:
             except Exception:
                 pass
 
-    data = _get_json(ASSETS_URL)
-    if isinstance(data, list):
+    data = _get_list(ASSETS_URL)
+    if data:
         mapping = {}
         for h in data:
             hid = h.get("id")
@@ -444,12 +481,13 @@ def sync_item_icons(force: bool = False, verbose: bool = True) -> dict[str, dict
     if verbose:
         print("[live_api] Fetching item list from API...", flush=True)
 
-    data = _get_json(ITEMS_URL, timeout=15)
-    if not isinstance(data, list):
+    data = _get_list(ITEMS_URL)
+    if not data:
         # API down or limited: an expired item list still beats detecting nothing.
         return _read_saved_item_index()
 
     index: dict[str, dict] = {}
+    complete = True
     total = len(data)
     for i, item in enumerate(data, start=1):
         if item.get("type") != "upgrade":
@@ -462,19 +500,15 @@ def sync_item_icons(force: bool = False, verbose: bool = True) -> dict[str, dict
             continue
 
         img_url = item.get("shop_image_small") or item.get("shop_image") or item.get("image")
-        if not img_url:
+        if not img_url or "panorama:" in img_url:  # two retired items point at no picture
             continue
 
         safe_name = re.sub(r"[^a-zA-Z0-9_-]", "_", name).lower()
         icon_path = ITEMS_CACHE_DIR / f"{safe_name}.png"
 
-        if not icon_path.exists():
-            try:
-                req = urllib.request.Request(img_url, headers={"User-Agent": "DeadlockBrokerman/1.0"})
-                with urllib.request.urlopen(req, timeout=5) as resp:
-                    icon_path.write_bytes(resp.read())
-            except Exception:
-                continue
+        if not icon_path.exists() and not _save_picture(img_url, icon_path):
+            complete = False
+            continue
 
         index[name] = {
             "id": item.get("id"),
@@ -491,6 +525,9 @@ def sync_item_icons(force: bool = False, verbose: bool = True) -> dict[str, dict
         return _read_saved_item_index()
 
     write_json(ITEMS_INDEX_FILE, index)
+    if not complete:
+        soon = time.time() - 86400 * 7 + 3600  # expires in an hour, so the missing pictures are tried again
+        os.utime(ITEMS_INDEX_FILE, (soon, soon))
     if verbose:
         print(f"[live_api] Done! Cached {len(index)} shop items.", flush=True)
     return index
@@ -1303,8 +1340,8 @@ def sync_hero_portraits() -> dict[str, str]:
     except (OSError, ValueError):
         pass
 
-    data = _get_json(ASSETS_URL, timeout=15)
-    if not isinstance(data, list):
+    data = _get_list(ASSETS_URL)
+    if not data:
         return index  # API down: the portraits already on disk still work
 
     PORTRAITS_DIR.mkdir(parents=True, exist_ok=True)
@@ -1314,18 +1351,18 @@ def sync_hero_portraits() -> dict[str, str]:
         if not hero.get("player_selectable") or not name or not url:
             continue
         file_name = re.sub(r"[^a-zA-Z0-9_-]", "_", name).lower() + ".png"
-        if not (PORTRAITS_DIR / file_name).exists():
-            try:
-                req = urllib.request.Request(url, headers={"User-Agent": "DeadlockBrokerman/1.0"})
-                with urllib.request.urlopen(req, timeout=5) as resp:
-                    (PORTRAITS_DIR / file_name).write_bytes(resp.read())
-            except (OSError, http.client.HTTPException):
-                complete = False
-                continue
+        if not (PORTRAITS_DIR / file_name).exists() and not _save_picture(url, PORTRAITS_DIR / file_name):
+            complete = False
+            continue
         index[name] = file_name
     if index and complete:
         write_json(PORTRAITS_INDEX_FILE, index)
     return index
+
+
+def fetch_pictures() -> bool:
+    """Off the UI thread, before a match: the first start has about 230 small pictures to download."""
+    return bool(sync_hero_portraits()) and bool(sync_item_icons(verbose=False))
 
 
 def _digit_templates() -> np.ndarray:
