@@ -300,6 +300,7 @@ def open_window(args: list[str], trouble: str = "") -> int:
     from PyQt6.QtCore import QObject, Qt, QTimer, QUrl, pyqtSignal
     from PyQt6.QtGui import QDesktopServices, QFont, QFontMetrics, QPainter
     from PyQt6.QtWidgets import QApplication, QHBoxLayout, QLabel, QMessageBox, QVBoxLayout, QWidget
+    import broker_mark
     import broker_style as style
     import live_api
 
@@ -425,7 +426,7 @@ def open_window(args: list[str], trouble: str = "") -> int:
     class Window(QWidget):
         def __init__(self):
             super().__init__()
-            self.setWindowTitle("Deadlock Brokerman")
+            broker_mark.dress(self)
             self.setFixedWidth(640)
             self.rows, self.box = [], QVBoxLayout(self)
             self.box.setContentsMargins(34, 26, 34, 28)
@@ -461,6 +462,7 @@ def open_window(args: list[str], trouble: str = "") -> int:
     window = Window()
     start = style.PaperButton("Start the Brokerman", fill=style.PURPLE, size=19)
     again = style.PaperButton("Check again", size=15)
+    shortcut = style.PaperButton("Desktop icon", size=15)
     message = label(trouble and f"He did not start: {trouble}", 14, style.DANGER)
     message.setVisible(bool(trouble))
     window.box.addWidget(style.Poster("Before we do business", 30))
@@ -472,6 +474,7 @@ def open_window(args: list[str], trouble: str = "") -> int:
     window.box.addWidget(message)
     foot = QHBoxLayout()
     foot.addWidget(again)
+    foot.addWidget(shortcut)
     foot.addStretch()
     foot.addWidget(start)
     window.box.addLayout(foot)
@@ -490,6 +493,15 @@ def open_window(args: list[str], trouble: str = "") -> int:
         start.setText("Starting...")
         threading.Thread(target=lambda: mail.started.emit(start_overlay(args)), daemon=True).start()
 
+    def put_on_desktop():
+        try:
+            broker_mark.make_shortcut(broker_mark.desktop())
+            shortcut.setText("On your desktop")
+        except Exception as e:
+            message.setText(f"Windows did not make the icon: {e}")
+            message.show()
+        window.refresh()
+
     def on_started(wrong):
         if not wrong:
             window.close()
@@ -506,6 +518,7 @@ def open_window(args: list[str], trouble: str = "") -> int:
     mail.started.connect(on_started)
     again.clicked.connect(lambda: check_all())
     start.clicked.connect(go)
+    shortcut.clicked.connect(put_on_desktop)
     check_all(first=True)
     window.show()
     return app.exec()
@@ -520,6 +533,12 @@ def main() -> int:
         import ctypes
         ctypes.windll.user32.MessageBoxW(0, f"A part of him is missing: {e}\n\nRun setup.bat once, or extract the whole zip again.", "Deadlock Brokerman", 0x10)
         return 1
+    try:  # his own name and logo, and a start button with it beside the others
+        import broker_mark
+        broker_mark.claim()
+        broker_mark.make_shortcut(HERE.parent)
+    except Exception:  # a folder Windows does not let him write to, for one
+        pass
     if "--setup" not in sys.argv:
         ready = look_at_pictures()[0] == READY if "--demo" in args else seen() and needed_is_ready()
         if ready:

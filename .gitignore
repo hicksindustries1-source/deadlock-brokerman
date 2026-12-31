@@ -33,6 +33,7 @@ broker_setup.json
 overlay_start.log
 backups/
 old/
+*.lnk
 app/engine/
 app/engine.new/
 app/model/

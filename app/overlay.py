@@ -2647,6 +2647,12 @@ def replace_running_copy(app: QApplication):
 if __name__ == "__main__":
     sys.excepthook = log_error
     threading.excepthook = lambda args: log_error(args.exc_type, args.exc_value, args.exc_traceback)
+    try:  # his own name and logo instead of Python's
+        import broker_mark
+        broker_mark.claim()
+    except Exception:
+        broker_mark = None
+        log_error(*sys.exc_info())
     app = QApplication(sys.argv)
     app.setQuitOnLastWindowClosed(False)
     running_copy = replace_running_copy(app)
@@ -2681,6 +2687,12 @@ if __name__ == "__main__":
     threading.Thread(target=start_hotkey_listener, args=(bridge,), daemon=True).start()
 
     overlay.show()
+    try:  # after the overlay, so the taskbar button never holds him up
+        app.setWindowIcon(broker_mark.icon())
+        taskbar = broker_mark.TaskbarButton()
+        taskbar.pressed.connect(overlay.toggle)
+    except Exception:
+        log_error(*sys.exc_info())
     exit_code = app.exec()
     overlay.tongue.close()  # the model does not stay behind
     # The worker threads may still be waiting on the network. Saved files are replaced in one
