@@ -1,3 +1,5 @@
+<img src="docs/logo.svg" width="128" alt="">
+
 # Deadlock Brokerman
 
 A free companion overlay for Deadlock. The Broker spots who you're up against and tells you what to do in one short order. Sell him intel, take his jobs, bet on your own win, or hold a key and talk to him.
