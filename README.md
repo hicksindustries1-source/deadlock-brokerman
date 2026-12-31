@@ -57,6 +57,10 @@ The log file Deadlock writes with `-condebug`, your screen, and your microphone 
 
 He sends your Steam ID and hero to the public service deadlock-api.com to find your match, past games and published builds. The "Reads my past builds" switch in House rules stops the requests for past games and builds.
 
+## Help
+
+Questions, bugs and ideas: [the Discord server](https://discord.gg/caRtw6j7mM). If you share `overlay_errors.log` there, remember that it contains your folder paths.
+
 ## Credits
 
 Fan project. Not made, approved or supported by Valve. Deadlock, its heroes, items and pictures belong to Valve. Builds and counters come from match data on deadlock-api.com. Code, interface and the Brokerman's lines were made with AI help.
