@@ -62,6 +62,8 @@ He sends your Steam ID and hero to the public service deadlock-api.com to find y
 
 Questions, bugs and ideas: [the Discord server](https://discord.gg/caRtw6j7mM). If you share `overlay_errors.log` there, remember that it contains your folder paths.
 
+He is also on [YouTube](https://www.youtube.com/@DeadlockBrokerman), [TikTok](https://www.tiktok.com/@dlthebrokerman), [X](https://x.com/DLTheBrokerman) and [Bluesky](https://bsky.app/profile/deadlockbrokerman.bsky.social).
+
 ## Credits
 
 Fan project. Not made, approved or supported by Valve. Deadlock, its heroes, items and pictures belong to Valve. Builds and counters come from match data on deadlock-api.com. Code, interface and the Brokerman's lines were made with AI help.
