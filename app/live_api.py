@@ -360,6 +360,7 @@ def _get_json(url: str, timeout: int = 10) -> Optional[dict | list]:
 
 
 PICTURES_AT_ONCE = 6
+GIVE_UP_AFTER = 24  # pictures failing in a row: the server is down, so do not wait for 200 more
 LIST_RETRY_S = 20  # the hero and item lists are not asked for again sooner than this after a failure
 _list_failed_at: dict[str, float] = {}
 
@@ -400,15 +401,15 @@ def _save_picture(url: str, path: Path) -> bool:
 def _save_pictures(wanted: list[tuple[str, Path]]) -> set[Path]:
     """Downloads what is not on disk yet, a few at a time. Returns the ones that are there afterwards."""
     todo = iter([(url, path) for url, path in wanted if not path.exists()])
-    turn = threading.Lock()
+    turn, failed = threading.Lock(), [0]
 
     def _work():
         while True:
             with turn:
                 url, path = next(todo, ("", None))
-            if path is None:
+            if path is None or failed[0] >= GIVE_UP_AFTER:
                 return
-            _save_picture(url, path)
+            failed[0] = 0 if _save_picture(url, path) else failed[0] + 1
 
     # Daemons: closing the setup window half way does not wait for the rest.
     workers = [threading.Thread(target=_work, daemon=True) for _ in range(PICTURES_AT_ONCE)]
