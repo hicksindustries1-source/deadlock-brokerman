@@ -1,10 +1,9 @@
 """
-Builds the download: python build_zip.py SOURCE_FOLDER OUTPUT_FOLDER [--images]
+Builds the download: python build_zip.py SOURCE_FOLDER OUTPUT_FOLDER
 
 Takes only the files named below from SOURCE_FOLDER, adds the official Python for Windows and
 the pinned packages, and writes one zip that needs no install. Personal files (Steam ID, notes,
 screenshots, logs) and Valve's pictures are never copied, because nothing is copied by default.
---images also takes the two pictures in assets, once their origin is cleared.
 """
 import hashlib
 import io
@@ -24,7 +23,6 @@ broker_lore.py broker_manners.py broker_ears.py setup_voice.py""".split()
 DATA = """broker_lore.json broker_ties.json broker_manners.json fight_calls.json deadlock_data.json counter_matrix.json
 deadlock_heroes_cache.json demo_match.json voice_pieces.txt""".split()
 FONTS = ["Laila-OFL.txt", "Laila-SemiBold.ttf", "Piedra-OFL.txt", "Piedra-Regular.ttf"]
-IMAGES = ["broker_cutout.jpg", "shop_watermark.jpg"]
 
 # The overlay draws plain windows and uses a local socket. Everything else in Qt is dead weight.
 QT_DLLS = ("Qt6Core", "Qt6Gui", "Qt6Widgets", "Qt6Network", "Qt6Svg", "msvcp140", "vcruntime140", "concrt140")
@@ -89,8 +87,6 @@ def install_packages(site: Path):
 def main():
     source, out = Path(sys.argv[1]), Path(sys.argv[2])
     names = CODE + DATA + [f"assets/fonts/{n}" for n in FONTS]
-    if "--images" in sys.argv:
-        names += [f"assets/{n}" for n in IMAGES]
     missing = [n for n in names if not (source / n).is_file()]
     if missing:
         raise SystemExit(f"Missing from the source folder: {', '.join(missing)}")

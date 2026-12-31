@@ -8,11 +8,6 @@
     "https://deadlock.wiki/Maelstrom"
   ],
   "limits": "In a match only 'titles' (up to 3 words), 'loading' (up to 5) and 'openers' (up to 12, on the full card) are used. 'talk' is what he answers when you type to him. Everything else is for the hideout, the queue, after the match and his shop panel. {hero} and {foes} are filled in.",
-  "face": {
-    "about": "Which part of assets/broker_cutout.jpg to show, and where the eyes are, as fractions of the picture. If the eyes are not bright there, he gets no glow.",
-    "crop": [0.155, 0.12, 0.30, 0.40],
-    "eyes": [[0.278, 0.316], [0.330, 0.312]]
-  },
   "greeting": {
     "first": ["New face. You weren't followed? Good. Shop's open."],
     "soon": ["Back already? Act like we just met.", "You again. The street's watching. Come in."],

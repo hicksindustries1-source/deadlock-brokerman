@@ -34,7 +34,6 @@ QLabel, QWidget = _widgets.QLabel, _widgets.QWidget
 LORE_FILE = Path(__file__).resolve().parent / "broker_lore.json"
 TIES_FILE = Path(__file__).resolve().parent / "broker_ties.json"  # every hero's story, and who has history
 MEMORY_FILE = Path(__file__).resolve().parent / "broker_lore_memory.json"  # visits only, stays on this PC
-CUTOUT = Path(__file__).resolve().parent / "assets" / "broker_cutout.jpg"
 
 SLIDE_PX = 22
 SLIDE_MS = 140      # the words are readable from the first frame, this only settles them
@@ -122,13 +121,12 @@ class Lines:
 
 
 class Face(QWidget):
-    """His eyes, drawn over the picture. They flare when he speaks and redden with Heat."""
+    """The glow of his eyes, over his picture. They flare when he speaks and redden with Heat."""
 
-    def __init__(self, label: QLabel, eyes: list[tuple[float, float]]):
-        super().__init__(label)
+    def __init__(self, portrait: QWidget):
+        super().__init__(portrait)
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-        self.resize(label.size())
-        self.eyes = eyes
+        self.resize(portrait.size())
         self.heat = 0
         self.flare = 0.0
 
@@ -137,7 +135,7 @@ class Face(QWidget):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setPen(Qt.PenStyle.NoPen)
         radius = self.width() * (0.11 + 0.17 * self.flare)
-        for x, y in self.eyes:
+        for x, y in style.PEEK_EYES:
             spot = QPointF(x * self.width(), y * self.height())
             glow = QRadialGradient(spot, radius)
             for stop, alpha in ((0.0, 150 + 105 * self.flare), (0.35, 60 + 120 * self.flare), (1.0, 0)):
@@ -147,30 +145,6 @@ class Face(QWidget):
             painter.setBrush(glow)
             painter.drawEllipse(spot, radius, radius)
         painter.end()
-
-
-def _load_face(lines: Lines, size: int) -> tuple:
-    """(his head cut from the user's own picture, eye positions in it), or (None, [])."""
-    pix = QPixmap(str(CUTOUT))
-    try:
-        x, y, w, h = (float(v) for v in lines._at("face/crop"))
-        eyes = [(float(ex), float(ey)) for ex, ey in lines._at("face/eyes")]
-    except (TypeError, ValueError):
-        return None, []
-    if pix.isNull() or not (0 <= x < x + w <= 1 and 0 <= y < y + h <= 1):
-        return None, []
-    image = pix.toImage()
-    for ex, ey in eyes:
-        # With another picture in the folder the spots would be wrong, so use it whole and add nothing.
-        if not (x <= ex <= x + w and y <= ey <= y + h):
-            return None, []
-        if image.pixelColor(int(ex * (pix.width() - 1)), int(ey * (pix.height() - 1))).lightness() < 180:
-            return None, []
-    area = QRect(int(x * pix.width()), int(y * pix.height()), int(w * pix.width()), int(h * pix.height()))
-    head = pix.copy(area).scaled(
-        size, size, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation
-    )
-    return head, [((ex - x) / w, (ey - y) / h) for ex, ey in eyes]
 
 
 class Entrance(QWidget):
@@ -342,14 +316,9 @@ class Shop(QObject):
 
     def _dress_cards(self):
         toast, card = self.toast, self.overlay.matchup_card
-        self.faces = [face for face in (
-            self._put_face(getattr(toast, "broker_pic", None), 64),
-            self._put_face(card._pic, 56),
-            self._put_face(self.overlay.header_pic, 54),
-        ) if face]
-        by_label = {face.parent(): face for face in self.faces}
-        toast_in = Entrance(toast.card, by_label.get(getattr(toast, "broker_pic", None)))
-        card_in = Entrance(card.card, by_label.get(card._pic))
+        self.faces = [Face(portrait) for portrait in (toast.broker_pic, card._pic, self.overlay.header_pic)]
+        toast_in = Entrance(toast.card, self.faces[0])
+        card_in = Entrance(card.card, self.faces[1])
         self.entrances = (toast_in, card_in)
         toast.fade_anim.setDuration(FADE_MS)
 
@@ -370,17 +339,6 @@ class Shop(QObject):
                 card_in.play()
 
         toast.show_insight, card.toggle_card = show_insight, toggle_card
-
-    def _put_face(self, label, size: int) -> Face | None:
-        head, eyes = _load_face(self.lines, size)
-        if label is None or head is None:
-            return None
-        width = self.overlay.matchup_card.head.width() + label.width() - head.width()
-        if label is self.overlay.matchup_card._pic:
-            self.overlay.matchup_card.head.setFixedWidth(width)
-        label.setPixmap(head)
-        label.setFixedSize(head.size())
-        return Face(label, eyes)
 
     # --- Who you are, and who they are to you ---
 

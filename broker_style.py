@@ -292,6 +292,124 @@ class Tab(PaperButton):
         painter.end()
 
 
+# --- The Brokerman and his shop, drawn here ---
+
+PEEK_EYES = ((0.37, 0.51), (0.63, 0.48))  # where his eyes are in the picture, as fractions of it
+
+
+@lru_cache(maxsize=16)
+def peek(size: int, dpr: float) -> QPixmap:
+    """A poster on the wall, ripped open, and somebody looking out from behind it."""
+    pix = QPixmap(int(size * dpr), int(size * dpr))
+    pix.setDevicePixelRatio(dpr)
+    pix.fill(Qt.GlobalColor.transparent)
+    rng, unit = random.Random(11), size / 64
+    painter = QPainter(pix)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    sheet = _torn_outline(QRectF(unit, unit, size - 2 * unit, size - 2 * unit), rng, 2.2 * unit)
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(QColor(PURPLE))
+    painter.drawPath(sheet)
+    painter.setClipPath(sheet)
+    # Old print on the poster: rays in his own colour, from behind the rip.
+    middle = QPointF(size * 0.5, size * 0.49)
+    ray = QColor(LIME)
+    ray.setAlpha(46)
+    painter.setBrush(ray)
+    for turn in range(0, 360, 30):
+        painter.save()
+        painter.translate(middle)
+        painter.rotate(turn + 7)
+        beam = QPainterPath(QPointF(0, 0))
+        beam.lineTo(size, -size * 0.13)
+        beam.lineTo(size, size * 0.13)
+        beam.closeSubpath()
+        painter.drawPath(beam)
+        painter.restore()
+    # The rip: pale paper core around a dark hole, ragged along both lips.
+    for grow, color in ((2.2 * unit, CREAM), (0.0, "#070806")):
+        rng = random.Random(23)
+        steps = 13
+        upper, lower = [], []
+        for step in range(steps + 1):
+            along = step / steps
+            opening = size * 0.17 * (1 - abs(2 * along - 1) ** 5)
+            x, tilt = size * (0.06 + 0.88 * along), size * 0.10 * (0.5 - along)
+            tooth = 5.5 * unit if step % 2 else 0
+            upper.append(QPointF(x, middle.y() + tilt - opening - grow - tooth * rng.uniform(0.3, 1.2)))
+            lower.append(QPointF(x, middle.y() + tilt + opening + grow + (5.5 * unit - tooth) * rng.uniform(0.3, 1.2)))
+        hole = QPainterPath(QPointF(size * 0.03 - grow * 0.6, middle.y()))
+        for point in upper:
+            hole.lineTo(point)
+        hole.lineTo(QPointF(size * 0.97 + grow * 0.6, middle.y()))
+        for point in reversed(lower):
+            hole.lineTo(point)
+        hole.closeSubpath()
+        painter.setBrush(QColor(color))
+        painter.drawPath(hole)
+    painter.setBrush(QColor("#FFFBE8"))
+    for x, y in PEEK_EYES:
+        painter.drawEllipse(QPointF(x * size, y * size), 4.6 * unit, 4.0 * unit)
+    painter.end()
+    return pix
+
+
+class Portrait(QWidget):
+    """His picture on a card. Sharp on every screen, because it is drawn for that screen."""
+
+    def __init__(self, size: int):
+        super().__init__()
+        self.setFixedSize(size, size)
+
+    def paintEvent(self, _event):
+        painter = QPainter(self)
+        painter.drawPixmap(0, 0, peek(self.width(), self.devicePixelRatioF()))
+        painter.end()
+
+
+@lru_cache(maxsize=8)
+def shelves(width: int, height: int, dpr: float) -> QPixmap:
+    """The stock at the back of the shop: rows of bottles, boxes and books. Meant to be barely seen."""
+    pix = QPixmap(max(1, int(width * dpr)), max(1, int(height * dpr)))
+    pix.setDevicePixelRatio(dpr)
+    pix.fill(Qt.GlobalColor.transparent)
+    rng = random.Random(5)
+    painter = QPainter(pix)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(QColor(CREAM))
+    board = 96
+    while board < height + 90:
+        painter.drawRect(QRectF(0, board, width, 4))
+        x = rng.uniform(4, 16)
+        while x < width - 14:
+            kind = rng.choice(("bottle", "box", "books", "jar", "gap"))
+            if kind == "bottle":
+                w, h = rng.uniform(13, 18), rng.uniform(38, 56)
+                painter.drawRoundedRect(QRectF(x, board - h * 0.62, w, h * 0.62), 3, 3)
+                painter.drawRect(QRectF(x + w * 0.34, board - h, w * 0.32, h * 0.42))
+            elif kind == "jar":
+                w, h = rng.uniform(20, 28), rng.uniform(24, 34)
+                painter.drawRoundedRect(QRectF(x, board - h, w, h), 7, 7)
+                painter.drawRect(QRectF(x + 3, board - h - 5, w - 6, 4))
+            elif kind == "box":
+                w, h = rng.uniform(26, 44), rng.uniform(18, 36)
+                painter.drawRect(QRectF(x, board - h, w, h * 0.28))
+                painter.drawRect(QRectF(x, board - h * 0.68, w, h * 0.68))
+            elif kind == "books":
+                w = 0
+                for _ in range(rng.randint(2, 5)):
+                    thick, h = rng.uniform(5, 9), rng.uniform(28, 44)
+                    painter.drawRect(QRectF(x + w, board - h, thick, h))
+                    w += thick + 1.5
+            else:
+                w = rng.uniform(10, 26)
+            x += w + rng.uniform(5, 12)
+        board += 92
+    painter.end()
+    return pix
+
+
 # --- Faces and items, from the pictures on this PC ---
 
 def _read_index(path: Path) -> dict:

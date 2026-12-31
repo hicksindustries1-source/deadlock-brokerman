@@ -47,7 +47,7 @@ from agent import (
 # Prefer PyQt6, while supporting common Qt6/Qt5 installations used on Windows.
 try:
     from PyQt6.QtCore import Qt, QPoint, QTimer, pyqtSignal, QObject, QPropertyAnimation, QEasingCurve
-    from PyQt6.QtGui import QPixmap, QPainter, QColor
+    from PyQt6.QtGui import QPainter, QColor
     from PyQt6.QtWidgets import (
         QApplication, QWidget, QVBoxLayout, QHBoxLayout,
         QLabel, QPushButton, QLineEdit, QGraphicsOpacityEffect
@@ -55,16 +55,13 @@ try:
     _WindowType = Qt.WindowType
     _WidgetAttribute = Qt.WidgetAttribute
     _EasingType = QEasingCurve.Type
-    _AspectRatio = Qt.AspectRatioMode.KeepAspectRatio
-    _AspectExpand = Qt.AspectRatioMode.KeepAspectRatioByExpanding
-    _Transform = Qt.TransformationMode.SmoothTransformation
     _AlignTop = Qt.AlignmentFlag.AlignTop
     _PlainText = Qt.TextFormat.PlainText
     _AntiAlias = QPainter.RenderHint.Antialiasing
 except ImportError:
     try:
         from PySide6.QtCore import Qt, QPoint, QTimer, Signal as pyqtSignal, QObject, QPropertyAnimation, QEasingCurve
-        from PySide6.QtGui import QPixmap, QPainter, QColor
+        from PySide6.QtGui import QPainter, QColor
         from PySide6.QtWidgets import (
             QApplication, QWidget, QVBoxLayout, QHBoxLayout,
             QLabel, QPushButton, QLineEdit, QGraphicsOpacityEffect
@@ -72,15 +69,12 @@ except ImportError:
         _WindowType = Qt.WindowType
         _WidgetAttribute = Qt.WidgetAttribute
         _EasingType = QEasingCurve.Type
-        _AspectRatio = Qt.AspectRatioMode.KeepAspectRatio
-        _AspectExpand = Qt.AspectRatioMode.KeepAspectRatioByExpanding
-        _Transform = Qt.TransformationMode.SmoothTransformation
         _AlignTop = Qt.AlignmentFlag.AlignTop
         _PlainText = Qt.TextFormat.PlainText
         _AntiAlias = QPainter.RenderHint.Antialiasing
     except ImportError:
         from PyQt5.QtCore import Qt, QPoint, QTimer, pyqtSignal, QObject, QPropertyAnimation, QEasingCurve
-        from PyQt5.QtGui import QPixmap, QPainter, QColor
+        from PyQt5.QtGui import QPainter, QColor
         from PyQt5.QtWidgets import (
             QApplication, QWidget, QVBoxLayout, QHBoxLayout,
             QLabel, QPushButton, QLineEdit, QGraphicsOpacityEffect
@@ -88,18 +82,11 @@ except ImportError:
         _WindowType = Qt
         _WidgetAttribute = Qt
         _EasingType = QEasingCurve
-        _AspectRatio = Qt.KeepAspectRatio
-        _AspectExpand = Qt.KeepAspectRatioByExpanding
-        _Transform = Qt.SmoothTransformation
         _AlignTop = Qt.AlignTop
         _PlainText = Qt.PlainText
         _AntiAlias = QPainter.Antialiasing
 
 import broker_style as style  # after Qt: it uses the binding loaded above
-
-ASSETS_DIR = Path(__file__).resolve().parent / "assets"
-SHOP_WATERMARK = ASSETS_DIR / "shop_watermark.jpg"
-BROKER_CUTOUT = ASSETS_DIR / "broker_cutout.jpg"
 
 TOAST_MAX_WORDS = 90  # fits counters for both lane enemies
 TOAST_MS_PER_WORD = 280
@@ -213,16 +200,7 @@ def _screen_area(near=None):
 
 
 class NoirPanel(QWidget):
-    """Panel that blends the desaturated Chinatown shop watermark smoothly behind the UI."""
-    def __init__(self, img_path: Path, parent=None):
-        super().__init__(parent)
-        self._bg_pix = QPixmap(str(img_path)) if img_path.exists() else QPixmap()
-        if not self._bg_pix.isNull():
-            img = self._bg_pix.toImage()
-            gray_fmt = img.Format.Format_Grayscale8 if hasattr(img, "Format") else 24
-            self._bg_pix = QPixmap.fromImage(img.convertToFormat(gray_fmt))
-        self._scaled = QPixmap()  # for the current panel size; it is repainted with every letter typed
-        self._scaled_for = None
+    """His shop: dark paper with the shelves at the back barely showing through."""
 
     def paintEvent(self, event):
         painter = QPainter(self)
@@ -231,19 +209,12 @@ class NoirPanel(QWidget):
         rect = self.rect()
         style.draw_paper(self, painter, seed=2)
 
-        # Subtle monochrome watermark stretched gently across the background
-        if not self._bg_pix.isNull():
-            painter.save()
-            painter.setOpacity(0.10)  # Tweak 0.05–0.20 to taste
-            painter.setClipRect(rect.adjusted(8, 8, -8, -8))  # inside the torn edge
-            if self._scaled_for != rect.size():
-                self._scaled_for = rect.size()
-                self._scaled = self._bg_pix.scaled(rect.size(), _AspectExpand, _Transform)
-            scaled = self._scaled
-            x = (rect.width() - scaled.width()) // 2
-            y = (rect.height() - scaled.height()) // 2
-            painter.drawPixmap(x, y, scaled)
-            painter.restore()
+        painter.save()
+        painter.setOpacity(0.05)  # Tweak 0.03 to 0.10 to taste
+        painter.setClipRect(rect.adjusted(8, 8, -8, -8))  # inside the torn edge
+        # Drawn once per screen height, so a growing panel only uncovers more of it.
+        painter.drawPixmap(0, 0, style.shelves(rect.width(), 1100, self.devicePixelRatioF()))
+        painter.restore()
 
         super().paintEvent(event)
 
@@ -277,12 +248,8 @@ class LoreToast(QWidget):
         card_row.setSpacing(12)
         card_row.setAlignment(_AlignTop)
 
-        if BROKER_CUTOUT.exists():
-            self.broker_pic = QLabel()
-            pix = QPixmap(str(BROKER_CUTOUT)).scaled(64, 64, _AspectRatio, _Transform)
-            self.broker_pic.setPixmap(pix)
-            self.broker_pic.setFixedSize(pix.size())
-            card_row.addWidget(self.broker_pic)
+        self.broker_pic = style.Portrait(64)
+        card_row.addWidget(self.broker_pic, 0, _AlignTop)
 
         text_col = QVBoxLayout()
         text_col.setSpacing(3)
@@ -412,7 +379,6 @@ class MatchupCard(QWidget):
         self._quick_html = ""
         self._about = None
         self._stage = "hidden"  # hidden -> quick -> full -> hidden
-        self._pic = None
 
         self.setWindowFlags(
             _WindowType.FramelessWindowHint
@@ -438,15 +404,9 @@ class MatchupCard(QWidget):
         self.head = QLabel("")
         self.head.setStyleSheet(style.text_css(17))
         self.head.setWordWrap(True)
-        self.head.setFixedWidth(text_w)
-        if BROKER_CUTOUT.exists():
-            pic = QLabel()
-            pix = QPixmap(str(BROKER_CUTOUT)).scaled(56, 56, _AspectRatio, _Transform)
-            pic.setPixmap(pix)
-            pic.setFixedSize(pix.size())
-            top_row.addWidget(pic)
-            self._pic = pic
-            self.head.setFixedWidth(text_w - pix.width() - 10)
+        self._pic = style.Portrait(56)
+        top_row.addWidget(self._pic)
+        self.head.setFixedWidth(text_w - self._pic.width() - 10)
         top_row.addWidget(self.head)
         self.body = QLabel("")
         self.body.setWordWrap(True)
@@ -607,8 +567,7 @@ class MatchupCard(QWidget):
         full = stage == "full"
         head, body = self._to_html(card) if full else ("", quick_html)
         self.head.setVisible(full)
-        if self._pic:
-            self._pic.setVisible(full)
+        self._pic.setVisible(full)
         room = _screen_area(self.anchor_widget.frameGeometry()).height()
         for size in (13, 12, 11):  # smaller letters only when a small screen would cut the card off
             self.body.setStyleSheet(style.text_css(size))
@@ -772,8 +731,8 @@ class BrokermanOverlay(QWidget):
         self.pill_btn = style.Tab("BROKERMAN • DEMO MATCH" if demo else "BROKERMAN")
         self.pill_btn.clicked.connect(self.toggle)
 
-        # --- Expanded Panel (blended monochrome watermark) ---
-        self.panel = NoirPanel(SHOP_WATERMARK)
+        # --- Expanded Panel (his shop) ---
+        self.panel = NoirPanel()
         self.panel.setObjectName("BrokerPanel")
         self.panel.setFixedWidth(340)
         self.panel.setStyleSheet("background: transparent; border: none;")
@@ -788,13 +747,7 @@ class BrokermanOverlay(QWidget):
         title.setSpacing(0)
         title.addWidget(style.Poster("THE", 15, style.CREAM, tilt=-3))
         title.addWidget(style.Poster("BROKERMAN", 31, tilt=-3))
-        self.header_pic = QLabel()
-        if BROKER_CUTOUT.exists():
-            pix = QPixmap(str(BROKER_CUTOUT)).scaled(54, 54, _AspectRatio, _Transform)
-            self.header_pic.setPixmap(pix)
-            self.header_pic.setFixedSize(pix.size())
-        else:
-            self.header_pic.hide()
+        self.header_pic = style.Portrait(54)
 
         close_btn = QPushButton("–")
         close_btn.setFixedSize(24, 24)
