@@ -28,8 +28,17 @@ ROWS = (
     ("voice", "Hears me when I talk", True, "broker_ears.json"),
 )
 SEASONS = ("date", "winter", "spring", "summer", "autumn", "off")  # what his shop looks like
+FIRST_VOLUME = 50  # of 100, his boops. 0 is silence
 _FIRST = {key: first for key, _, first, _ in ROWS}
 _chosen: dict = {}
+
+
+def _is_good(key: str, value) -> bool:
+    if key == "season":
+        return isinstance(value, str) and value in SEASONS
+    if key == "volume":
+        return type(value) is int and 0 <= value <= 100
+    return isinstance(value, bool)
 
 
 def _read() -> dict:
@@ -37,7 +46,7 @@ def _read() -> dict:
         saved = json.loads(SWITCHES_FILE.read_text(encoding="utf-8-sig"))
     except (OSError, ValueError, RecursionError):
         return {}
-    return {k: v for k, v in saved.items() if isinstance(v, bool) or (k == "season" and v in SEASONS)} if isinstance(saved, dict) else {}
+    return {k: v for k, v in saved.items() if _is_good(k, v)} if isinstance(saved, dict) else {}
 
 
 _chosen.update(_read())
@@ -61,6 +70,16 @@ def season() -> str:
 
 def pick_season(name: str, keep: bool = True):
     _chosen["season"] = name if name in SEASONS else "date"
+    _save(keep)
+
+
+def volume() -> int:
+    """0 to 100. Safe from any thread."""
+    return _chosen.get("volume", FIRST_VOLUME)
+
+
+def set_volume(value: int, keep: bool = True):
+    _chosen["volume"] = max(0, min(100, int(value)))
     _save(keep)
 
 

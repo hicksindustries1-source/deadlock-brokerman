@@ -47,6 +47,22 @@ launcher.get_pictures(print)
 assert launcher.look_at_log()[0] == launcher.NEEDED and launcher.look_at_words()[0] == launcher.OPTIONAL
 """
 subprocess.check_call([sys.executable, "-c", PIECES], cwd=APP)
+SOUND = """
+import sys, winsound, broker_sound
+wav = broker_sound.make_wav("Hey!", 0.2)
+assert wav[:4] == b"RIFF" and len(wav) > 10000, "his boop is empty"
+try:
+    broker_sound._play(wav)
+    heard = "played"
+except RuntimeError as e:  # a PC without speakers. Any other error is ours
+    heard = f"no speakers here: {e}"
+broker_sound._play = lambda wav: (_ for _ in ()).throw(RuntimeError("no speakers"))
+broker_sound.VOICE.say("Hey!")
+import time; time.sleep(1)
+assert broker_sound.VOICE._told and broker_sound.VOICE._thread.is_alive(), "no speakers must not end his voice"
+print(f"::notice::sound: {heard}", file=sys.stderr, flush=True)
+"""
+subprocess.run([sys.executable, "-c", SOUND], cwd=APP, check=True, timeout=60)
 before = shot("0-before")
 window = subprocess.Popen([sys.executable, str(APP / "launcher.py")])
 time.sleep(12)
