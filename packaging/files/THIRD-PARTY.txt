@@ -16,6 +16,7 @@ Fonts Piedra and Laila    SIL Open Font License 1.1 (assets/fonts)
 
 Downloaded only if you set up voice:
 sherpa-onnx and its GigaSpeech Zipformer model   Apache 2.0
+  (an unchanged copy of the model, from this project's own voice-model release)
 python-sounddevice with PortAudio                MIT
 
 Hero and item pictures are downloaded from the public deadlock-api.com on first start.

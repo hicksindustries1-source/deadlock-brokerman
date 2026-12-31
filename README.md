@@ -1,6 +1,6 @@
 # Deadlock Brokerman
 
-A free companion overlay for Deadlock. The Broker spots who you're up against and tells you what to do in one short order. Sell him intel, take his jobs, or bet on your own win.
+A free companion overlay for Deadlock. The Broker spots who you're up against and tells you what to do in one short order. Sell him intel, take his jobs, bet on your own win, or hold a key and talk to him.
 
 ![His card for a lane against Haze and Lash](docs/card.webp)
 
@@ -16,7 +16,7 @@ py -3.12 overlay.py --demo
 
 The second line fetches the hero and item pictures. The demo is a saved example match, so it works without the game. For a real match, add `-condebug` to Deadlock's launch options in Steam, play in borderless windowed, and start `overlay.py` without `--demo`.
 
-**Talking to him by microphone is unavailable to new users for now.** The speech model at its source has changed and no longer matches the version he was tested with, so `setup_voice.py` refuses it. If you set voice up earlier, it still works.
+To talk to him, run `py -3.12 setup_voice.py` once (about 85 MB). It gets the speech model from this repository's `voice-model` release, so it works for others once the repository is public.
 
 Players don't need any of this: `py -3.12 packaging/build_zip.py . out` builds one zip with everything inside.
 
@@ -39,11 +39,11 @@ Players don't need any of this: `py -3.12 packaging/build_zip.py . out` builds o
 | F6 | The next big fight. Again: the one after it. |
 | F8 | Open or close his shop. The X closes him. |
 | F10 | "The match starts now", if the timers have no clock. |
-| N | Hold to talk to him, if voice is already set up (see above). |
+| N | Hold to talk to him, once voice is set up. |
 
 ## What he reads
 
-The log file Deadlock writes with `-condebug`, your screen, and your microphone, if voice is set up, only while you hold the talk key. Speech becomes text on your PC. He doesn't touch the game's memory, doesn't change its files, and presses nothing for you.
+The log file Deadlock writes with `-condebug`, your screen, and your microphone only while you hold the talk key. Speech becomes text on your PC. He doesn't touch the game's memory, doesn't change its files, and presses nothing for you.
 
 He sends your Steam ID and hero to the public service deadlock-api.com to find your match, past games and published builds. The "Reads my past builds" switch in House rules stops the requests for past games and builds.
 
