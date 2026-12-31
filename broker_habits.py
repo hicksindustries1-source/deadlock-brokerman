@@ -22,6 +22,7 @@ HALF_LIFE_DAYS = 21.0     # an old game counts half after three weeks
 BUILD_WEIGHT = 0.4        # a build you published, next to a game you played yesterday (1.0)
 STANDARD_WEIGHT = 0.05    # only decides when nothing of yours fits
 YOURS_FROM_GAMES = 2      # games that must agree before he calls it your usual
+FIRST_ITEM_S = 120        # until here he names the part you can pay for
 PART_WINDOW_S = 240       # a part finished this soon is named by the item it becomes
 LONG_PAST = 0.6           # an item you usually own by 60% of the time played was skipped or never read
 
@@ -210,7 +211,12 @@ class Habits:
             return "", 0.0
         second, item = rest[0]
         for later, bigger in rest[1:4]:
-            soon = later is None or second is None or later - second <= PART_WINDOW_S
+            if later is None or second is None:  # a list without times: name the big one once it is in reach
+                soon = clock is not None and clock >= BIG_COUNTER_FROM.get(COST[bigger], (0,))[0]
+            else:
+                soon = later - second <= PART_WINDOW_S
+            if not have and clock is not None and clock < FIRST_ITEM_S and COST[bigger] > COST[item]:
+                soon = False  # the first Souls pay for the part, not for what it becomes
             if item in PARTS_OF[bigger] and soon:
                 item = bigger
         every = have | done

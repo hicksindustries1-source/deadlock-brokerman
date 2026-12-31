@@ -329,7 +329,8 @@ class ItemJudge:
         order = f"{have}{self._priced(best)}.{later}"
         why = f"{self.does(best)} {self._sold_to(me, best)}"
         wrong = "" if have else self._wrong_shelf(me, other)
-        return Verdict(order, wrong or self._sold_to(me, best) or self.does(best), best, other, why)
+        wrong = f"{other}? {wrong}" if wrong else ""  # it is about the one he turned down
+        return Verdict(order, wrong or (self._sold_to(me, best) if self.share(me, best) >= RARE else "") or self.does(best), best, other, why)
 
     def against(self, low: str, me: str, owned, clock) -> Verdict | None:
         """"They heal too much": the answer players of your hero really buy, at a price that fits the clock."""

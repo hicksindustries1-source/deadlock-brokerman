@@ -37,7 +37,7 @@ from broker_auto import AutoPilot
 from broker_habits import BuyAdvisor, Habits, PurchaseWatch, reason, speak
 from broker_manners import is_about_the_match, is_feeling
 from broker_mind import THINK_S, THINKING, ItemJudge, Tongue, is_chat
-from broker_deals import JOB_PAY, LOST_BET_S, RIFT_PAY, TAGS, BackRoom, answers_to, item_price, plan_from, read_tag
+from broker_deals import JOB_PAY, LOST_BET_S, RIFT_PAY, TAGS, ANYTIME, BackRoom, answers_to, item_price, plan_from, read_tag
 from agent import (
     GAME_DATA,
     MAP_SUBJECT,
@@ -51,7 +51,7 @@ from agent import (
 
 # Prefer PyQt6, while supporting common Qt6/Qt5 installations used on Windows.
 try:
-    from PyQt6.QtCore import Qt, QPoint, QTimer, pyqtSignal, QObject, QPropertyAnimation, QEasingCurve
+    from PyQt6.QtCore import Qt, QPoint, QRect, QTimer, pyqtSignal, QObject, QPropertyAnimation, QEasingCurve
     from PyQt6.QtGui import QPainter, QColor
     from PyQt6.QtWidgets import (
         QApplication, QWidget, QVBoxLayout, QHBoxLayout,
@@ -65,7 +65,7 @@ try:
     _AntiAlias = QPainter.RenderHint.Antialiasing
 except ImportError:
     try:
-        from PySide6.QtCore import Qt, QPoint, QTimer, Signal as pyqtSignal, QObject, QPropertyAnimation, QEasingCurve
+        from PySide6.QtCore import Qt, QPoint, QRect, QTimer, Signal as pyqtSignal, QObject, QPropertyAnimation, QEasingCurve
         from PySide6.QtGui import QPainter, QColor
         from PySide6.QtWidgets import (
             QApplication, QWidget, QVBoxLayout, QHBoxLayout,
@@ -78,7 +78,7 @@ except ImportError:
         _PlainText = Qt.TextFormat.PlainText
         _AntiAlias = QPainter.RenderHint.Antialiasing
     except ImportError:
-        from PyQt5.QtCore import Qt, QPoint, QTimer, pyqtSignal, QObject, QPropertyAnimation, QEasingCurve
+        from PyQt5.QtCore import Qt, QPoint, QRect, QTimer, pyqtSignal, QObject, QPropertyAnimation, QEasingCurve
         from PyQt5.QtGui import QPainter, QColor
         from PyQt5.QtWidgets import (
             QApplication, QWidget, QVBoxLayout, QHBoxLayout,
@@ -231,6 +231,12 @@ class NoirPanel(QWidget):
         painter.restore()
 
         super().paintEvent(event)
+
+
+def _map_area(screen) -> QRect:
+    """The minimap at the bottom right, at its usual size. Measured on a 1920x1080 screenshot."""
+    wide, tall = round(screen.height() * 0.385), round(screen.height() * 0.41)
+    return QRect(screen.right() - wide, screen.bottom() - tall, wide, tall)
 
 
 class LoreToast(QWidget):
@@ -389,7 +395,12 @@ class LoreToast(QWidget):
             return not any(place.intersects(area) for area in taken)
 
         spots = [_clamped(spot) for spot in spots]
+        cards = taken
+        taken = cards + [_map_area(screen)]
         free = next((spot for spot in spots if _is_free(spot)), None)
+        if free is None:  # better over the map than over a card
+            taken = cards
+            free = next((spot for spot in spots if _is_free(spot)), None)
         if free is None and corner:  # no room for all three: never cover the buttons
             taken = [corner]
             free = next((spot for spot in spots if _is_free(spot)), None)
@@ -633,6 +644,8 @@ class MatchupCard(QWidget):
                 x = geo.right() + 14
         else:
             x, y = geo.right() - self.width(), geo.bottom() + 14
+            if QRect(x, y, self.width(), self.height()).intersects(_map_area(screen)) and geo.left() - self.width() > screen.left() + 14:
+                x, y = min(geo.left(), _map_area(screen).left()) - self.width() - 14, geo.top()  # the full play is tall: beside him, off the map
         x = max(screen.left(), min(x, screen.right() - self.width()))
         y = max(screen.top(), min(y, screen.bottom() - self.height()))
         self.move(x, y)
@@ -2082,10 +2095,33 @@ class BrokermanOverlay(QWidget):
         threading.Thread(target=_worker, daemon=True).start()
         return False  # the line stays in the box until he has paid for it
 
+    def _tell_last_match(self):
+        """"How did I do last game?" Only what the public match history says."""
+        account = "" if self.demo else self.steam32_id
+
+        def _worker():
+            says = "Nobody's told me about it yet."
+            try:
+                found = [m for m in (get_steam_match_history(account, limit=5) if account else []) if isinstance(m, dict)]
+                if found:
+                    last = max(found, key=lambda m: m.get("start_time") or 0)
+                    hero = load_hero_id_map().get(int(last["hero_id"]), "")
+                    won = last["match_result"] == last["player_team"]
+                    says = (
+                        f"{'Won' if won else 'Lost'} it{f' on {hero}' if hero else ''}. "
+                        + ", ".join(f"{n} {what}{'' if n == 1 else 's'}" for what, n in (
+                            (what, int(last[f"player_{what}s"])) for what in ("kill", "death", "assist"))) + "."
+                    )
+            except (KeyError, TypeError, ValueError) as e:
+                print(f"[overlay] The match history looked different than expected: {e!r}", flush=True)
+            self.bridge.trigger_toast.emit("LAST I HEARD", says)
+
+        threading.Thread(target=_worker, daemon=True).start()
+
     def _answer_plainly(self, wanted: str) -> bool:
         """Short match questions that name nobody: who to watch, what to level, where to go."""
         room = self.back_room
-        if not wanted or not (self._teams or self.demo):
+        if not wanted or not (self._teams or self.demo or wanted in ANYTIME):
             return False
         self._stop_thinking()
         if wanted == "hush":
@@ -2095,6 +2131,10 @@ class BrokermanOverlay(QWidget):
         elif wanted == "again":
             if not self.toast.say_again():
                 self.toast.show_insight("THE BROKER", room.say("lost"))
+        elif wanted == "last":
+            self._tell_last_match()
+        elif wanted == "rules" and self.is_expanded:
+            self.open_rules()
         elif wanted == "ask":
             self.matchup_card.dismiss()
             self.show_matchup_card(room.dangerous()[:2] or None)

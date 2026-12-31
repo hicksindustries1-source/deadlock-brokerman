@@ -12,6 +12,7 @@ from pathlib import Path
 
 import agent
 import fight_calls
+from broker_habits import with_parts
 from broker_manners import Manners
 from live_api import write_json
 
@@ -35,6 +36,8 @@ MID_STAGE_S = 540
 LATE_STAGE_S = 1200
 GEAR_KNOWN_S = 240      # with no item seen by now, he cannot tell what you own
 
+# Plain questions he also answers when no match is on.
+ANYTIME = {"last", "self", "real", "ears", "rules", "again", "purse", "skills", "thanks"}
 # What a tap means: (words on the button, words next to the name)
 TAGS = {
     "got_me": ("Got me", "got you"),
@@ -55,6 +58,11 @@ FALLBACK_LINES = {
     "heard": "Heard that one. Bring me something new.",
     "shut": "Shutter's down. Bring me intel first.",
     "short": "You're short on Souls. Sell me something.",
+    "self": "The Broker. Good stock, no receipts.",
+    "real": "A program on your PC. The tips are real, though.",
+    "ears": "Loud and clear.",
+    "skills": "Heroes, items, fights, your last game. Just ask.",
+    "rules": "That's under House rules, in my shop.",
 }
 
 _INTENTS = (
@@ -69,6 +77,11 @@ _INTENTS = (
 )
 # Things people blurt out mid match that no hero or item name gives away: what they want from him.
 _PLAIN = (
+    ("last", r"\b(?:last|previous) (?:game|match)\b"),
+    ("self", r"^(?:who|what) are you$"),
+    ("real", r"\bare you (?:an? )?(?:real|human|person|ai|bot|robot|program)\b"),
+    ("ears", r"^(?:can|do) you hear me\b|^(?:testing|test|mic check)\b"),
+    ("rules", r"\b(?:turn|switch) (?:off|on|it off|them off|that off)\b|\bsettings?\b|\bhouse rules\b"),
     ("hush", r"^(?:please |just )?(?:shut up|be quiet|quiet|hush|silence|stop talking|not now)\b"),
     ("again", r"^(?:please )?(?:again|repeat|come again|say again|say (?:that|it) again|repeat (?:that|it)|what did you (?:just )?say|what was that)\b"),
     ("ask", r"\b(?:who(?:'?s| is| do| should)?|which)\b.*\b(?:focus|target|threat|dangerous|scariest|kill first|worry|watch out|look out)\b"),
@@ -80,7 +93,7 @@ _PLAIN = (
     ("fight", r"\bshould (?:i|we) (?:push|farm|roam|rotate|group|gank|split)\b"),
     ("buffs", r"^(?:(?:when|where)\b.*\b)?(?:bridge )?buffs?$|\bwhen\b.*\bbuffs?\b"),
     ("purse", r"\bhow (?:much|many) (?:souls|heat)\b"),
-    ("lost", r"\bwhat (?:can|do) you do\b|\bwhat can i (?:ask|say)\b"),
+    ("skills", r"\bwhat (?:can|do) you do\b|\bwhat can i (?:ask|say)\b"),
     ("thanks", r"^(?:good game|gg|gg wp|nice|great|perfect|good call|good job|well done|that worked)$"),
 )
 _QUESTION = re.compile(
@@ -159,9 +172,11 @@ def answers_to(foe: str, me: str, owned=(), clock=None) -> list[str]:
     if not data:
         return ["Play around their cooldowns."]
     rich = clock is not None and clock >= fight_calls.BIG_ITEM_FROM_S
-    orders = []
+    orders, have = [], with_parts(owned)
     for item, order in data["items"]:
         cost = fight_calls.DATA["items"][item]
+        if item in have and not (item in owned and item in fight_calls.DATA["active_items"]):
+            continue  # it works by itself, there is nothing left to do about it
         if not fight_calls.suits(me, item) or (cost >= fight_calls.BIG_ITEM_COST and not rich):
             continue
         orders.append(order if item in owned else order.replace(item, f"{item} ({cost})", 1))
