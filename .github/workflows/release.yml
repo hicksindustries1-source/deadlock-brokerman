@@ -48,6 +48,10 @@ jobs:
         timeout-minutes: 6
         shell: pwsh
         run: test/Deadlock-Brokerman/python/python.exe packaging/front_test.py test/Deadlock-Brokerman
+      - name: His Heat, and a place with a name
+        timeout-minutes: 3
+        shell: pwsh
+        run: test/Deadlock-Brokerman/python/python.exe packaging/heat_test.py test/Deadlock-Brokerman
       - name: From a folder with foreign letters, a locked one, and beside another Python
         timeout-minutes: 12
         shell: pwsh

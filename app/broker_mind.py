@@ -428,6 +428,10 @@ _ABOUT_YOU = re.compile(r"\b(?:i|i'm|my|me|mine|we|our|us|president|mayor|govern
 _WANTS_TO_KNOW = re.compile(
     r"(?:(?:hey|so|and|but|ok|okay|well|broker|do you know|can you tell me|tell me) )*(?:what\S*|who\S*|where\S*|when\S*|which|why|how|is|are|was|were|did|does|do|can|name|explain|recommend)\b",
     re.IGNORECASE)
+# He may make up a shop or a street corner, as long as you asked for one.
+_ASKS_PLACE = re.compile(
+    r"\b(?:where (?:can|do|should|could) i|recommend|suggest|know (?:a|any)|name (?:a|me a|one)|looking for|best|favou?rite|good|most expensive|cheapest)\b.*\b(?:shops?|stores?|places?|spots?|bars?|clubs?|caf[eé]s?|"
+    r"restaurants?|diners?|hotels?|barbers?|tailors?|doctors?|artists?|streets?|parks?|corners?|theat(?:er|re)s?|gyms?|salons?|florists?|plumbers?|mechanics?|lawyers?|teachers?|neighbou?rhoods?|in (?:new york|the city|town))\b", re.IGNORECASE)
 _EVERYDAY_NAMES = set("""monday tuesday wednesday thursday friday saturday sunday january february march april may june july august september
     october november december christmas halloween easter thanksgiving new york manhattan brooklyn bronx queens harlem city street avenue
     america american english italian french irish chinese mexican german russian greek i'd god jesus lord hell heaven knicks yankees mother""".split())
@@ -550,7 +554,8 @@ class Tongue:
                 "said, in one or two short sentences, 22 words at most. Plain facts that everybody knows you may state. Have an opinion. "
                 "Be dry and funny, like a person across a counter: no lists, no stage directions, no quotation marks.\n"
                 "Don't dodge, and don't turn it into a sale. Never make up facts about Deadlock's people, items, prices or fights. "
-                "Never invent the name of a person or a place. Never guess whether the customer is a man or a woman. If nobody could know it, say so in your own way."
+                "Asked for a shop, a place or somebody in the city, make one up that fits this haunted New York and say its name; never a real "
+                "business. Otherwise never invent a name. Never guess whether the customer is a man or a woman. If nobody could know it, say so in your own way."
                 + about
             )
         return start + (
@@ -566,7 +571,7 @@ class Tongue:
         Blocks until the model has answered. "" when it failed or said something he cannot vouch for.
         loose: it is about the world outside the game, so ordinary names and numbers are fine.
         """
-        if loose and (_ABOUT_YOU.search(text) or _ABOUT_HIM.search(text) or not _WANTS_TO_KNOW.match(text)):
+        if loose and not _ASKS_PLACE.search(text) and (_ABOUT_YOU.search(text) or _ABOUT_HIM.search(text) or not _WANTS_TO_KNOW.match(text)):
             loose = "some"
         messages = [{"role": "system", "content": self.persona(me, call, tone, facts, loose)}]
         for you, him in self.recent():

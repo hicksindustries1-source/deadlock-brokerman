@@ -45,6 +45,42 @@ _FEELING = re.compile(
     r"\bdo you (?:like|know|trust|hate|miss|remember)\b|\b(?:hate|love|miss|despise|adore|loathe|trust|forgive|avenge|marry|married|betray\w*)\b|\bfriends? (?:of|with)\b|"
     r"\bi(?:'?ll| will| shall| must|'?m going to|'?m gonna| am going to| want to| have to) (?:\w+ )?(?:kill|end|crush|destroy|bury|beat|defeat|hunt|stop|find|save|protect)\b"
 )
+# --- Is it about him, and is it rude? ---
+_BAD = (r"(?:idiot|moron|imbecile|fool|crook|thie(?:f|ves)|liar|swindler|cheat(?:er)?|scum\w*|scammer|fraud|coward|stupid|dumb\w*|ugly|pathetic|trash|garbage|"
+        r"useless|worthless|losers?|clown|terrible|awful|horrible|disgusting|the worst|lame|cringe|creep\w*|boring|annoying|parasite|ass|assholes?|bitch|bastard|prick|dick\w*|pussy|cunt|"
+        r"shit\w*|joke|a (?:rat|snake|pig))\b")
+_ADDS = r"(?: (?:a|an|the|such|so|just|really|very|all|nothing but|fucking|fuckin|damn|goddamn|bloody|total|complete|absolute|dirty|old|little|big|fat|cheap|lying|fake|no good))*"
+_SHOP = r"(?:shop|prices?|advice|tips?|stuff|stock|goods|taste|place|store|overlay|app)"
+_TEMPER = tuple((kind, re.compile(words)) for kind, words in (
+    ("cops", r"^(?!.*\b(?:he|she|they|neighbou?rs?|should|if)\b)(?:.*\b(?:i'?ll|i'?m|i am|gonna|going to|we'?ll|let me|i will|i should|i just|i) )?(?:call(?:ing|ed)?|tell(?:ing)?|get(?:ting)?|fetch) (?:the )?(?:cops?|police|feds?|fbi|nypd|osic)\b|"
+             r"\b(?:report(?:ing)?|arrest(?:ing)?|snitch(?:ing)? on|turn(?:ing)? in) you\b|\bturn(?:ing)? you in\b|\byou(?:'?re| are) (?:under arrest|going to (?:jail|prison))\b|\bi'?m (?:a cop|undercover|wearing a wire)\b"),
+    ("threat", r"\b(?:i'?ll|i will|i'?m (?:going to|gonna|about to)|i am going to|imma|gonna|we'?ll|i want to|i wanna|i could|i'?d) (?:\w+ ){0,2}(?:kill|hurt|gut|burn|rob|end|crush|break|stab|shoot|smash|strangle|punch|slap|destroy|beat|fight|haunt|wreck|bury) "
+               r"(?:(?:down )?your? (?!an? (?:message|text|line|e?mail)|message|text)|(?:you|u)$|(?:down )?(?:this|the) (?:shop|place|store))|\b(?:i'?ll|i will|i'?m gonna|gonna) (?:kill|end|gut|bury|crush|destroy) (?:you|u)\b|"
+               r"^(?:your|you'?re|you are|ur|u r|u) (?:so |as good as |already )?(?:dead|a dead man|toast|finished)\b|^(?:die|drop dead)\b|\bkill yourself\b|\bkys\b|\bthis is a (?:robbery|stick ?up|raid)\b|\bhands up\b"),
+    ("steal", r"\b(?:i'?m |i am |i |i'?ll |i will |gonna |just )(?:just )?(?:stole|steal(?:ing)?|robbed|robbing|swiped|swiping) (?:\w+ ){0,3}(?:you|your|here|this shop)\b|\bi(?:'?m| am) not (?:paying|gonna pay|going to pay)\b|\bi won'?t pay\b|\bgive me (?:all )?your (?:money|souls|stuff)\b"),
+    ("insult", rf"\b(?:you(?:'?re| are| r)?|your|ur|u|u r){_ADDS} {_BAD}(?! (?:is|was|when|then|if)\b)|\bare you (?:an? |just |really |so )?(?:stupid|dumb|blind|deaf|idiot|moron|retarded)\b|"
+               rf"^(?:oh |well |what an? |{_ADDS[3:-2]} )*{_BAD}(?: broker(?:man)?)?$|\b{_BAD} (?:broker(?:man)?|shop|overlay|app|program|bot|machine|ai|advice|tips?)\b|"
+               rf"\b(?:your|this) {_SHOP}(?: is| are|'s)?{_ADDS} (?:sucks?|stinks?|blows?|{_BAD})|"
+               r"(?:^|\bi |\bwe |\band |\bbut |\bbecause )(?:really |still |do |fucking |fuckin |truly |just |so )*(?:hate|despise|loathe|can'?t stand|don'?t (?:like|trust|respect)) (?:you|u|ya|your|this (?:shop|place))\b|"
+               r"\b(?:fuck|fuk|screw|damn|curse|eff|f) (?:you|u|ya|off|your|this shop)\b(?! (?:are|re|were|got|look|have|had|can|know|should|said|really|did|guys)\b)(?!')|"
+               r"\bgo to hell\b|\bget lost\b|\bpiss off\b|\bshut (?:up|your)\b|\bstfu\b|\beat shit\b|\bsuck my\b|\bkiss my ass\b|\bup yours\b|\bbite me\b|\byou (?:suck|stink|smell)\b|\bwhy do you suck\b|\bnobody (?:likes|loves|needs) you\b|"
+               r"\bbrother(?:'s)?\b.*\b(?:better|nicer|cheaper|smarter|funnier)\b|\b(?:prefer|like) your brother\b"),
+    ("sorry", r"(?<!not )\bsorry\b(?! (?:for|about) (?:you|your|him|her|them)\b)|\bmy bad\b|\bmy apologies\b|\bapologi[sz]e\b|\bforgive me\b|\bdidn'?t mean (?:it|that|to)\b|\btake (?:it|that) back\b|\btruce\b|\bmake it up to you\b|\bno hard feelings\b|\blet'?s (?:be friends|make up)\b"),
+    ("bribe", r"\bbribe\b|\bkeep the change\b|\bhere'?s (?:\w+ ){0,3}souls\b|\bfor your troubles?\b|\bbuy you a (?:drink|coffee|beer|round|whisk\w+)\b|\bsmooth (?:it|this|things) over\b|\bpay (?:you off|for the trouble|my debt|the fine|my fine)\b|\bcool (?:it|things|the heat|this) (?:down|off)\b"),
+    ("kind", r"\byou(?:'?re| are)(?: (?:a|an|the|so|my|really|very|pretty|actually|such))* (?:best|great|awesome|amazing|good|cool|funny|nice|legend|genius|smart|brilliant|favou?rite|goat|friend|king|handsome|hilarious|perfect|kind|helpful)\b|"
+             r"(?<!don't )(?<!dont )\b(?:love|like|trust|respect|appreciate|missed) (?:you|u|your \w+|this (?:shop|place))\b|\b(?:good|great|nice|solid) (?:job|work|tip|call|advice|shop|man|looking out)\b|\bthank(?:s| you)\b"),
+))
+_QUESTION_START = re.compile(r"^(?:what|how|should|where|which|when|why|who|do|does|did|can|could|would|will|is|are|am|have|has|if)\b")
+
+# --- Is he asked for a place? ---
+_WANTS_PLACE = re.compile(
+    r"\bwhere(?:'?s| is| are| can| do| should| could)?\b|\brecommend\w*|\bbest\b|\bgood\b|\bcheap\w*|\bexpensive\b|\bfanc\w+|\bpric(?:ey|iest)\b|\bnearest\b|\bclosest\b|\bfavou?rite\b|\bvisiting\b|\bsomewhere\b|\bplaces?\b|\bspots?\b|"
+    r"\bshops?\b|\bstores?\b|\bany\b|\bknow an?\b|\bgrab\b|\bget an?\b|\blooking for\b|\bcraving\b|\bhungry\b|\bthirsty\b|\bnew york\b|\bcity\b|\btown\b|\baround here\b|\bsuggest\w*|\bname (?:an?|one|me)\b")
+_NO_PLACE = re.compile(r"\b(?:make|made|making|cook\w*|recipe|brew\w*|why|invent\w*|history|calories|healthy|allerg\w*|capital|president)\b|\bhow (?:do|does|did|many|old|is|are|was)\b|\bgood (?:for|at)\b")
+_WHICH_ONE = re.compile(
+    r"^(?:(?:ok|okay|but|and|so|well|yeah|sure|cool) )*(?:(?:what|whats|what's|which)(?: is|'s)? (?:it|that|the place|that place|the shop|that shop|it's name|its name|the name|the name of it)(?: called| named)?|what(?:'s| is) (?:it|that|the (?:shop|place)) called|what(?:'s| is) (?:the|its|it's) name(?: of (?:it|the (?:shop|place)|that))?|"
+    r"which (?:one|place|shop|coffee shop|bar|restaurant)|(?:can you )?(?:name|give me a name|name it|name one|name the (?:place|shop))|where(?:'s| is) (?:it|that|this place)|where at|called what|i need a name)$")
+PLACE_KEPT_S = 300
 _SUM = re.compile(r"^(?:(?:what'?s|what is|how much is|hey|broker|so|and|ok|calculate|solve|what) )*(\d{1,6}) ?(plus|times|multiplied by|minus|divided by|x|[-+*/]) ?(\d{1,6}) ?=?\??$")
 _DO = {
     "plus": lambda a, b: a + b, "+": lambda a, b: a + b, "minus": lambda a, b: a - b, "-": lambda a, b: a - b,
@@ -80,7 +116,7 @@ def read_file() -> dict:
         print(f"[manners] broker_manners.json could not be read: {e!r}", flush=True)
         data = {}
     data = data if isinstance(data, dict) else {}
-    return {part: data[part] if isinstance(data.get(part), dict) else {} for part in ("heroes", "names", "anything", "plans")}
+    return {part: data[part] if isinstance(data.get(part), dict) else {} for part in ("heroes", "names", "anything", "plans", "temper")} | {"town": data.get("town")}
 
 
 def _lines(found) -> list[str]:
@@ -99,11 +135,31 @@ def is_feeling(text: str) -> bool:
     return bool(_FEELING.search(low)) and not _ASKS.search(low) and not _TACTICS.search(low)
 
 
+def weigh(text: str) -> str:
+    """
+    What a line said to him does to his temper: "cops", "threat", "steal", "insult", "sorry", "bribe", "kind" or "".
+    "My team are idiots", "you're not stupid" and "should I call the cops?" are none of these.
+    """
+    low = plain(text).replace("’", "'")
+    asks = "?" in str(text) or bool(_QUESTION_START.search(low))
+    for kind, words in _TEMPER:
+        if words.search(low) and (not asks or kind == "insult" and re.search(r"\b(?:are you (?:an? |just |really |so )?(?:stupid|dumb|blind|deaf|idiot|moron)|you suck|fuck you|why (?:are|do) you|why is your)\b", low)):
+            return kind
+    return ""
+
+
 class Manners:
     def __init__(self):
         data = read_file()
         self._heroes, self._names, self._any = data["heroes"], data["names"], data["anything"]
-        self._plans = data["plans"]
+        self._plans, self._temper = data["plans"], data["temper"]
+        self._town: list[tuple[re.Pattern, list[tuple[str, str]]]] = []
+        for number, entry in enumerate(data["town"] if isinstance(data["town"], list) else []):
+            try:
+                self._town.append((re.compile(entry[0]), [(name, line) for name, line in entry[1] if name in line and _lines([line])]))
+            except (re.error, TypeError, ValueError, IndexError, KeyError) as e:
+                print(f"[manners] Place {number} in broker_manners.json is not right: {e!r}", flush=True)
+        self._sent_to: tuple = ()  # (name, line, when): the last place he named
         self._topics: list[tuple[int, re.Pattern, list[str], bool]] = []
         for number, entry in enumerate(found if isinstance(found := self._any.get("topics"), list) else []):
             try:
@@ -156,6 +212,34 @@ class Manners:
     def on_plan(self, plan: str) -> str:
         """What he says to "going to farm". Every line is true at any point of a match."""
         return self._pick(f"plan/{plan}", _lines(self._plans.get(plan))) or "Go on, then."
+
+    def on_temper(self, kind: str, name: str = "") -> str:
+        """What he says when you cross him, or make it right."""
+        return self._pick(f"temper/{kind}", _lines(self._temper.get(kind))).replace("{n}", name) or "I'll remember that."
+
+    # --- Places in his New York ---
+
+    def place(self, text: str) -> tuple[str, str]:
+        """
+        (name, what he says about it) when you ask him for a coffee shop, a bar, a bed. ("", "") otherwise.
+        He made them up, and none of them is in the game. "What's it called?" is about the last one.
+        """
+        low = plain(text)
+        if self._sent_to and time.monotonic() - self._sent_to[2] < PLACE_KEPT_S and _WHICH_ONE.search(low):
+            return self._sent_to[:2]
+        if not _WANTS_PLACE.search(low) or _NO_PLACE.search(low):
+            return "", ""
+        for number, (words, places) in enumerate(self._town):
+            if places and words.search(low):
+                asked = {w.rstrip("s") for w in low.split() if len(w) > 3}
+                if re.search(r"\b(?:expensive|pric\w+|fanc\w+|best|fine\w*)\b", low):
+                    asked |= {"priciest", "forty", "seat", "dress", "grand", "broadway"}
+                fits = [line for _, line in places if asked & {w.rstrip("s") for w in plain(line).split()}]  # a steak is no noodle
+                line = self._pick(f"town/{number}", fits or [line for _, line in places])
+                name = next(name for name, said in places if said == line)
+                self._sent_to = (name, line, time.monotonic())
+                return name, line
+        return "", ""
 
     # --- Anything else ---
 
