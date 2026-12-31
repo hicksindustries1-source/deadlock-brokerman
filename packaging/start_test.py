@@ -106,7 +106,7 @@ def icons():
     assert count > 100, count
     return count
 def words():
-    if e.missing(): return f"skipped, no {e.missing()}"
+    launcher.get_words(lambda words: None)
     said = e.ENGINE.chat([{"role": "user", "content": "What is the capital of France? One sentence."}], 120)
     e.ENGINE.close()
     assert "paris" in said.lower(), said
@@ -117,6 +117,7 @@ step("pictures", pictures)
 step("faces", faces)
 step("icons", icons)
 step("speech", lambda: broker_ears.Speech().words(numpy.zeros(16000, dtype=numpy.float32)))
+step("microphone part", lambda: len(__import__("sounddevice").query_hostapis()))
 step("shortcut", lambda: __import__("broker_mark").make_shortcut(l.BASE_DIR.parent).is_file())
 step("words", words)
 """
@@ -164,7 +165,7 @@ def locked() -> bool:
 
 
 try:
-    fine = again(int(sys.argv[3])) if MODE == "again" else names() if MODE == "names" else locked()
+    fine = again(int(sys.argv[3])) if MODE == "again" else names() & again(1) if MODE == "names" else locked()
 except Exception as error:
     fine = False
     said.append(repr(error))

@@ -31,8 +31,12 @@ jobs:
         shell: pwsh
         run: |
           Expand-Archive out/Deadlock-Brokerman-Windows.zip test
-          $said = test/Deadlock-Brokerman/python/python.exe packaging/smoke_test.py test/Deadlock-Brokerman shots 2>&1 | Out-String
-          $code = $LASTEXITCODE
+          # Into a file, not a pipe: what the test starts keeps a pipe open, and PowerShell would wait for that forever.
+          $test = Start-Process test/Deadlock-Brokerman/python/python.exe "packaging/smoke_test.py test/Deadlock-Brokerman shots" -NoNewWindow -PassThru -RedirectStandardOutput said.txt -RedirectStandardError wrong.txt
+          $test.Handle | Out-Null
+          $test.WaitForExit()
+          $code = $test.ExitCode
+          $said = (Get-Content said.txt, wrong.txt -Encoding utf8) -join "`n"
           $said
           if ($code) { "::error::" + ($said.Substring([Math]::Max(0, $said.Length - 1500)) -replace "`r?`n", "%0A") }
           exit $code

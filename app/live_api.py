@@ -427,6 +427,17 @@ def _read_picture(path: Path) -> Optional[np.ndarray]:
         return None
 
 
+def plain_path(path: Path) -> str:
+    """
+    For Tesseract and the speech part, which cannot open a path with letters such as \u0142 or \u00e9 on Windows, and the
+    second one even ends the whole program over it. From inside his own folder the rest of the path is plain.
+    """
+    if str(path).isascii():
+        return str(path)
+    os.chdir(BASE_DIR)
+    return os.path.relpath(path, BASE_DIR)
+
+
 def write_picture(path: Path, picture: np.ndarray):
     """The same for writing."""
     done, raw = cv2.imencode(Path(path).suffix, picture)
@@ -963,7 +974,7 @@ def read_text(picture) -> str:
         import tesserocr
     except ImportError:
         return pytesseract.image_to_string(picture, config="--psm 6")
-    with tesserocr.PyTessBaseAPI(path=str(BASE_DIR / "tessdata"), lang="eng", psm=6) as reader:
+    with tesserocr.PyTessBaseAPI(path=plain_path(BASE_DIR / "tessdata"), lang="eng", psm=6) as reader:
         reader.SetImage(picture)
         return reader.GetUTF8Text()
 
