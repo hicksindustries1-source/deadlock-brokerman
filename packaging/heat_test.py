@@ -167,9 +167,10 @@ if MODE in ("cold", "model"):
     room._pay(heat=5)
     for words in ("any news", "how are you today"):
         title, cold = answer(words, limit)
-        assert title == "HOSTILE" and not overlay.FRIENDLY.search(cold), f"{words!r} at Heat 5: {title}: {cold}"
+        is_his = cold in room.manners._temper["enemy"]  # a written line may say "say sorry"
+        assert title == "HOSTILE" and (is_his or not overlay.FRIENDLY.search(cold)), f"{words!r} at Heat 5: {title}: {cold}"
+        assert MODE == "model" or is_his, f"not one of his hostile lines: {cold}"
         note(f"{words!r} at Heat 5: {title}: {cold}")
-    assert MODE == "model" or cold in room.manners._temper["enemy"], f"not one of his hostile lines: {cold}"
     note(f"at Heat 0: {warm}")
     him.tongue.close()
     os._exit(0)
