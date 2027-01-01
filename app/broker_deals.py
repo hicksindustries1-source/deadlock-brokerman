@@ -317,7 +317,7 @@ class BackRoom:
         self._practice_stash = dict(stash)
 
     def _read_book(self) -> dict:
-        empty = {"rivals": {}, "bet": {}, "job": {}, "last_seen": 0.0, "bond": BOND_START, "lock": {}, "locks": []}
+        empty = {"rivals": {}, "bet": {}, "job": {}, "jobs": [], "last_seen": 0.0, "bond": BOND_START, "lock": {}, "locks": []}
         if self.practice:
             return empty
         try:
@@ -351,6 +351,7 @@ class BackRoom:
             book["bet"] = {}
         if not isinstance(job.get("item"), str):
             book["job"] = {}
+        book["jobs"] = [item for item in book["jobs"] if isinstance(item, str)][:20]
         return book
 
     def _save_book(self):
@@ -377,7 +378,7 @@ class BackRoom:
     def new_match(self, match_id: str):
         self.match_id = match_id
         if match_id and self.book["job"].get("match_id") not in (match_id, "?"):
-            self.book["job"] = {}  # left over from a match he never saw end
+            self.book["job"], self.book["jobs"] = {}, []  # left over from a match he never saw end
         self.marks: dict[str, set[str]] = {}
         self.taps: dict[tuple[str, str], int] = {}
         self.sold: dict[str, list[str]] = {}  # hero -> dirt already bought this match
@@ -386,7 +387,7 @@ class BackRoom:
 
     def match_over(self) -> dict:
         """A finished match cools the street by one, and an unfinished job lapses for nothing."""
-        self.book["job"] = {}
+        self.book["job"], self.book["jobs"] = {}, []
         self.book["last_seen"] = time.time()
         self._left_at = time.monotonic()
         self.warm(1)
@@ -837,7 +838,10 @@ class BackRoom:
         return f"Dirt on {foe}", page[1], self._pay(-price, int(self.heat() < DEALS_HEAT_TO), tips_bought=1)
 
     def take_job(self, item: str, auto: bool = False) -> tuple[str, list[str]]:
-        """auto: he gave it out himself, so the next one may replace it."""
+        """auto: he gave it out himself, so the next one may replace it. What he promised for the old one still counts."""
+        before = self.book["job"]
+        if before.get("item") not in (None, item, *self.book["jobs"]):
+            self.book["jobs"].append(before["item"])
         self.book["job"] = {"item": item, "match_id": self.match_id, "auto": auto}
         self._save_book()
         cost = item_price(item)
@@ -845,10 +849,12 @@ class BackRoom:
 
     def check_job(self, items) -> tuple[str, dict] | None:
         """(item, stash) when the job's item was just seen on you."""
-        item = self.book["job"].get("item")
-        if not item or item not in items:
+        item = next((x for x in (self.book["job"].get("item"), *self.book["jobs"]) if x and x in items), "")
+        if not item:
             return None
-        self.book["job"] = {}
+        if item == self.book["job"].get("item"):
+            self.book["job"] = {}
+        self.book["jobs"] = [x for x in self.book["jobs"] if x != item]
         self.warm(3)
         return item, self._pay(JOB_PAY, -1)
 

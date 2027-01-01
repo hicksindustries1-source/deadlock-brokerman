@@ -29,6 +29,7 @@ EARLY_S = 600           # before this he does not send you for a 3200 item
 COUNT = ("no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen",
          "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty")
 ALIKE = 0.86            # how close a misheard item name has to be
+SOUNDS_ALIKE = 0.72     # the same by ear: "militarge" is Melee Charge. Ordinary words reach 0.59
 
 # What players call them, besides the full name.
 NICKNAMES = {
@@ -81,7 +82,10 @@ _WEIGH = re.compile(
 _TOLD = re.compile(r"\b(?:has|have|had|got|gets|bought|buys|building|builds|built|uses|used|rushed|rushing|running|finished|owns|stops|counters)\b")
 _MINE = re.compile(r"\b(?:i|i'm|i've|i'll|i'd|me|my|we|we're)\b")
 _THAT = re.compile(r"\b(?:it|that|this|that one|this one)\b")
-_ABOUT_IT = re.compile(r"\b(?:good|better|best|worth|buy|get|need|does|do|cost|costs|much|instead|work|works|help|helps|useful|early|late|now|against|vs|first)\b")
+_ABOUT_IT = re.compile(r"\b(?:good|better|best|worth|buy|get|need|does|do|cost|costs|much|instead|work|works|buying|getting|help|helps|useful|early|late|now|against|vs|first)\b")
+_REFUSES = re.compile(r"\b(?:not|never|won't|wont|don't|dont|ain't|isn't) (?:\w+ ){0,2}?(?:buy\w*|get\w*|want\w*|need\w*|tak\w+)\b|\bskip(?:ping)?\b|\bforget (?:about )?\b|^no\b|\bno thanks\b")
+_ASKS = re.compile(r"\?|\b(?:should|shall|why|what|how|when|which|would|could|can|do i|am i|is|are|if|sure)\b")
+_AFTER_BUY = re.compile(r"\b(?:buy|buying|bought|get|getting|got|take|taking|skip|skipping|want|need|sell|selling|build|building) (?:a |an |the |my |some |that |this )?(.+)$")
 _WHY = re.compile(r"^(?:(?:but|and|ok|okay|so|wait|no|really|huh) )?(?:why|how come|how so|what for|are you sure|you sure|says who|explain|really)\b")
 _EFFECT = re.compile(r"\bwhat(?:'?s| is| does| do)\b.*\b(?:do|for|does)\b|\bhow does\b.*\bwork\b|\bwhat is\b")
 _COST = re.compile(r"\bhow much\b|\bcosts?\b|\bprice\b")
@@ -107,6 +111,15 @@ def _read_items() -> dict:
     return {part: data[part] if isinstance(data.get(part), dict) else {} for part in ("items", "bought")}
 
 
+def _by_ear(text: str) -> str:
+    """The consonants a name is heard by: "me lay charge" and "Melee Charge" are both "mljrj"."""
+    text = re.sub(r"[^a-z]", "", text.lower())
+    for written, heard in (("tch", "j"), ("dge", "j"), ("ch", "j"), ("sh", "j"), ("ck", "k"), ("ph", "f"), ("tar", "jar"), ("q", "k"), ("z", "s"), ("x", "ks")):
+        text = text.replace(written, heard)
+    text = re.sub(r"g(?=[eiy]|$)", "j", text).replace("c", "k")
+    return re.sub(r"(.)\1+", r"\1", text[:1] + re.sub(r"[aeiouywh]", "", text[1:]))
+
+
 class Verdict:
     def __init__(self, order: str, aside: str = "", item: str = "", rival: str = "", why: str = ""):
         self.order, self.aside, self.item, self.rival, self.why = order, aside, item, rival, why
@@ -121,6 +134,7 @@ class ItemJudge:
         self._names = {_bare(item): item for item in self.items}
         self._names.update({_bare(k): v for k, v in NICKNAMES.items() if v in self.items})
         self._longest = max((len(item.split()) for item in self.items), default=0)
+        self.spoken = False  # from the microphone, which hears "millichurch" for Melee Charge
         self._asked = False
         self._topic: tuple[str, str, str, float] = ("", "", "", 0.0)  # item, rival, why, when
 
@@ -142,7 +156,23 @@ class ItemJudge:
                     break
             else:
                 at += 1
+        if not found and self.spoken:
+            item = self._sounds_like(" ".join(words), heroes)
+            return [item] if item else []
         return found
+
+    def _sounds_like(self, low: str, heroes: set) -> str:
+        """The item in "i'm not buying millichurch", or in three words or less that are about nothing else."""
+        tail = _AFTER_BUY.search(low)
+        heard = tail.group(1) if tail else low
+        if len(heard.split()) > (4 if tail else 3) or len(_bare(heard)) < 7 or any(w in heroes for w in heard.split()):
+            return ""
+        best, score = "", SOUNDS_ALIKE if tail else ALIKE
+        for item in self.items:
+            alike = SequenceMatcher(None, _bare(item), _bare(heard)).ratio() / 2 + SequenceMatcher(None, _by_ear(item), _by_ear(heard)).ratio() / 2
+            if alike >= score + (0 if not tail or not self.told(item) else -0.06):  # he just sold you that one
+                best, score = item, alike
+        return best
 
     def _match(self, words: list[str], heroes: set) -> str:
         heard = _bare("".join(words))
@@ -180,6 +210,8 @@ class ItemJudge:
     # --- What he knows ---
 
     plan = None  # overlay.py sets it: his running order for this match, see BuyAdvisor.advise
+    told = staticmethod(lambda item: False)        # and this: did he send you for it himself in this match?
+    passed_on = staticmethod(lambda item: None)    # and this: you do not want it, so he stops naming it
 
     def _order(self, clock) -> dict:
         return (self.plan() if self.plan and clock is not None else None) or {}
@@ -283,6 +315,8 @@ class ItemJudge:
             return _say(f"Yes. {self._priced(item)}{f' for {who}' if who else ', right now'}.", "" if order["source"] == "yours" else sold)
         if order and item == order["instead"]:
             return _say(f"Yes, after {self._priced(rival)}. That one's for {' and '.join(order['why'])}.", "")
+        if not asked_foe and clock is not None and self.told(item):
+            return _say(f"Still yes.{instead}", sold if share >= RARE else does)  # he sent you for it himself
         for foe in [asked_foe] if asked_foe else foes:
             if item in self._answers(foe) and share >= 1 and fight_calls.suits(me, item):
                 known = dict(fight_calls.DATA.get("heroes", {}).get(foe, {}).get("items", []))
@@ -385,6 +419,10 @@ class ItemJudge:
             if not named and _AGAINST.search(low) and (asks or re.search(r"\b(?:need|keep\w*|too|so much|a lot|nonstop|always|constantly|won't|can't)\b", low)):
                 return self.against(low, me, owned, clock)
             return None
+        if len(items) == 1 and _REFUSES.search(low) and not _ASKS.search(low):
+            self.passed_on(items[0])
+            nxt = self._next(me, {*owned, items[0]}, clock)
+            return Verdict(f"Your call. {self._priced(nxt)} then." if nxt and nxt != items[0] else "Your call. It stays on the shelf.", "", nxt or items[0], items[0], self.does(nxt))
         if len(items) == 1 and _BOUGHT.search(low) and "?" not in low:
             nxt = self._next(me, owned, clock)
             if nxt == items[0]:  # you just told him, so what comes after it
@@ -554,6 +592,10 @@ class Tongue:
         """You are about to talk: loads the model now, so his first answer is quick."""
         if self.ready() and not ENGINE.running():
             threading.Thread(target=self._start, args=(self._turn,), daemon=True).start()
+
+    @staticmethod
+    def make_room(match: bool) -> bool:
+        return ENGINE.make_room(match)
 
     def _start(self, turn: int):
         if not ENGINE.start():

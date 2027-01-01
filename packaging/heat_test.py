@@ -156,6 +156,7 @@ if MODE in ("cold", "model"):
 
             running = start = lambda self, *_: True
             stop = drop = close = lambda self: None
+            make_room = lambda self, match: False
 
         broker_mind.ENGINE = agent.ENGINE = StandIn()
         broker_mind.missing = lambda: []
