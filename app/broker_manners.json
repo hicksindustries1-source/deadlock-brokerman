@@ -4650,7 +4650,7 @@
         ]
       ],
       [
-        "\\btext (?:her|him|them)\\b|\\blove\\b|\\bgirlfriend\\b|\\bboyfriend\\b|\\bgirl\\b|\\bdat(?:e|ing)\\b|\\bcrush on\\b|\\bmarr\\w+\\b|\\bwife\\b|\\bhusband\\b|\\bkiss\\w*\\b|\\bromance\\b|\\bvalentine\\w*\\b|\\bmy ex\\b",
+        "\\btext (?:her|him|them)\\b|\\blove\\b(?! (?:my|this|that|it|the|when|how|your)\\b)|\\bgirlfriend\\b|\\bboyfriend\\b|\\bgirl\\b|\\bdat(?:e|ing)\\b|\\bcrush on\\b|\\bmarr\\w+\\b|\\bwife\\b|\\bhusband\\b|\\bkiss\\w*\\b|\\bromance\\b|\\bvalentine\\w*\\b|\\bmy ex\\b",
         [
           "Ask them straight. Worst they say is no. I hear it daily.",
           "Skip the love potions. Flowers have fewer side effects.",
@@ -4697,7 +4697,12 @@
         [
           "A cop walks into my shop. That's it. That's the nightmare.",
           "My brother sold a cursed mirror. The customer saw the prices.",
-          "Ghost asks for credit. I said, I can see through you."
+          "Ghost asks for credit. I said, I can see through you.",
+          "Skeleton walks in for a drink. And a mop.",
+          "Vampire wants a mirror. No refunds, I told him. He never saw it coming.",
+          "My brother's shop got robbed. They left a tip.",
+          "Sold a haunted clock once. Every hour it asks for its mother.",
+          "A wizard paid me in gold. By midnight, pumpkins. I sold the pumpkins."
         ]
       ],
       [
@@ -4711,7 +4716,10 @@
         "\\bstor(?:y|ies)\\b|\\bbedtime\\b",
         [
           "Once upon a time a guy asked questions. The end.",
-          "Man walks in with a sword, leaves with a receipt. I don't give receipts."
+          "Man walks in with a sword, leaves with a receipt. I don't give receipts.",
+          "Kid bought a map to nowhere. Came back for a refund. Smart kid.",
+          "A ghost pawned his own gravestone. Wanted it back by Sunday. Visitors.",
+          "Two brothers, one inheritance. One took the shop window, one took the back door."
         ]
       ],
       [
@@ -4940,6 +4948,28 @@
         "\\bvideo ?games?\\b|\\bminecraft\\b|\\bfortnite\\b|\\bleague\\b|\\bdota\\b|\\bvalve\\b|\\bgaben?\\b|\\bchess\\b|\\bpoker\\b|\\bcards\\b|\\bgambl\\w+\\b",
         [
           "I only play games I've already rigged."
+        ]
+      ],
+      [
+        "\\baim(?:ing)?\\b(?! (?:to|for)\\b)",
+        [
+          "Sandbox, ten minutes, heads only. Before you queue, not after.",
+          "Aim where they're going. Shoot less, hit more."
+        ]
+      ],
+      [
+        "\\bclimb\\w*\\b|\\brank(?:ed)? up\\b|\\bget better at (?:this|the game|deadlock)\\b",
+        [
+          "Three heroes, no more. Play them until they bore you.",
+          "Die less. It's the cheapest rank there is."
+        ]
+      ],
+      [
+        "\\b(?:i'?m|im|i am) (?:so |really |just |such |actually )*(?:bad|trash|terrible|awful|garbage|washed|useless|ass|the worst)\\b|\\bi suck\\b|\\bwhy (?:do|am) i (?:keep |always )?(?:los\\w+|so bad)\\b",
+        [
+          "Everybody's bad until they're not. Queue again.",
+          "I've seen worse walk in here and leave dangerous.",
+          "Bad night. Bad nights end. Bad shops don't."
         ]
       ],
       [

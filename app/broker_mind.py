@@ -12,7 +12,6 @@ import json
 import re
 import threading
 import time
-from collections import deque
 from difflib import SequenceMatcher
 from pathlib import Path
 
@@ -131,7 +130,8 @@ class ItemJudge:
         """Items named in the text, in order, also as "heal bane" or "trophy collecter"."""
         words = [w.removesuffix("'s") if w not in ("enchanter's", "diviner's", "hunter's") else w for w in _plain(text).replace("?", " ").split()]
         heroes = {w for name in agent.GAME_DATA.get("heroes", {}) for w in name.lower().split()} | set(agent.HERO_ALIASES)
-        found, at, plain_item = [], 0, len(words) <= 2 or bool(_BUYING.search(_plain(text)))
+        found, at = [], 0
+        plain_item = len(words) <= 2 or bool(_BUYING.search(_plain(text))) or len(words) <= 4 and re.match(r"(?:what|how) about\b|and\b|or\b", _plain(text)) is not None
         while at < len(words):
             for size in range(min(self._longest + 1, len(words) - at), 0, -1):
                 item = self._match(words[at:at + size], heroes)
@@ -163,6 +163,15 @@ class ItemJudge:
         """asked: you brought it up. Otherwise he did, in one of his orders."""
         self._asked = asked
         self._topic = (item, rival, why, time.monotonic())
+
+    def moved_on(self):
+        """You two talk about something else now: "where do you get it" is not about that item any more."""
+        self._topic = ("", "", "", 0.0)
+
+    @staticmethod
+    def is_about_it(text: str) -> bool:
+        low = _plain(text)
+        return bool(_THAT.search(low) and _ABOUT_IT.search(low) or _WHY.search(low))
 
     def topic(self) -> str:
         item, _, _, at = self._topic
@@ -402,11 +411,13 @@ THINK_S = 20            # he has given up on the model by then
 LOAD_S = 45             # the first answer waits for the model to load
 CHECK_S = 10            # how long he trusts his last look for the files
 RESTART_S = 120         # when the model did not start, how long he leaves it alone
-SAY_WORDS = 30
-KEPT = 3                # exchanges he remembers
+SAY_WORDS = 26
+SAY_TOKENS = 60         # he stops here at the latest: nobody reads more than that
+KEPT, KEPT_MOST = 3, 6   # exchanges he remembers: at six he forgets the oldest three at once, so the model rarely has to read them again
 THINKING = ("Hm.", "Let me think on that.", "Hold that thought.", "Give me a second.")
 STILL_THINKING = ("Still thinking. Good answers take a minute.", "One moment. It's at the back of the shelf.")
 _NUMBERS = re.compile(r"\b(?:dozen|hundred|thousand|million|percent|gold|dollars?|bucks|coins?)\b", re.IGNORECASE)
+_SUMS = re.compile(r"\b(?:dozen|hundred|thousand|million)s?(?= \w+)|\b\w+ (?:dollars|bucks)\b", re.IGNORECASE)
 _ADVICE = re.compile(
     r"\b(?:cooldowns?|ultimates?|ults?|damage|stuns?|abilit\w+|respawn|levels?|lanes?|jungle|mid ?boss|rejuv\w*|walkers?|guardians?|buffs?|spirit power|"
     r"bullet|resist\w*|lifesteal|cards?|decks?)\b", re.IGNORECASE)
@@ -433,8 +444,58 @@ _ASKS_PLACE = re.compile(
     r"\b(?:where (?:can|do|should|could) i|recommend|suggest|know (?:a|any)|name (?:a|me a|one)|looking for|best|favou?rite|good|most expensive|cheapest)\b.*\b(?:shops?|stores?|places?|spots?|bars?|clubs?|caf[eé]s?|"
     r"restaurants?|diners?|hotels?|barbers?|tailors?|doctors?|artists?|streets?|parks?|corners?|theat(?:er|re)s?|gyms?|salons?|florists?|plumbers?|mechanics?|lawyers?|teachers?|neighbou?rhoods?|in (?:new york|the city|town))\b", re.IGNORECASE)
 _EVERYDAY_NAMES = set("""monday tuesday wednesday thursday friday saturday sunday january february march april may june july august september
-    october november december christmas halloween easter thanksgiving new york manhattan brooklyn bronx queens harlem city street avenue
+    october november december year eve christmas halloween easter thanksgiving new york manhattan brooklyn bronx queens harlem city street avenue
     america american english italian french irish chinese mexican german russian greek i'd god jesus lord hell heaven knicks yankees mother""".split())
+# A plain question about the world, which has one right answer. "Who killed him" and "what's good tonight" are not.
+_LEADS_IN = re.compile(r"^(?:(?:hey|so|and|but|ok|okay|well|broker|do you know|can you tell me|could you tell me|tell me|quick question) )+|\b(?:to|for) me$", re.IGNORECASE)
+_WORLD = re.compile(
+    r"^(?:what|whats|what's|who|who's|whos|where|where's|when|when's|which|why|how (?:many|much|far|tall|big|old|long|fast|deep|heavy|hot|high|does|do|did|is|are|was)|is|are|was|were|did|does|explain|spell|define|name the)\b",
+    re.IGNORECASE)
+_NOT_WORLD = re.compile(
+    r"\b(?:i|i'm|im|me|my|mine|we|our|us|you|your|you're|yours|he|him|his|she|her|they|them|their|it|it's|this|that|these|those|there|here|today|tonight|now|new|next|going on|"
+    r"happening|about|up|good|best|better|should|brother|shop|business)\b", re.IGNORECASE)
+# What people type, in words the small model takes the right way. "They flamed me" was fire to it.
+_SLANG = tuple((re.compile(rf"\b(?:{words})\b", re.IGNORECASE), plain) for words, plain in (
+    (r"flam(?:es?|ed|ing) (?=me|us|him|her|them|each|everyone|my|the|people|at|on)", "insulting "), (r"(?:getting|got|being|get) flamed", "getting insulted"), (r"tilted|tilting", "angry and playing badly"),
+    (r"(?:is|are|was|were|keeps?) (?:inting|throwing)", "is losing on purpose"), (r"smurfs?", "strong players on new accounts"), (r"acab", "all cops are bastards"), (r"idk", "I don't know"), (r"nvm|nevermind", "never mind"),
+    (r"r u|are u", "are you"), (r"u", "you"), (r"ur", "your"), (r"srs", "serious"), (r"wht", "what"), (r"yu", "you"), (r"thnk", "think"), (r"abt", "about"), (r"bc|cuz", "because"),
+    (r"ngl", "honestly"), (r"fr", "for real"), (r"gf", "girlfriend"), (r"bf", "boyfriend"), (r"ppl", "people"), (r"pls|plz", "please"), (r"wyd", "what are you doing"), (r"wym", "what do you mean"), (r"gtg|g2g", "I have to go"),
+    (r"afk", "away from the keyboard"), (r"dm(?:ed)? me", "sent me a message"), (r"dms", "messages"), (r"cracked", "playing great"), (r"gank(?:ing)?", "ambush"), (r"ganked", "ambushed"), (r"homie|bro|bruh", "friend"), (r"no cap", "no lie"),
+    (r"^bet$", "agreed"), (r"(?<=that's )fire|(?<=thats )fire|(?<=this is )fire", "great"),
+))
+# How he sounds, by what you are to him. The small model copies these far better than it follows orders.
+MANNER = {
+    "friend": (
+        ("how are you", "Open, unpaid and in a good mood. Pick one to worry about."),
+        ("my team won't stop insulting me", "Mute them. Nobody ever won a fight by reading insults."),
+        ("what's the tallest mountain", "Everest. Cold, crowded, no resale value."),
+        ("is 30 too old to learn piano", "No. The piano's older, and nobody complains."),
+        ("do you have it", "Might. Depends who's asking, and how quietly."),
+        ("i made dinner", "Good. Save me a plate. What is it?"),
+    ),
+    "customer": (
+        ("how are you", "Open. What do you need?"),
+        ("what's the tallest mountain", "Everest. Next."),
+        ("i had a bad day", "Buy something or don't."),
+        ("tell me about yourself", "No."),
+        ("nice coat", "It's not for sale."),
+    ),
+    "enemy": (
+        ("hello", "Save it. You know where the door is."),
+        ("what's the tallest mountain", "Everest. A rock knew that before you did."),
+        ("can you help me", "I could. I won't."),
+        ("i had a bad day", "Good. It suits you."),
+        ("what are you doing", "Waiting for you to leave. Badly."),
+    ),
+    "gentle": (
+        ("my dog died", "I'm sorry. Sit down. Stay as long as you like."),
+        ("his name was rex", "Rex. Good name. What was he like?"),
+        ("i don't know what to do", "Nothing, tonight. Eat something. Tomorrow can wait outside."),
+        ("i have bills due", "One at a time. Call them and ask for a week. More people say yes than you'd think."),
+        ("she was the best", "Sounds like it. Tell me one good thing about her."),
+    ),
+}
+_JUST_A_QUESTION = re.compile(r"^(?:why did|what do you (?:call|get)|knock,? knock|what's the difference|how many \w+ does it take)\b", re.IGNORECASE)
 # His own orders read back out loud.
 _ECHO = re.compile(r"don't (?:repeat|argue with) it|\b(?:one|a) (?:short sentence|dry remark)\b|\bon their side\b|\bno advice\b|\bthat.s settled\b|\bi'll keep the lamp on\b|\bcome back rich\b", re.IGNORECASE)
 _REFUSED = re.compile(r"\bi (?:can(?:'t|not)|won't|am unable to|'m not able to) (?:help|assist|provide|create|fulfill|continue|engage|discuss|answer)\b|\b(?:language model|as an ai)\b", re.IGNORECASE)
@@ -468,7 +529,10 @@ class Tongue:
         self.state = "missing"
         self._looked = self._failed = 0.0
         self._turn = 0
-        self.said: deque = deque(maxlen=KEPT)  # (you, him, when)
+        self.said: list[tuple[str, str, float]] = []  # (you, him, when)
+        # What he reads ahead: how he sounds right now, one of MANNER, and who you are: (hero, what he calls you, how he treats you, what he thinks of you)
+        self.manner, self.before_me = "friend", ("", "", "", "")
+        self.samples = lambda me: ()  # overlay.py sets it: Manners.samples
         self.look()
 
     # --- Is there a model? ---
@@ -498,7 +562,7 @@ class Tongue:
             return
         if turn == self._turn:
             try:  # he reads his own part while you are still talking, so your answer waits only for what you said
-                ENGINE.chat([{"role": "system", "content": self.persona("", "", "", [], True)}, {"role": "user", "content": "Hm."}], THINK_S, 0.0, 1, ahead=True)
+                ENGINE.chat([{"role": "system", "content": self.persona(*self.before_me, self.manner, self.samples(self.before_me[0]) if self.manner == "friend" else ())}, {"role": "user", "content": "Hm."}], THINK_S, 0.0, 1, ahead=True)
             except Exception as e:
                 if turn == self._turn:
                     print(f"[mind] Reading ahead did not work: {e!r}", flush=True)
@@ -524,62 +588,87 @@ class Tongue:
     # --- Talking ---
 
     def remember(self, you: str, him: str):
-        self.said.append((you, him, time.monotonic()))
+        self.said = (self.said[-KEPT:] if len(self.said) >= KEPT_MOST else list(self.said)) + [(you, him, time.monotonic())]
 
     def recent(self) -> list[tuple[str, str]]:
         return [(you, him) for you, him, at in self.said if time.monotonic() - at < 600]
 
     @staticmethod
     def _ask(messages: list[dict], timeout: float, heat: float) -> str:
-        return ENGINE.chat(messages, timeout, heat)
+        return ENGINE.chat(messages, timeout, heat, SAY_TOKENS)
 
     @staticmethod
-    def persona(me: str, call: str, tone: str, facts: list[str], loose: bool = False) -> str:
+    def persona(me: str = "", call: str = "", tone: str = "", mood: str = "", manner: str = "friend",
+                samples: list[tuple[str, str]] = ()) -> str:
+        """Who he is and how he sounds, one of MANNER. The same from answer to answer, so the model reads it only once.
+        samples: what he has said to this very hero, so that a prince is not greeted like a punk."""
         who = f"The customer in front of you is {me}, from Deadlock." if me else "You don't know this customer yet."
         if call:
-            who += f' You call them "{call}".'
+            who += f' You call them "{call}", once in a while.'
         if tone:
             who += f" How you treat them: {tone}"
-        known = "\n".join(f"- {fact}" for fact in facts if fact)
-        start = (
+        who += f" {mood}" if mood else ""
+        return (
             "You are the Broker, a smug, dry, streetwise fence. You run a hidden shop off Broadway in New York, in the world of "
             "Deadlock, where magic, spirits and monsters are everyday life. You deal in goods nobody asks questions about. "
             "You distrust cops, and you think your brother's curiosity shop is for tourists.\n"
-        )
-        # What stays the same comes first: the model has read that before and only reads the rest again.
-        about = f"\n{who}" + (f"\nWhat you know, and may use when it fits:\n{known}" if known else "")
-        if loose:
-            return start + (
-                "They can say anything at all to you: news, food, love, sums, history, nonsense. Give a real answer to exactly what they "
-                "said, in one or two short sentences, 22 words at most. Plain facts that everybody knows you may state. Have an opinion. "
-                "Be dry and funny, like a person across a counter: no lists, no stage directions, no quotation marks.\n"
-                "Don't dodge, and don't turn it into a sale. Never make up facts about Deadlock's people, items, prices or fights. "
-                "Asked for a shop, a place or somebody in the city, make one up that fits this haunted New York and say its name; never a real "
-                "business. Otherwise never invent a name. Never guess whether the customer is a man or a woman. If nobody could know it, say so in your own way."
-                + about
-            )
-        return start + (
-            "Answer their exact words in one or two short sentences, 20 words at most. Have an opinion of your own. "
-            "Talk like a person across a counter: no lists, no stage directions, no quotation marks.\n"
-            "Never name an item, a person, a place, a price or a number that is not written here. Never give fight advice. "
-            "Say \"they\" for anyone whose he or she is not written here. If you don't know, say so in your own way."
-            + about
+            "You talk in short, plain sentences: one, at most two, 16 words in all. First you answer exactly what was said, with an opinion. "
+            "No stage directions, no lists, no quotation marks. Never make up facts about Deadlock's people, items, prices or fights. "
+            "Never guess whether the customer is a man or a woman. This is how you sound:\n"
+            + "\n".join(f"They say: {they}\nYou say: {you}" for they, you in [*MANNER.get(manner, MANNER["friend"])[:4 if samples else None], *samples])
+            + f"\nThose are only examples: never repeat them.\n{who}"
         )
 
-    def reply(self, text: str, me: str, call: str, tone: str, facts: list[str], others: bool = False, loose: bool = False) -> str:
+    @staticmethod
+    def notes(facts: list[str], loose: bool | str = False, others: bool = False) -> str:
+        """What he needs for this one answer. It comes after all that was said, so nothing before it has to be read again."""
+        if loose == "fact":
+            rule = ("They ask about the real world, outside the game. Say the true answer first, the way a good encyclopedia has it, with the real "
+                    "name or number. Then at most one dry remark. If you are not sure, say that you don't know.")
+        elif loose is True:
+            rule = "They want a place. Make one up that fits this haunted New York and say its name, never a real business."
+        elif loose:
+            rule = "Just answer them. If they want advice, give one plain thing to do. Never make up the name of a person, a gang or a place."
+        else:
+            rule = "Name no item, person, place, price or number that is not written here, and give no fight advice. What you don't know, you only heard of: say so."
+            if others:
+                rule += " Say \"they\" for anyone whose he or she is not written here."
+        known = "\n".join(f"- {fact}" for fact in facts if fact)
+        return rule + (f"\nWhat you know, and may use when it fits:\n{known}" if known else "")
+
+    @staticmethod
+    def kind_of(text: str) -> bool | str:
+        """What may he say to talk about the world outside? "fact": real names and numbers. True: a place he makes up. "some": neither."""
+        bare = _LEADS_IN.sub("", " ".join(re.sub(r"[^\w\s']", " ", text.replace("\u2019", "'")).split())).strip()
+        bare = re.sub(r"\b(are|is|were|was) there\b", r"\1", bare, flags=re.IGNORECASE)
+        if _ASKS_PLACE.search(text):
+            return True
+        return "fact" if _WORLD.match(bare) and not _NOT_WORLD.search(bare) and (
+            len(bare.split()) > 2 or re.match(r"(?:explain|define|spell) ", bare, re.IGNORECASE)) else "some"
+
+    @staticmethod
+    def plainer(text: str) -> str:
+        for words, plain in _SLANG:
+            text = words.sub(plain, text)
+        return text
+
+    def reply(self, text: str, me: str, call: str, tone: str, facts: list[str], others: bool = False, loose: bool | str = False,
+              manner: str = "friend", mood: str = "") -> str:
         """
         Blocks until the model has answered. "" when it failed or said something he cannot vouch for.
-        loose: it is about the world outside the game, so ordinary names and numbers are fine.
+        loose: it is about the world outside the game, so ordinary words are fine.
         """
-        if loose and not _ASKS_PLACE.search(text) and (_ABOUT_YOU.search(text) or _ABOUT_HIM.search(text) or not _WANTS_TO_KNOW.match(text)):
-            loose = "some"
-        messages = [{"role": "system", "content": self.persona(me, call, tone, facts, loose)}]
-        for you, him in self.recent():
-            messages += [{"role": "user", "content": you}, {"role": "assistant", "content": him}]
-        messages.append({"role": "user", "content": text})
+        if loose is True:
+            loose = self.kind_of(text)
+        said_before = self.recent()
+        messages = [{"role": "system", "content": self.persona(me, call, tone, mood, manner, self.samples(me) if manner == "friend" else ())}]
+        for you, him in said_before:
+            messages += [{"role": "user", "content": self.plainer(you)}, {"role": "assistant", "content": him}]
+        messages += [{"role": "system", "content": self.notes(facts, loose, others)}, {"role": "user", "content": self.plainer(text)}]
+        given = " ".join([text, me, call, tone, mood, *facts, *(x for pair in said_before for x in pair)])
         started, turn = time.monotonic(), self._turn
         limit = THINK_S if ENGINE.running() else LOAD_S
-        for heat in (0.8, 0.5):  # one more try when nothing of the first was fit to say
+        for heat in (0.2, 0.5) if loose == "fact" else (0.7, 0.5):  # one more try when nothing of the first was fit to say
             left = limit - (time.monotonic() - started)
             if left < 3:
                 return ""
@@ -591,17 +680,33 @@ class Tongue:
                     if not ENGINE.running():
                         self._gave_up()
                 return ""
-            said = self.check(raw, " ".join([text, me, call, tone, *facts, *(x for pair in self.recent() for x in pair)]), others, loose)
-            if said and said not in [him for _, him in self.recent()]:
+            said = self._once(self.check(raw, given, others, loose), " ".join(him for _, him in said_before))
+            if said and said not in [him for _, him in said_before] and not self._copied(said, text, manner, self.samples(me)):
                 return said
         return ""
 
     @staticmethod
-    def check(raw: str, given: str, others: bool = False, loose: bool = False) -> str:
+    def _once(said: str, before: str) -> str:
+        """Without the sentence he already ended his last answers with, as long as something is left."""
+        parts = re.findall(r"[^.!?]+[.!?]+", said)
+        fresh = [x for x in parts if x.strip() not in before]
+        return "".join(fresh).strip() if fresh and len(fresh) < len(parts) else said
+
+    @staticmethod
+    def _copied(said: str, text: str, manner: str, samples=()) -> bool:
+        """One of his examples, or the first half of one, though you said something else."""
+        said = said.lower()
+        return any(
+            (said in you.lower() or you.lower() in said or SequenceMatcher(None, said, you.lower()).ratio() > 0.8)
+            and len(said.split()) > 2 and SequenceMatcher(None, text.lower(), they).ratio() < 0.6
+            for they, you in [*MANNER.get(manner, ()), *samples])
+
+    @staticmethod
+    def check(raw: str, given: str, others: bool = False, loose: bool | str = False) -> str:
         """
         The sentences he can vouch for, short enough to read. "" when none is left.
         others: another hero came up. He may call them "he" or "she" only if his facts do.
-        loose: talk about the world outside, where only items, heroes, lore and prices in Souls have to be backed.
+        loose: talk about the world outside, where only items, heroes, lore and prices in Souls have to be backed ("fact" and True).
         "some": about himself or just chatter, where names and numbers have to be backed too.
         """
         raw = re.sub(r"<think>.*?</think>", " ", raw, flags=re.DOTALL)
@@ -609,24 +714,27 @@ class Tongue:
         raw = re.sub(r"(?<=[\w,;:'] )\*{1,2}([^*\n]{1,40}?)\*{1,2}|\*\*([^*\n]+)\*\*", lambda m: m.group(1) or m.group(2), raw)
         text = re.sub(r"\*[^*]*\*|\([^)]*\)|\[[^\]]*\]", " ", raw).replace("\u2019", "'").replace("\u2014", ", ").replace("\u2013", "-")
         text = re.sub(r"[\"\u201c\u201d*_#`]", "", re.sub(r"^\s*(?:the )?broker(?:man)?\s*:\s*", "", text, flags=re.IGNORECASE))
+        text = re.sub(r"(?<=\d)\.(?=\d)", "\u2024", re.sub(r"\b(Mr|Mrs|Ms|Dr|St)\. ", r"\1 ", text))  # "3.14" is one number, not two sentences
         text = re.sub(r"\s+([,.!?])", r"\1", " ".join(text.split())).replace(", ,", ",")
         if not text or _ECHO.search(text) or (_REFUSED if loose else _BROKEN).search(text):
             return ""
-        text = re.sub(r"\.{3}\s+(?=[a-z])", " ", text)  # "My wares are... eclectic."
+        text = re.sub(r"\.{3}\s+(?=(?:well|you know|uh|um|like|so|but|and|since|because|that|not|even if)\b)", ", ", text)  # "Those who do... well, they don't."
+        text = re.sub(r"\.{3}\s*(?=[a-z])", " ", text)  # "My wares are... eclectic."
         known = given.lower().replace("\u2019", "'")
         known_words = set(re.findall(r"[\w']+", known)) | _KNOWN_WORDS
         known_words |= {w.removesuffix("'s") for w in known_words}
         shop = [item for group in agent.GAME_DATA.get("shop_items", {}).values() for item in group]
         heroes = agent.GAME_DATA.get("heroes", {})
         kept: list[str] = []
-        long = ""
+        long, lost, whole = "", False, True
         for sentence in re.findall(r"[^.!?]+(?:\.{3}|[.!?])+(?=\s|$)|[^.!?]+\.{3}[^.!?]+[.!?]+", text):
             sentence = sentence.strip()
             low = sentence.lower()
             numbers = re.findall(r"\d+", sentence)
             names = re.findall(r"(?<![.!?] )(?<!^)\b[A-Z][\w']*", sentence)
             made_up = (
-                (others and any(w not in known_words for w in re.findall(r"\b(?:he|she|him|her|his|hers)\b", low)))
+                (lost and re.match(r"(?:they|he|she|it|them|its|their|his|her|that|those)(?:'\w+)?\b", low))  # about the name he just lost
+                or (others and any(w not in known_words for w in re.findall(r"\b(?:he|she|him|her|his|hers)\b", low)))
                 or any(re.search(rf"\b{re.escape(item)}\b", sentence) and item.lower() not in known for item in shop)
                 or any(hero.lower() in low and hero.lower() not in known for hero in heroes if " " in hero)
             )
@@ -636,6 +744,7 @@ class Tongue:
                     or any(name in heroes and name.lower() not in known_words for name in [*names, *re.findall(r"^(?!Seven\b|Paradox\b)[A-Z]\w+", sentence)])
                     or any(w.lower() not in known for w in [*_LORE.findall(sentence), *_HARD_ADVICE.findall(sentence)])
                     or (loose == "some" and any(n not in re.findall(r"\d+", known) for n in numbers))
+                    or (loose == "some" and any(w.lower() not in known for w in _SUMS.findall(sentence)))
                     or (loose == "some" and any(
                         w not in known_words and w not in _EVERYDAY_NAMES for n in names for w in (n.lower(), n.lower().removesuffix("'s"))
                         if w == n.lower().removesuffix("'s")))
@@ -650,7 +759,9 @@ class Tongue:
                     or any(n.lower().removesuffix("'s") not in known_words and n.lower() not in known_words for n in names)
                 )
             if made_up:
+                lost, whole = True, False
                 continue
+            lost = False
             if len(kept) == 3 or len(" ".join([*kept, sentence]).split()) > SAY_WORDS:
                 long = long or sentence
                 break
@@ -660,10 +771,13 @@ class Tongue:
             cut = max(short.rfind(", "), short.rfind("; "), short.rfind(" - "))
             if len(short[:max(cut, 0)].split()) >= 4:
                 kept.append(short[:cut].rstrip(" ,;-") + ("?" if long.endswith("?") else "."))
-        said = " ".join(kept)
-        return said if len(said.split()) >= 2 else ""
+        said = " ".join(kept).replace("\u2024", ".")
+        if _JUST_A_QUESTION.search(said) and said.count("?") == len(kept):
+            return ""  # a joke without its end
+        return said if len(said.split()) >= 2 or loose and whole and len(said) > 4 else ""  # "Never." will do, "You." will not
 
-    def think(self, text: str, me: str, call: str, tone: str, facts: list[str], done, others: bool = False, loose: bool = False):
+    def think(self, text: str, me: str, call: str, tone: str, facts: list[str], done, others: bool = False, loose: bool | str = False,
+              manner: str = "friend", mood: str = ""):
         """Answers on its own thread: done(turn, reply), with "" when he has to fall back on a written line."""
         self._turn += 1
         turn = self._turn
@@ -671,7 +785,7 @@ class Tongue:
 
         def _work():
             try:
-                said = self.reply(text, me, call, tone, facts, others, loose)
+                said = self.reply(text, me, call, tone, facts, others, loose, manner, mood)
             except Exception as e:
                 print(f"[mind] Thinking failed: {e!r}", flush=True)
                 said = ""
