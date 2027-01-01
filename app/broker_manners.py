@@ -196,6 +196,7 @@ class Manners:
             except (re.error, TypeError, ValueError, IndexError, KeyError) as e:
                 print(f"[manners] Place {number} in broker_manners.json is not right: {e!r}", flush=True)
         self._sent_to: tuple = ()  # (name, line, when): the last place he named
+        self._told_last = ""  # a joke or a story just now, for "another one"
         self._topics: list[tuple[int, re.Pattern, list[str], bool]] = []
         for number, entry in enumerate(found if isinstance(found := self._any.get("topics"), list) else []):
             try:
@@ -333,12 +334,19 @@ class Manners:
 
     def joke(self, text: str) -> str:
         """A small model forgets the end of a joke, so he tells his own. "" when you asked for something else."""
-        return self.improvise(text, sure=True) if re.search(r"\b(?:tell|know|got|have|hear|another|one more)\b.*\bjokes?\b|\bmake me laugh\b|^(?:a )?joke$", plain(text)) else ""
+        before, self._told_last = self._told_last, ""
+        if before and re.search(r"^(?:\w+ )?(?:another|one more|more|again)(?: one)?(?: please)?$", plain(text)):
+            return self.joke(before) or self.tale(before)
+        if not re.search(r"\b(?:tell|know|got|have|hear|another|one more)\b.*\bjokes?\b|\bmake me laugh\b|^(?:a )?joke$", plain(text)):
+            return ""
+        self._told_last = "tell me a joke"
+        return self.improvise(self._told_last, sure=True)
 
     def tale(self, text: str) -> str:
         """"Tell me a story": a short one he has not told yet. "" when he knows no other, or you asked for something else."""
         if not re.search(r"^(?:\w+ )?(?:tell|read|give|got) (?:me |us )?(?:a|another|one more|any) (?:\w+ )?(?:stor(?:y|ies)|tale)$", plain(text)):
             return ""
+        self._told_last = "tell me a story"
         lines = next((lines for _, words, lines, _ in self._topics if words.search("story") and not words.search("joke")), [])
         return next((line for line in random.sample(lines, len(lines)) if self.is_new(line)), "")
 
