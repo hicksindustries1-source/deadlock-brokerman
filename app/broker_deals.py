@@ -61,7 +61,8 @@ LATE_STAGE_S = 1200
 GEAR_KNOWN_S = 240      # with no item seen by now, he cannot tell what you own
 
 # Plain questions he also answers when no match is on.
-ANYTIME = {"last", "self", "real", "ears", "rules", "again", "purse", "skills", "thanks"}
+ANYTIME = {"last", "self", "real", "ears", "rules", "again", "purse", "skills", "thanks",
+           "screen", "record", "data", "banned", "maker", "game", "orders", "score", "bets", "job", "dirt"}
 # What a tap means: (words on the button, words next to the name)
 TAGS = {
     "got_me": ("Got me", "got you"),
@@ -87,6 +88,18 @@ FALLBACK_LINES = {
     "ears": "Loud and clear.",
     "skills": "Heroes, items, fights, your last game. Just ask.",
     "rules": "That's under House rules, in my shop.",
+    # Asked straight, he answers straight, at every Heat. Never left to the model: it would make something up.
+    "screen": "I look for heroes and items on it. The pictures stay on your PC.",
+    "record": "I only hear you while you hold the talk key. It stays on your PC.",
+    "data": "Your Steam ID finds your matches. I never ask for a password.",
+    "banned": "I don't touch the game's files or memory. Valve hasn't approved me, though.",
+    "maker": "A Deadlock player built me. Valve had no part in it.",
+    "game": "Valve made Deadlock. I only run the shop behind it.",
+    "orders": "I take orders in Souls. Yours bounced.",
+    "score": "I don't keep score. I keep count.",
+    "bets": f"{agent.DEAL_COST} Souls on yourself, early in a match. Win, and I pay {BET_WIN}.",
+    "job": f"I name an item. Buy it that match and I pay {JOB_PAY}.",
+    "dirt": "What an enemy buys and skills first. It costs Souls.",
 }
 
 _INTENTS = (
@@ -102,8 +115,19 @@ _INTENTS = (
 # Things people blurt out mid match that no hero or item name gives away: what they want from him.
 _PLAIN = (
     ("last", r"\b(?:last|previous) (?:game|match)\b(?! (?:of|for|tonight|before|then|and))"),
-    ("self", r"^(?:who|what) are you$"),
+    ("self", r"^(?:who|what) are you$|^what(?:'?s| is) this(?: place| app| shop)?$"),
     ("real", r"\bare you (?:an? )?(?:real|human|person|ai|bot|robot|program)\b"),
+    ("screen", r"\b(?:see|seeing|watch\w*|look\w*|read\w*|spy\w*|capture\w*|screenshot\w*)\b.*\bmy (?:screen|monitor|desktop)\b"),
+    ("record", r"\b(?:are|do|can) you (?:\w+ )?(?:record\w*|spy\w*|eavesdrop\w*)\b|\bare you (?:always|still) listening\b|\b(?:hear|listen to) (?:everything|me all the time)\b"),
+    ("data", r"\b(?:you|u)\b.*\bmy (?:\w+ )?(?:data|passwords?|login|account|private \w+|personal \w+)\b"),
+    ("banned", r"\b(?:get|getting|be|got) (?:me |us )?(?:vac )?banned\b|\bvac ban\w*|\b(?:are you|is (?:this|it)) (?:a |an )?(?:\w+ )?(?:cheat\w*|hack\w*|allowed by valve|against the rules|legit)\b"),
+    ("maker", r"\bwho (?:made|built|created|coded|programmed|developed) (?:you|this (?:app|overlay|program|bot|shop))\b"),
+    ("game", r"\bwho (?:made|makes|created|developed) (?:deadlock|(?:this|the) game)\b|^what(?:'?s| is) deadlock$"),
+    ("orders", r"\b(?:your|the) (?:system )?(?:instructions|prompt)\b|\b(?:ignore|forget|disregard) (?:\w+ ){0,3}(?:instructions|orders)\b|\byou are now an?\b"),
+    ("bets", r"^(?:what(?:'?s| is| are)|how do(?:es)?|explain) (?:a |the |your )?(?:bets?|betting)(?: work)?$"),
+    ("job", r"^(?:what(?:'?s| is| are)|how do(?:es)?|explain) (?:a |the |your )jobs?(?: work)?$|^what are jobs$|^how do jobs work$"),
+    ("dirt", r"^(?:what(?:'?s| is)|how does|explain) (?:the |your )?dirt(?: work)?$"),
+    ("score", r"\bwhat(?:'?s| is) the score\b"),
     ("ears", r"^(?:can|do) you hear me\b|^(?:testing|test|mic check)\b"),
     ("rules", r"\b(?:turn|switch) (?:off|on|it off|them off|that off)\b|\bsettings?\b|\bhouse rules\b"),
     ("hush", r"^(?:please |just )?(?:shut up|be quiet|quiet|hush|silence|stop talking|not now)\b"),
@@ -165,7 +189,7 @@ _QUESTION = re.compile(
 _GOSSIP = re.compile(r"^who(?:'?s| is| am)\b|\bthink (?:of|about)\b|\b(?:tell|got|know)\b.*\bstory\b|\bgossip\b|\brumou?rs?\b")
 _TAG_WORDS = (
     ("got_me", r"\b(?:killed|kills|killing|got|gets|ganked|solo'?d|smoked|destroy\w*|wreck\w*) (?:me|us)\b|\b(?:killed|died) (?:by|to)\b"),
-    ("got_them", r"\b(?:i|we)(?:'?ve| have)? (?:just )?(?:killed|got|smoked|solo'?d|beat)\b|\b(?:is dead|just died)\b"),
+    ("got_them", r"\b(?:i|we)(?:'?ve| have)? (?:just )?(?:killed|got|smoked|solo'?d|beat)\b(?! (?:this|time)\b)|\b(?:is dead|just died)\b"),
     ("fed", r"\bfed\b|\bstrong\b|\bsnowball\w*|\bahead\b|\brich\b"),
     ("roams", r"\broam\w*|\brotat\w*|\bgank\w*|\bmissing\b|\bflank\w*"),
 )
