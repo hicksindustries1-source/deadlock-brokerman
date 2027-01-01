@@ -1,4 +1,4 @@
-; One file to open: puts him in the player's own folder, without an administrator, and opens his window.
+; One file to open: puts him in the player's own folder, without an administrator, and opens his window. One click: Install.
 ; iscc /DVersion=1.6.0 /DFrom=FOLDER /DTo=OUT packaging\program\installer.iss
 [Setup]
 AppId={{6E0B9C55-2C0D-4B0E-9C7E-4D1B2A7F31C8}
@@ -15,7 +15,7 @@ MinVersion=10.0
 DisableWelcomePage=yes
 DisableDirPage=yes
 DisableProgramGroupPage=yes
-DisableReadyPage=yes
+DisableReadyMemo=yes
 DisableFinishedPage=yes
 CloseApplications=no
 Compression=lzma2/max
@@ -27,6 +27,10 @@ OutputDir={#To}
 OutputBaseFilename=Deadlock-Brokerman-Setup
 
 [Messages]
+WizardReady=He is at your door
+ReadyLabel1=Press Install, and he opens by himself in about a minute.
+ReadyLabel2a=He goes into your own user folder and puts an icon on your desktop. No administrator needed.
+ReadyLabel2b=He goes into your own user folder and puts an icon on your desktop. No administrator needed.
 WizardInstalling=Opening the shop
 InstallingLabel=One minute. He opens by himself when he is ready.
 

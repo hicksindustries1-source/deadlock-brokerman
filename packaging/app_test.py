@@ -62,20 +62,27 @@ def running() -> list[str]:
     return done.stdout.split("\n")[:-1]
 
 
+def press_enter(window):
+    user.SetForegroundWindow(ctypes.c_void_p(window))
+    time.sleep(0.3)
+    user.keybd_event(13, 0, 0, 0)
+    user.keybd_event(13, 0, 2, 0)
+
+
 def install() -> bool:
     began = time.monotonic()
     setup = subprocess.Popen([str(SETUP)])
+    page = wait_for(lambda: next((window for name, window, _ in windows() if name.startswith("Setup - Deadlock Brokerman")), None), 60)
+    time.sleep(2)
+    press_enter(page)
     up = wait_for(lambda: setup.poll() is not None and his(False), 240)
-    return check("one file opened, and his window is there without a click", up, f"after {time.monotonic() - began:.0f} s, {windows() if not up else ''}")
+    return check("one file opened, one click, and his window is there", up, f"after {time.monotonic() - began:.0f} s, {windows() if not up else ''}")
 
 
 def press_start() -> bool:
     window = his(False)
     for _ in range(40):  # Start waits for the pictures
-        user.SetForegroundWindow(ctypes.c_void_p(window))
-        time.sleep(0.3)
-        user.keybd_event(13, 0, 0, 0)
-        user.keybd_event(13, 0, 2, 0)
+        press_enter(window)
         if wait_for(lambda: his(True) and not his(False), 5):
             return True
     return False
