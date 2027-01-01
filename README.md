@@ -35,6 +35,7 @@ Players don't need any of this: `py -3.12 packaging/build_zip.py . out` builds o
 - **Your builds:** he reads your recent games on the hero and names the next buy in your usual order, or a counter when strong players clearly buy one against this team.
 - **What you're doing:** tell him "going to farm", "pushing yellow" or "I'm low" and he gives you an order at once.
 - **Anything else:** ask him whatever you like, not only about the match. Try "what's the word in New York". His gossip retells headlines from the game's own newspaper.
+- **Straight questions:** ask if he records you, what he sees on your screen, or whether you can get banned. He gives the same plain answer at every Heat below 6. After bad news from real life he stays kind for a while, even when he was angry.
 - **Any item:** ask "Healbane or Metal Skin?" or "why?". This works offline.
 - **Business:** sell him intel, take jobs, bet on your own win. His Souls are play money.
 - **Seasons:** snow and lights in winter, blossoms in spring, a block party in summer, falling leaves in autumn. It follows your PC's date and time zone. The Season button in House rules picks one or turns it off. Nothing falls during a match.

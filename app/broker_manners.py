@@ -26,7 +26,8 @@ _MOODS = (
     ("bye", r"^(?:bye|goodbye|good bye|farewell|so long|good ?night|see you|see ya|later|i must go|i have to go|i'?m (?:off|leaving)|until (?:next|we))\b"),
     ("thanks", r"\bthanks?\b|\bthank you\b|\bgrateful\b|\bappreciate\b|\bmuch obliged\b"),
     ("won", r"\b(?:i|we)(?:'?ve)? (?:just )?won\b|\bvictory is (?:ours|mine)\b"),
-    ("lost", r"\b(?:i|we)(?:'?ve)? (?:just )?lost\b(?! (?:my|our|a|the|all|some) (?!(?:last )?(?:game|match|lane|round|fight|bout|duel)))|\bdefeated (?:me|us)\b"),
+    ("lost", r"\b(?:i|we)(?:'?ve)? (?:just )?lost\b(?! (?:my|our|a|the|all|some) (?!(?:last )?(?:game|match|lane|round|fight|bout|duel)))|\bdefeated (?:me|us)\b|"
+             r"\b(?:had|was|what) (?:a |such a |my |the )?(?:really |so )?(?:bad|terrible|awful|horrible|rough|worst) (?:match|game|round)\b|\b(?:match|game) was (?:bad|terrible|awful|horrible|rough)\b"),
     ("who", r"\bwho (?:am i|are you|do you think)\b|\bdo you (?:know|remember|recogni[sz]e) (?:who|me|my)\b|\bremember me\b|\bmy name(?:'?s| is)\b|\bcall me\b"),
     ("business", r"\bwares\b|\bfor sale\b|\bbusiness\b|\bmerchandise\b|\bshopping\b|\bpurchase\b|\bwhat (?:do|have|are) you (?:have|sell|selling|got)\b|"
                  r"\bshow me (?:what|your|the)\b|\byour (?:finest|best)\b|\btrade\b|\bhere to buy\b|\bbuy something\b|\bneed (?:a|some|something|new) ?\w*$|\bgoods\b"),
@@ -87,12 +88,14 @@ _QUESTION_START = re.compile(r"^(?:what|how|should|where|which|when|why|who|do|d
 _WANTS_PLACE = re.compile(
     r"\bwhere(?:'?s| is| are| can| do| should| could)?\b|\brecommend\w*|\bbest\b|\bgood\b|\bcheap\w*|\bexpensive\b|\bfanc\w+|\bpric(?:ey|iest)\b|\bnearest\b|\bclosest\b|\bfavou?rite\b|\bvisiting\b|\bsomewhere\b|\bplaces?\b|\bspots?\b|"
     r"\bshops?\b|\bstores?\b|\bany\b|\bknow an?\b|\bgrab\b|\bget an?\b|\blooking for\b|\bcraving\b|\bhungry\b|\bthirsty\b|\bnew york\b|\bcity\b|\btown\b|\baround here\b|\bsuggest\w*|\bname (?:an?|one|me)\b")
-_NO_PLACE = re.compile(r"\b(?:make|made|making|cook\w*|recipe|brew\w*|why|invent\w*|history|calories|healthy|allerg\w*|capital|president)\b|\bhow (?:do|does|did|many|old|is|are|was)\b|\bgood (?:for|at)\b")
+_NO_PLACE = re.compile(r"\b(?:toppings?|flavou?rs?|fillings?|(?:kind|type|sort|way|time|day|part|thing)s? (?:of|to|about|in)|make|made|making|cook\w*|recipe|brew\w*|why|invent\w*|history|calories|healthy|allerg\w*|capital|president)\b|\bhow (?:do|does|did|many|old|is|are|was)\b|\bgood (?:for|at)\b")
 _WHICH_ONE = re.compile(
     r"^(?:(?:ok|okay|but|and|so|well|yeah|sure|cool) )*(?:(?:what|whats|what's|which)(?: is|'s)? (?:it|that|the place|that place|the shop|that shop|it's name|its name|the name|the name of it)(?: called| named)?|what(?:'s| is) (?:it|that|the (?:shop|place)) called|what(?:'s| is) (?:the|its|it's) name(?: of (?:it|the (?:shop|place)|that))?|"
     r"which (?:one|place|shop|coffee shop|bar|restaurant)|(?:can you )?(?:name|give me a name|name it|name one|name the (?:place|shop))|where(?:'s| is) (?:it|that|this place)|where at|called what|i need a name)$")
 PLACE_KEPT_S = 300
+TOLD_KEPT_S = 1800    # he does not tell you the same bit of your own story twice in this time
 _SUM = re.compile(r"^(?:(?:what'?s|what is|how much is|hey|broker|so|and|ok|calculate|solve|what) )*(\d{1,6}) ?(plus|times|multiplied by|minus|divided by|x|[-+*/]) ?(\d{1,6}) ?=?\??$")
+_SHARE = re.compile(r"^(?:(?:what'?s|what is|how much is|hey|broker|calculate) )*(\d{1,3}(?:\.\d)?) ?(?:%|percent) of (\d{1,7})\??$")
 _DO = {
     "plus": lambda a, b: a + b, "+": lambda a, b: a + b, "minus": lambda a, b: a - b, "-": lambda a, b: a - b,
     "times": lambda a, b: a * b, "multiplied by": lambda a, b: a * b, "x": lambda a, b: a * b, "*": lambda a, b: a * b,
@@ -110,6 +113,17 @@ _KINDS = (
     ("what", r"^(?:but |and |so )?what\b"),
     ("yesno", r"^(?:but |and |so )?(?:is|are|am|was|were|do|does|did|can|could|will|would|should|have|has|had|ever|isn't|aren't|don't|doesn't|didn't|won't|can't)\b"),
 )
+# Also words of everyday talk: alone they do not mean his hero's story.
+_TOO_PLAIN = frozenset("""who made old hand hands arm leg body parts human humans surface friend friends water party society work job business money
+    time fight hunt art model book books writing read reading law play game run past young act advice afraid age bag bar bed beer best bet bets bite board boss bottle
+    bound bribe broke build burn car card cards case change class client clothes coat company contract contracts cop cops crate crew crime cut dad debt debts deep
+    dinner dream dreams dress drink drinks eat escape exam face fail failure family famous fear feed fire flying fly food forgive fun girls gloves greatest guest guests
+    gun hair handsome hat head heart helpers hobby home homework hospital hungry ice illegal jail joke kid king land laugh listen lost love machine made magic
+    married marry medicine memory mom mother music name nap odds office owe owes pain paint paris park plan plane police pocket power prison purse queen rat record
+    remember rent rich ring rob rock room rule safety school score sea service show silver sleep sleepy smoke smoking song sorry soul spell stab stage star steal
+    stone stories story student success system table target team thanks thirsty tip tips tired tourist tourists town train trained training travel treatment trick
+    truck violet wallet war watch weapon weapons whisper wife wine wise wish woman women world mina haze wraith lash victor vyper drifter silver mo krill"""
+                       .split())
 _ASKS = re.compile(r"^(?:what|how|should|where|which|when|any|got any|give|help|vs|versus|against)\b")
 
 
@@ -159,6 +173,8 @@ def weigh(text: str) -> str:
     "My team are idiots", "you're not stupid" and "should I call the cops?" are none of these.
     """
     low = plain(text).replace("’", "'")
+    if re.match(r"(?:\w+ )?(?!i\b|you\b|we\b)\w+ (?:just )?(?:said|says|told me|told us|thinks|claims|called)\b", low) and not is_slur(text):
+        return ""  # "he said you cheat at cards" is somebody else's word
     asks = "?" in str(text) or bool(_QUESTION_START.search(low))
     for kind, words in _TEMPER:
         if words.search(low) and (not asks or kind == "insult" and re.search(r"\b(?:are you (?:an? |just |really |so )?(?:stupid|dumb|blind|deaf|idiot|moron)|you suck|fuck you|why (?:are|do) you|why is your)\b", low)):
@@ -180,6 +196,7 @@ class Manners:
             except (re.error, TypeError, ValueError, IndexError, KeyError) as e:
                 print(f"[manners] Place {number} in broker_manners.json is not right: {e!r}", flush=True)
         self._sent_to: tuple = ()  # (name, line, when): the last place he named
+        self._told_last = ""  # a joke or a story just now, for "another one"
         self._topics: list[tuple[int, re.Pattern, list[str], bool]] = []
         for number, entry in enumerate(found if isinstance(found := self._any.get("topics"), list) else []):
             try:
@@ -187,6 +204,7 @@ class Manners:
             except (re.error, TypeError, IndexError, KeyError) as e:
                 print(f"[manners] Topic {number} in broker_manners.json is not right: {e!r}", flush=True)
         self._last: dict[str, str] = {}
+        self._told: dict[str, float] = {}  # lines of a hero's own story, and when you heard them
 
     def _of(self, me: str) -> dict:
         found = self._heroes.get(me) or self._heroes.get(ANYONE)
@@ -202,10 +220,12 @@ class Manners:
         tone = self._of(me).get("tone")
         return tone.strip() if isinstance(tone, str) else ""
 
-    def knows(self, me: str) -> list[str]:
-        """What he has to say about this hero's own story: every line there was checked against the game's lore."""
+    def knows(self, me: str, text: str = "") -> list[str]:
+        """What he has to say about this hero's own story, what fits the words first. Every line was checked against the game's lore."""
         about = self._of(me).get("about") if me in self._heroes else None
         entries = [e for e in about if isinstance(e, list) and len(e) == 2] if isinstance(about, list) else []
+        words = set(plain(text).replace("'s", "").split())
+        entries.sort(key=lambda entry: -len(words & {key for key in entry[0] if isinstance(key, str)}) if isinstance(entry[0], list) else 0)
         return [line for entry in entries for line in _lines(entry[1])[:1]]
 
     def _pick(self, key: str, lines: list[str]) -> str:
@@ -221,6 +241,50 @@ class Manners:
         """Places and people from this hero's story, to listen for."""
         found = self._of(me).get("names") if me in self._heroes else None
         return [x for x in found if isinstance(x, str)] if isinstance(found, list) else []
+
+    def samples(self, me: str) -> list[tuple[str, str]]:
+        """What he says to this hero, and when: for the model to copy the tone from."""
+        if me not in self._heroes:
+            return []
+        said = (("good evening", "hello"), ("thank you", "thanks"), ("i will win this", "cause"))
+        return [(they, lines[-1]) for they, mood in said if (lines := _lines(self._of(me).get(mood)))]
+
+    def greeting(self, me: str, text: str) -> str:
+        """"Hello", "thanks", "see you", "I won" and "I lost" get a line written for this hero, each once. After that he finds his own words."""
+        low = plain(text)
+        mood = next((mood for mood, words in _MOODS if mood in ("bye", "thanks", "won", "lost", "hello") and words.search(low)), "")
+        if not mood or len(low.split()) > (7 if mood in ("won", "lost") else 4) or _TACTICS.search(low) or re.search(r"\bhow\b|\bwhat\b|\bare you\b", low):
+            return ""
+        lines = _lines(self._of(me).get(mood))
+        return next((line for line in random.sample(lines, len(lines)) if self.is_new(line)), "")
+
+    def own_story(self, me: str, text: str) -> str:
+        """
+        "Who made me", said by Victor: the line that was checked against the game's lore, at once. "" when it is about
+        something else, or when you heard it a moment ago: then he finds his own words.
+        """
+        low = plain(self.mend(me, text))
+        about = self._of(me).get("about") if me in self._heroes else None
+        if not isinstance(about, list) or len(low.split()) > 9 or not _TO_HIM.search(low) or _TACTICS.search(low):
+            return ""
+        words = set(low.replace("'s", "").split())
+        for entry in about:
+            if not (isinstance(entry, list) and len(entry) == 2 and isinstance(entry[0], list)):
+                continue
+            heard = [key for key in entry[0] if isinstance(key, str) and (key in words or " " in key and re.search(rf"\b{re.escape(key)}\b", low))]
+            if len(heard) > 1 or heard and heard[0] not in _TOO_PLAIN:
+                for line in _lines(entry[1]):
+                    if self.is_new(line):
+                        return line
+        return ""
+
+    def is_new(self, line: str) -> bool:
+        """False when he told you this a moment ago. It counts as told from now on."""
+        now = time.monotonic()
+        if now - self._told.get(line, -1e9) <= TOLD_KEPT_S:
+            return False
+        self._told[line] = now
+        return True
 
     def mend(self, me: str, text: str) -> str:
         """"i fight for ixio" -> "i fight for Ixia", for the names in this hero's own story."""
@@ -268,6 +332,24 @@ class Manners:
         found = _lines(self._any.get("news"))
         return random.sample(found, min(how_many, len(found)))
 
+    def joke(self, text: str) -> str:
+        """A small model forgets the end of a joke, so he tells his own. "" when you asked for something else."""
+        before, self._told_last = self._told_last, ""
+        if before and re.search(r"^(?:\w+ )?(?:another|one more|more|again)(?: one)?(?: please)?$", plain(text)):
+            return self.joke(before) or self.tale(before)
+        if not re.search(r"\b(?:tell|know|got|have|hear|another|one more)\b.*\bjokes?\b|\bmake me laugh\b|^(?:a )?joke$", plain(text)):
+            return ""
+        self._told_last = "tell me a joke"
+        return self.improvise(self._told_last, sure=True)
+
+    def tale(self, text: str) -> str:
+        """"Tell me a story": a short one he has not told yet. "" when he knows no other, or you asked for something else."""
+        if not re.search(r"^(?:\w+ )?(?:tell|read|give|got) (?:me |us )?(?:a|another|one more|any) (?:\w+ )?(?:stor(?:y|ies)|tale)$", plain(text)):
+            return ""
+        self._told_last = "tell me a story"
+        lines = next((lines for _, words, lines, _ in self._topics if words.search("story") and not words.search("joke")), [])
+        return next((line for line in random.sample(lines, len(lines)) if self.is_new(line)), "")
+
     def asks_for_news(self, text: str) -> bool:
         """The first topic is the news."""
         return bool(self._topics and self._topics[0][1].search(plain(text)))
@@ -286,6 +368,13 @@ class Manners:
             total = _DO[found.group(2)](int(found.group(1)), int(found.group(3)))
             if total is not None:
                 return f"{total:g}. I count for a living." if abs(total) < 1e6 else f"{total:.0f}. I count for a living."
+        if re.search(r"\bheavier\b.*\b(pound|kilo|kg|ton)s? of\b.*\b\1s? of\b", low):
+            return "Same weight. I own the scales."
+        found = _SHARE.search(" ".join(str(text).lower().split()))
+        if found:
+            return f"{float(found.group(1)) * int(found.group(2)) / 100:g}. I count for a living."
+        if re.search(r"^(?:\w+ )?what year (?:is it|are we in)\b|^what(?:'?s| is) the year$", low):
+            return f"{time.strftime('%Y')}. Same sins, new calendar."
         if re.search(r"\bwhat time is it\b|\bwhat(?:'?s| is) the time\b(?! of)|^what time$|\b(?:got|have) the time\b", low):
             return f"{int(time.strftime('%I'))}:{time.strftime('%M %p')}. Late enough to be up to something."
         if re.search(r"\bwhat(?:'?s| is) (?:the |today'?s )?date\b(?! of)|\bwhat day is (?:it|today)\b|\bwhat(?:'?s| is) today$", low):

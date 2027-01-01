@@ -80,6 +80,11 @@ jobs:
         timeout-minutes: 6
         shell: pwsh
         run: test/Deadlock-Brokerman/python/python.exe -E -s packaging/heat_test.py test/Deadlock-Brokerman model
+      - name: A talk with him, hero by hero
+        if: inputs.engine
+        timeout-minutes: 8
+        shell: pwsh
+        run: test/Deadlock-Brokerman/python/python.exe -E -s packaging/talk_test.py test/Deadlock-Brokerman
       - if: always()
         uses: actions/upload-artifact@v4
         with:
