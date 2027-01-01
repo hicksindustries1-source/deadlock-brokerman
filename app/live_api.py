@@ -86,6 +86,8 @@ PORTRAIT_MIN_COUNT = 4
 # Souls in the same bar: (x, y, width, height) of the text, reference coordinates.
 TOPBAR_H = 150
 TEAM_SOULS_BOXES = ((862, 48, 60, 28), (994, 48, 60, 28))  # left and right team
+CLOCK_BOX = (-42, 10, 84, 26)  # the match clock, x counts from the middle of the screen
+CLOCK_CELL, CLOCK_PLACES = (35, 38), (-79, -42.5, 9, 45.5)  # one digit, and its left edge from the dots, at SOULS_ZOOM
 PLAYER_SOULS_BOX = (-19, 97, 38, 16)  # x counts from the middle of the portrait
 RESPAWN_BOX = (-26, 38, 52, 40)  # the red countdown on a dead player's portrait
 TEAM_DIGIT_H, PLAYER_DIGIT_H, RESPAWN_DIGIT_H = 14.2, 9.2, 22.0
@@ -109,6 +111,20 @@ DIGIT_SHAPES = (
     "6abbbbbbaa969ceeeeeeeed98aabbbbbcee9455555569dd8112111259cb600000027bb8300000149ca520000137cd931000026bed710000039dfb51000015bed930000138dec72000015addb51000027dfd831000039efd72000014bffd61000016cffd610000259bb951000",
     "1249bca6311026bdeeedb9526ceeccdefeb59eec647ceed79eeb4236ded87dfd8325ded64ceec869dc7338deeeddc631249efffed731149eeeeeec8349cc87ceeec8aed9335aeeebced72025ceebced93115ceeb9eed9669deea5beeedddeeb635aefffed9521258bcca7420",
     "0026acb9510003beffffe9103dfffefffe919ffec8beffd4cffc4128efe8dff92003bffbdff920018ffcbffc42129ffd9fffca9beffd4dffffeeeffd139ceec6bffb00123333bffa00000018dfe80122469defb618cddefffc633affffffc7304bfffeea631039cb95432100",
+)
+
+# The clock has its own shapes. Measured on 24 minutes of a recorded match.
+CLOCK_SHAPES = (
+    "003799974100027bdedb841017ceefeec8302aefdbcefd505cfea57dfe817dfc513aefa2aefa2028efb5bef91016dfc7cefa1005dfd8cefa1006dfd8befa1017dfd7befa2028efc68efc524aefb45dfda79cef912aeeecdeec5016cfffffe820027ccddca400002578753100",
+    "00014786100000148bc92000026aceea200015beeffb200119efeeeb20012beeeeeb200119bcdeea20011568ceea20010114cefa20010003cefa20010003cefa20010003ceea20010114cefb31120579deec975419defffeed821bffffffff9119ccccbccc81034444444430",
+    "001589996200025aceedb61016bdeffedc6029eecbceef912bfc858cefa33bc7315befb43972005befa32420027cef91010015beed7100026beed8300127ceec9300048beeb7300028ceed9411107cefeeb98863befeeeeeeeb5cfffffffffc5accccccccc94344444444431",
+    "001479a962000149ceeda610039dfffeec5016dfcaceff8019ec637dff9118a7416def911333559dee8100028bceeb500003ceeee9200003befeeb5011138aceee925763336befb59db62149efc79eea768befc66dfedcdefea439effffffd72159cddddc940013579875310",
+    "000014798520000038bdc94100016beeeb5000039efffc500016cffffc50004aedefec50017eeabfec5004bfb58fec5029ee927ffc505cfea69fed959efeccdeeedaafffefffeefc9deeddeffeeb578888cfedb71233339ffc730011018ffd610000006cca40000000244310",
+    "15788888763028bcccccca502beeeeeeee702cfeddddde702cfdbaabaa503cfc999985204dfc99aa73006dfdcddca6106dfeeeeeeb505bdc98befe8149c9315cefa25ac7102aefb46cd71139efb44ceb769cef922bfedddefe7018effffffb40049cddddb610013578864200",
+    "0014999972000249ddddc71016adeefeec6029efecbcefa24bffc868cec57dfe9657ab859dfc88899842befdabdcba62ceeeeeeeeea5ceeeda8adfd8befeb414befbaefd81018dfc9dfd72028dfc5cfea756aefb29efecbceec815cffeeefe93027cddddca51002467875410",
+    "5788888886308bdcddcdcb60beeeeeeeee80befeeeffff809cccccdffe70566679cee930111127ced500023459dec50017abceffd72029dfffffea4029defffeda40158cefdca6200149efc85200003aefb52000015bffb40000016dffb30000016bdc820000002344210000",
+    "003799986100137bdedcb41028ceffeeda404cfebaadee807dfc635aef928efc6349ef927dfda89cee715beeeccdec4029deeeeee9302aefffffeb615ceedddeeea49dea669cefc6cee8214aefd7deea646befc7beedbabdeea57cffeeeffd7229cdddddc930035789865310",
+    "003899996100148ceeedb5103adeffffec507efda9bdff92befa324aefc7dfe80016efeadee81015dffbceea5459dffcaefdbbcdeefb5adfffeeeefb27ceddcceefb28ca6569dffa3bd82127dfe93ceb767befb52beeeddefe8317dffffffb51039cddddb720012578865210",
 )
 
 # Shop icons prepared for matching, built once per icon size and reused by every scan.
@@ -752,8 +768,10 @@ def detect_items_in_slots(
     threshold: float = 0.40,  # catches Transcendent Cooldown (0.42)
     icon_size: int = 56,
     debug: bool = False,
+    frame: Optional[np.ndarray] = None,
 ) -> list[str]:
-    frame = grab_deadlock_frame()
+    if frame is None:
+        frame = grab_deadlock_frame()
     if frame is None:
         return []
 
@@ -1433,13 +1451,13 @@ def fetch_pictures() -> bool:
     return bool(sync_hero_portraits()) and bool(sync_item_icons(verbose=False))
 
 
-def _digit_templates() -> np.ndarray:
-    rows = np.array([[int(c, 16) for c in shape] for shape in DIGIT_SHAPES], dtype=np.float32)
+def _digit_templates(shapes: tuple) -> np.ndarray:
+    rows = np.array([[int(c, 16) for c in shape] for shape in shapes], dtype=np.float32)
     rows -= rows.mean(axis=1, keepdims=True)
     return rows / np.linalg.norm(rows, axis=1, keepdims=True)
 
 
-_DIGITS = _digit_templates()
+_DIGITS, _CLOCK_DIGITS = _digit_templates(DIGIT_SHAPES), _digit_templates(CLOCK_SHAPES)
 
 
 def _topbar_centre(slot: int) -> float:
@@ -1486,6 +1504,83 @@ def _shows_respawn_timer(patch: np.ndarray) -> bool:
     ink = np.clip((patch[:, :, 2] - patch[:, :, 1]) / 170, 0, 1)
     value = _read_ink(ink, 0.6, RESPAWN_DIGIT_H * SOULS_ZOOM)
     return value is not None and value[1] == 1.0
+
+
+def _clock_digit(ink: np.ndarray, x: float, y: float) -> str:
+    """The digit in this place of the clock, "" when there is none or it is in doubt. A 1 is narrower, and moves its neighbours."""
+    cells = []
+    for shift in range(-6, 13, 2):
+        left, top = max(0, int(round(x + shift))), max(0, int(round(y)))
+        cell = ink[top:top + CLOCK_CELL[1], left:left + CLOCK_CELL[0]]
+        if cell.shape == CLOCK_CELL[::-1] and float(cell.max()) >= 0.5:
+            cells.append(cv2.resize(cell, (DIGIT_W, DIGIT_H), interpolation=cv2.INTER_AREA).ravel())
+    if not cells:
+        return ""
+    shapes = np.stack(cells)
+    shapes = shapes - shapes.mean(axis=1, keepdims=True)
+    scores = (_CLOCK_DIGITS @ (shapes / np.maximum(1e-6, np.linalg.norm(shapes, axis=1, keepdims=True))).T).max(axis=1)
+    order = np.argsort(scores)
+    return str(order[-1]) if scores[order[-1]] >= 0.8 and scores[order[-1]] - scores[order[-2]] >= 0.06 else ""
+
+
+def read_clock(frame: Optional[np.ndarray]) -> Optional[int]:
+    """The match clock at the top of the screen, in seconds. It stands still in a pause. None when it is covered or in doubt."""
+    if frame is None:
+        return None
+    h, w = frame.shape[:2]
+    bar = np.ascontiguousarray(frame[:int(TOPBAR_H * h / REF_H)])
+    patch = _topbar_patch(bar, h, w, CLOCK_BOX, SOULS_ZOOM)
+    plate = np.median(patch.reshape(-1, 3), axis=0)
+    towards = np.array((245, 242, 235), dtype=np.float32) - plate
+    if float(np.linalg.norm(towards)) < 60:
+        return None
+    ink = (patch - plate) @ towards / float(towards @ towards)
+    ink = np.clip(ink / max(0.3, float(np.percentile(ink, 99))), 0, 1)
+    # The two dots come first: they prove that it is a clock and say where its digits stand, all of one width.
+    count, _, stats, _ = cv2.connectedComponentsWithStats((ink > 0.55).astype(np.uint8))
+    dots = [(x + dw / 2, y + dh / 2) for x, y, dw, dh, _ in stats[1:count] if 5 <= dw <= 16 and 5 <= dh <= 16]
+    for ax, ay in dots:
+        for bx, by in dots:
+            if not 13 <= by - ay <= 22 or abs(ax - bx) > 3:
+                continue
+            x, y = (ax + bx) / 2, (ay + by) / 2 - 23
+            tens, ones, tens_s, ones_s = (_clock_digit(ink, x + dx, y) for dx in CLOCK_PLACES)
+            # A minute under ten stands left of the middle, so the dots say how many digits there must be.
+            long = x - ink.shape[1] / 2 > -9
+            if ones and tens_s and ones_s and tens_s <= "5" and bool(tens) == long:
+                return int(tens + ones) * 60 + int(tens_s + ones_s)
+    return None
+
+
+class ClockWatch:
+    """
+    Keeps his clock with the one on screen, which stands still in a pause while the log says nothing about it.
+    Only two readings that fit together count, so one misread digit changes nothing.
+    """
+
+    def __init__(self):
+        self.new_match()
+
+    def new_match(self):
+        self._last: Optional[tuple[int, float]] = None
+        self.waiting = False  # look again soon: something changed, or the game is paused
+
+    def look(self, seen: Optional[int], at: float, clock: Optional[float]) -> Optional[tuple[float, bool]]:
+        """(the clock at that time, whether it stands still), or None when there is nothing to go by. at is time.time()."""
+        self.waiting = False
+        if seen is None:
+            return None
+        last, self._last = self._last, (seen, at)
+        if last is None or at - last[1] > 40:
+            self.waiting = clock is None or abs(seen + 0.5 - clock) > 2
+            return None
+        gone, passed = seen - last[0], at - last[1]
+        if gone < 0 or gone > passed + 1.5:
+            self.waiting = True  # one of the two was misread, or it still counts down to the start
+            return None
+        stands = gone == 0 and passed > 1.2
+        self.waiting = stands
+        return (seen + 0.5, stands) if gone or stands else None
 
 
 def _read_ink(ink: np.ndarray, cut: float, digit_h: float) -> Optional[tuple[float, float]]:

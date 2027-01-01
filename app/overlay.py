@@ -16,6 +16,7 @@ from live_api import (
     GameStateReader,
     TopBarReader,
     build_current_match,
+    ClockWatch,
     detect_items_in_slots,
     _get_json as get_json,
     detect_logged_in_steam32_id,
@@ -27,6 +28,7 @@ from live_api import (
     get_api_status,
     get_steam_match_history,
     grab_deadlock_frame,
+    read_clock,
     ocr_loading_hero_from_screen,
     normalize_steam32_id,
     write_json,
@@ -200,6 +202,7 @@ REAL_SORROW = re.compile(
     r"\b(?:my|our) (?:\w+ )?(?:dog|cat|pet|mom|mum|mother|dad|father|parents?|brother|sister|son|daughter|baby|wife|husband|girlfriend|boyfriend"
     r"|friend|grand\w+|uncle|aunt|cousin)\b.*\b(?:died|dead|dying|passed|sick|ill|cancer|hospital|left me|gone)\b"
     r"|\b(?:funeral|cancer|broke up with me|got dumped|lost my job|got fired|i'?m (?:so |really |very )?(?:sad|lonely|depressed|scared))\b", re.IGNORECASE)
+PAID_LINES = ("Pleasure doing business.", "Cash, as promised.", "Paid. Count it later.", "Good eye. Same again soon.", "You shop, I pay. Strange trade.")
 TIMER_LINES = {line for _, _, line in MATCH_CALLS if line}
 SHOP_DOOR = "DeadlockBrokermanOverlay"  # name one running copy answers to
 
@@ -257,6 +260,7 @@ class OverlayBridge(QObject):
     thought = pyqtSignal(int, str)  # (which question, his own words or "")
     stash_changed = pyqtSignal(dict)
     bet_settled = pyqtSignal(str, int)
+    clock_seen = pyqtSignal(float, float)
     draft_seen = pyqtSignal(dict)   # both teams in Ranked's waiting area
     shelf_read = pyqtSignal()       # your Standard games were counted
 
@@ -408,7 +412,10 @@ class LoreToast(QWidget):
         needed_h = max(88, self.title_label.sizeHint().height() + self.body_label.height() + aside_h + 34)
         self.card.setMinimumHeight(needed_h)
         self.setMinimumHeight(needed_h)
-        self.adjustSize()
+        for inner in (self.card.layout(), self.layout()):
+            inner.invalidate()
+            inner.activate()
+        self.resize(self.width(), max(needed_h, self.sizeHint().height()))  # adjustSize() left a short card as tall as the long one before it
 
         self.avoid_card()
         self.show()
@@ -826,6 +833,8 @@ class BrokermanOverlay(QWidget):
         self.back_room = BackRoom(practice=demo)
         self.judge = ItemJudge()        # his opinion on items, from saved data
         self.judge.plan = self._next_buy  # and he never argues with his own orders
+        self.judge.told = lambda item: self.advisor.has_told(item)
+        self.judge.passed_on = lambda item: self.advisor.pass_on(item)
         self.tongue = Tongue()          # his own words, when the local model is there
         self._thinking: tuple = ()      # (which question, what you said, his written line for it)
         self._told_why = False          # he has said once why he is on written lines
@@ -858,6 +867,7 @@ class BrokermanOverlay(QWidget):
         # For fight calls: the newest teams, and when 0:00 was (None while the clock is unknown).
         self._teams: dict = {}
         self._clock_zero: float | None = None
+        self._clock_held: float | None = None  # the game is paused, and this is where its clock stands
         self._top_bar = None  # the TopBarReader that knows this match's portraits
         self._standing: dict = {}  # souls and deaths for the newest call, see TopBarReader.standing
         self._waiting_call: tuple = ()  # (number, objective, clock) of a call waiting for them
@@ -1172,6 +1182,7 @@ class BrokermanOverlay(QWidget):
         self.bridge.intel_result.connect(self._on_intel_result)
         self.bridge.thought.connect(self._on_thought)
         self.bridge.bet_settled.connect(self._on_bet_settled)
+        self.bridge.clock_seen.connect(self._on_clock_seen)
         self.bridge.fight_call_due.connect(self._on_fight_call_due)
         self.bridge.standing_seen.connect(self._on_standing_seen)
         if self.demo:
@@ -1211,7 +1222,29 @@ class BrokermanOverlay(QWidget):
         return list(dict.fromkeys(self._lane + list(self._teams.get("enemies", []))))
 
     def _clock(self) -> float | None:
-        return None if self._clock_zero is None else time.time() - self._clock_zero
+        zero, held = self._clock_zero, self._clock_held
+        return None if zero is None else time.time() - zero if held is None else held
+
+    def _follow_clock(self, seen: tuple[float, bool] | None, at: float):
+        """From the item reader: what the clock on the screen says. A pause holds his clock, and every call with it."""
+        clock = self._clock()
+        if seen is None:
+            return
+        now, stands = seen
+        if clock is None:
+            if not stands:
+                self.bridge.clock_seen.emit(now, at)
+        elif not (self._clock_key == "log" and now > clock + 15):  # the log knows the start, and a pause only holds the clock back
+            if stands or self._clock_held is not None or abs(now - (at - self._clock_zero)) > 1.5:
+                self._clock_zero = at - now
+            self._clock_held = now if stands else None
+
+    def _on_clock_seen(self, now: float, at: float):
+        """UI thread: the log did not show the start, but the clock can be read on the screen."""
+        if self._clock_zero is None and self._teams.get("match_state") == "IN_PROGRESS" and self._teams.get("game_mode") not in self.NO_TIMER_MODES:
+            self._clock_key = "screen"
+            self.start_match_clock(now + time.time() - at)
+            self._show_current_match()
 
     def _targets(self) -> list[str]:
         return self._picked or self.back_room.targets(self._lane, self._enemies(), self._clock())
@@ -1513,7 +1546,7 @@ class BrokermanOverlay(QWidget):
 
     def start_item_scanner_poller(self):
         def _scan_loop():
-            watch, match, pictures = PurchaseWatch(), None, False
+            watch, match, pictures, clock = PurchaseWatch(), None, False, ClockWatch()
             while True:
                 # The item row only exists in a match. Without the log there is no telling, so look anyway.
                 phase = self._latest_game.get("phase", "NO_LOG")
@@ -1529,12 +1562,15 @@ class BrokermanOverlay(QWidget):
                     if match != self.matches_seen:
                         match = self.matches_seen
                         watch.new_match()
-                    watch.look(detect_items_in_slots(threshold=0.40, icon_size=56), self._clock())
+                        clock.new_match()
+                    at, frame = time.time(), grab_deadlock_frame()  # one picture for the clock and the items
+                    self._follow_clock(clock.look(read_clock(frame), at, self._clock()), at)
+                    watch.look(detect_items_in_slots(threshold=0.40, icon_size=56, frame=frame), self._clock())
                     if watch.owned - self._owned:  # also when the last try came before the teams were known
                         self.bridge.items_detected.emit(sorted(watch.owned))
                 except Exception as e:
                     print(f"[overlay] Reading your items failed: {e!r}", flush=True)
-                time.sleep(RESCAN_S if watch.waiting else SCAN_S)
+                time.sleep(RESCAN_S if watch.waiting or clock.waiting else SCAN_S)
 
         threading.Thread(target=_scan_loop, daemon=True).start()
 
@@ -1544,14 +1580,19 @@ class BrokermanOverlay(QWidget):
             if any(self.advisor.fits(self._hero, item) for item in set(items) - self._owned):
                 self.auto.new_gear()
             self._owned.update(items)
-            done = self.back_room.check_job(self._owned)
-            if done:
+            paid = []
+            while done := self.back_room.check_job(self._owned):
+                paid.append(done[0])
                 self._stash_changed(done[1])
-                if not self.matchup_card.isVisible() and not (self.toast.isVisible() and self.toast.is_showing_orders):
-                    self._say_orders(f"JOB DONE • +{JOB_PAY} SOULS", [f"{done[0]}. {self._paid_line()}"])
+            if paid and not self.matchup_card.isVisible():
+                match_id, words = self._live_match_id, f"{' and '.join(paid)}. {self._paid_line()}"
+                self._in_turn(lambda: self._live_match_id == match_id and self._say_orders(f"JOB DONE • +{JOB_PAY * len(paid)} SOULS", [words]))
 
     def _paid_line(self) -> str:
-        return self.back_room.manners.line(self._who(), "paid") or "Pleasure doing business."
+        """The line for this hero once, and then the plain ones in turn."""
+        manners = self.back_room.manners
+        line = manners.line(self._who(), "paid")
+        return line if line and manners.is_new(line) else next((x for x in PAID_LINES if manners.is_new(x)), PAID_LINES[0])
 
     # phase -> banner while the game is running but no match is
     IDLE_BANNERS = {
@@ -1572,6 +1613,8 @@ class BrokermanOverlay(QWidget):
             self._gentle_left = 0
         self._game = game
         phase = game["phase"]
+        if self.tongue.make_room(phase in MATCH_PHASES):  # he was awake, so he comes back with fewer threads, or with all of them
+            QTimer.singleShot(3000, self.get_ready_to_talk)
         QTimer.singleShot(0, self._set_motion)
         if not game.get("waiting") and self._draft:
             self._draft, self._advice = {}, None
@@ -1648,9 +1691,11 @@ class BrokermanOverlay(QWidget):
     def _stop_match_clock(self):
         self._clock_cancel.set()
         self._clock_key = None
-        self._clock_zero = None
+        self._clock_zero = self._clock_held = None
 
     def _on_match_detected(self, info: dict):
+        if self._clock_key == "screen" and not info.get("clock_source"):
+            info = dict(info, clock_source="screen")
         enemies = info.get("enemies", [])
         hero = info.get("user_hero", "")
         state = info.get("match_state", "POST_MATCH")
@@ -1710,7 +1755,7 @@ class BrokermanOverlay(QWidget):
             clock_key = info.get("clock_source", "api")
             if info.get("game_mode") in self.NO_TIMER_MODES:
                 self._stop_match_clock()
-            elif clock_key and clock_key != self._clock_key and self._clock_key not in ("log", "manual"):
+            elif clock_key and clock_key != self._clock_key and self._clock_key not in ("log", "manual", "screen"):
                 self.start_match_clock(initial_elapsed=elapsed)
                 self._clock_key = clock_key
         elif self._clock_key or not info.get("from_game_log"):
@@ -1942,8 +1987,8 @@ class BrokermanOverlay(QWidget):
         if self._is_locked() or self._is_busy() or self.is_expanded or now < self._hush_until:
             self._last_busy = now
             return
-        if self._teams.get("match_state") != "IN_PROGRESS" or self._teams.get("game_mode") == "Sandbox":
-            return
+        if self._teams.get("match_state") != "IN_PROGRESS" or self._teams.get("game_mode") == "Sandbox" or self._clock_held is not None:
+            return  # not in a pause either
         room, clock = self.back_room, self._clock()
         tips, buy, advice = broker_switches.on("foe_tips") and room.mood() != "customer", "", {}  # then you have to ask
         if broker_switches.on("next_buys"):
@@ -2539,20 +2584,23 @@ class BrokermanOverlay(QWidget):
         self._clock_cancel.set()
         self._clock_cancel = threading.Event()
         cancel_evt = self._clock_cancel
-        self._clock_zero = time.time() - max(0, int(initial_elapsed))
+        self._clock_zero, self._clock_held = time.time() - max(0, int(initial_elapsed)), None
 
         def _clock_worker():
-            start = time.time() - max(0, int(initial_elapsed))
+            now = max(0, int(initial_elapsed))
             for target_sec, title, msg in MATCH_CALLS:
-                if cancel_evt.is_set():
-                    return
-                elapsed = time.time() - start
-                if target_sec < elapsed - 2:
+                if target_sec < now - 2:
                     continue
-                wait_for = target_sec - elapsed
-                if wait_for > 0:
-                    if cancel_evt.wait(wait_for):
+                while True:  # looks at the clock every second, because a pause can hold it at any time
+                    now = None if cancel_evt.is_set() else self._clock()
+                    if now is None:
                         return
+                    if now >= target_sec:
+                        break
+                    if cancel_evt.wait(min(1.0, target_sec - now)):
+                        return
+                if now - target_sec > 20:
+                    continue  # the clock was set ahead, and this is over
                 if msg is None:
                     if broker_switches.on("fights"):
                         self.bridge.fight_call_due.emit(title, target_sec)
@@ -2964,6 +3012,7 @@ class BrokermanOverlay(QWidget):
             return False  # "Haze killed me with Silencer" is intel
         first = self._targets()
         foes = first + [name for name in self._enemies() if name not in first]
+        self.judge.spoken = self._was_spoken
         found = self.judge.answer(note, self._who(), foes, self._owned, self._clock())
         if not found:
             return False
