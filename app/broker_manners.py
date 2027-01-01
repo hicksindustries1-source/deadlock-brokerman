@@ -311,6 +311,10 @@ class Manners:
         """What he says when you cross him, or make it right."""
         return self._pick(f"temper/{kind}", _lines(self._temper.get(kind))).replace("{n}", name) or "I'll remember that."
 
+    def comfort(self) -> str:
+        """The first thing he says to bad news, not one you heard a moment ago. "" when he has said them all."""
+        return next((line for line in _lines(self._temper.get("sorrow")) if self.is_new(line)), "")
+
     # --- Places in his New York ---
 
     def place(self, text: str) -> tuple[str, str]:

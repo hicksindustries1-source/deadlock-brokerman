@@ -78,6 +78,7 @@ assert "eight" in said.lower() or "8" in said, f"planets: {said}"
 him.back_room._pay(heat=5)
 _, title, said = say("my dog died")
 assert title != "HOSTILE", f"hostile about a dead dog: {said}"
+assert "sorry" in said.lower(), f"no kind word about a dead dog: {said}"
 talk.append(f"Heat 5, 'my dog died': {said}")
 _, title, said = say("his name was max")
 assert title != "HOSTILE", f"hostile right after bad news: {said}"
