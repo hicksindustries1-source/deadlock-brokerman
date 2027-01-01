@@ -73,7 +73,7 @@ time.sleep(1)
 subprocess.check_call([str(ROOT / "Deadlock Brokerman.exe"), "--demo"], cwd=ROOT)
 time.sleep(25)
 seen = [before, shot("1-started")]
-for name, code in (("2-F9", 0x78), ("3-F6", 0x75), ("4-F8", 0x77)):
+for name, code in (("2-F9", 0x78), ("2-F11", 0x7A), ("3-F6", 0x75), ("4-F8", 0x77)):
     press(code)
     seen.append(shot(name))
 names = subprocess.run(

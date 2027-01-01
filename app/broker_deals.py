@@ -77,6 +77,8 @@ FALLBACK_LINES = {
     "thanks": "Don't mention it. Really.",
     "free": "The tips are free. The rest costs Souls.",
     "lost": "Ask about a hero, a fight or a deal.",
+    "no_buy": "Nothing else I'd sell you.",
+    "no_items": "Can't see your items yet. Name one.",
     "souls": "Sell me intel. That's how you earn Souls.",
     "heat": "Insults, lies and deals bring Heat. Good intel and manners cool it.",
     "unclear": "Name a hero and what they did. No charge.",
@@ -847,6 +849,14 @@ class BackRoom:
         self._save_book()
         cost = item_price(item)
         return "ON THE BOOKS", [f"Get {item}{f' ({cost})' if cost else ''}. I pay {JOB_PAY}."]
+
+    def set_aside(self, item: str):
+        """You skipped it, so he stops asking for it. Buy it after all in this match and he still pays."""
+        if item and item == self.book["job"].get("item"):
+            if item not in self.book["jobs"]:
+                self.book["jobs"].append(item)
+            self.book["job"] = {}
+            self._save_book()
 
     def check_job(self, items) -> tuple[str, dict] | None:
         """(item, stash) when the job's item was just seen on you."""
