@@ -8,6 +8,7 @@ GEAR_SETTLES_S = 2  # after a purchase he waits this long, in case you are still
 GEAR_QUIET_S = 2    # then he names the next buy at once, this soon after his last card
 QUIET_S = 20        # and never this close after anything else he had on screen
 BEFORE_CALL_S = 25  # keeps clear of the timers and fight calls
+GEAR_CALL_S = 6     # a next buy right after a purchase only waits for a call this close
 AFTER_CALL_S = 15
 SAME_BUY_S = 480    # before he repeats a buy you have not made
 LANE_ENDS_S = 540   # from here every enemy counts, not only your lane
@@ -27,12 +28,20 @@ class AutoPilot:
         self._told: dict[str, int] = {}   # enemy -> how many orders he gave about them
         self._buy = ("", 0.0)             # the last buy he named, and when
 
-    def new_gear(self):
+    def new_gear(self, now: float | None = None):
         """An item was seen on you for the first time."""
-        self._new_gear, self._gear_at = True, None
+        self._new_gear, self._gear_at = True, now
 
-    def _call_is_near(self, clock) -> bool:
-        return clock is not None and any(-BEFORE_CALL_S <= clock - at <= AFTER_CALL_S for at in self._busy)
+    def has_new_gear(self) -> bool:
+        return self._new_gear
+
+    def named(self, item: str, now: float):
+        """He just named this buy because you asked for the next one."""
+        self._new_gear, self._last = False, now
+        self._buy, self._turn = (item, now), "foe"
+
+    def _call_is_near(self, clock, before: float = BEFORE_CALL_S, after: float = AFTER_CALL_S) -> bool:
+        return clock is not None and any(-before <= clock - at <= after for at in self._busy)
 
     def _pick_foe(self, clock, targets: list[str], marked: list[str], enemies: list[str]) -> str:
         """Whoever he has said least about. An enemy you complained about counts as one less."""
@@ -48,14 +57,13 @@ class AutoPilot:
         """
         if self._new_gear and self._gear_at is None:
             self._gear_at = now
+        if self._new_gear and buy and (self._opened or not targets):
+            if now - self._gear_at < GEAR_SETTLES_S or quiet_s < GEAR_QUIET_S or self._call_is_near(clock, GEAR_CALL_S, 0):
+                return None
+            self.named(buy, now)
+            return "buy", buy, 0
         if self._call_is_near(clock):
             return None
-        if self._new_gear and buy and (self._opened or not targets):
-            if now - self._gear_at < GEAR_SETTLES_S or quiet_s < GEAR_QUIET_S:
-                return None
-            self._new_gear, self._last = False, now
-            self._buy, self._turn = (buy, now), "foe"
-            return "buy", buy, 0
         if quiet_s < QUIET_S:
             return None
         if not self._opened and targets:

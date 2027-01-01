@@ -73,6 +73,14 @@ NEEDS = (
     (r"\btank\w*|\btoo much health\b|\bso much health\b|\bbig health\b", ("Tankbuster", "Decay", "Toxic Bullets", "Siphon Bullets")),
 )
 _BOUGHT = re.compile(r"^(?:ok |okay )?(?:i|we)(?:'ve| have)? (?:just )?(?:bought|got|have|own|already (?:have|got|bought))\b")
+_ALREADY = re.compile(r"^(?:ok |okay |no |but )*(?:already (?:have|got|own|bought)|just (?:got|bought)|bought)\b")
+# About the buy he just named, without its name.
+_THE_BUY = r"(?:it|that|this|(?:that|this|the) (?:one|item))"
+_SKIP_IT = re.compile(
+    rf"^(?:(?:ok|okay|nah|no|just|please|can you|can we|let's|i'll|i'm|i) )*(?:skip(?: {_THE_BUY})?|pass(?: on {_THE_BUY})?|(?:next|another|different) (?:one|item|buy)|(?:something|anything) else|"
+    rf"not {_THE_BUY}|(?:don't|dont|do not) (?:want|need|like) {_THE_BUY}|(?:not|never|won't|wont|don't|dont) (?:buying|getting|taking|buy|get|take) {_THE_BUY}|what else(?: (?:should|can|do) i (?:buy|get))?)(?: please| then| now)*$")
+_HAVE_IT = re.compile(
+    rf"^(?:(?:ok|okay|no|but|yeah|yes|and) )*(?:(?:i|i've|ive|we|we've) (?:have )?(?:already |just )*(?:have|got|own|bought) {_THE_BUY}|already (?:have|got|own|bought)(?: {_THE_BUY})?|i already (?:have|do|did)|bought {_THE_BUY})(?: already| now)*$")
 _SUFFERS = re.compile(r"\b(?:get|gets|got|getting|being) (?:silenced|stunned|slowed|rooted|hooked|disarmed)\b")
 _AGAINST = re.compile(r"\b(?:they|them|their|they're|he|him|his|she|her|enem(?:y|ies)|against|versus|counters?|stop|team|everyone|somebody|someone|getting|being|keep)\b")
 _WEIGH = re.compile(
@@ -212,6 +220,13 @@ class ItemJudge:
     plan = None  # overlay.py sets it: his running order for this match, see BuyAdvisor.advise
     told = staticmethod(lambda item: False)        # and this: did he send you for it himself in this match?
     passed_on = staticmethod(lambda item: None)    # and this: you do not want it, so he stops naming it
+    claimed = staticmethod(lambda item: None)      # and this: you say you have it, so he goes on from there
+
+    @staticmethod
+    def about_the_buy(text: str) -> str:
+        """"skip" or "have" when you answer the buy he named without naming it: "skip it", "already got that"."""
+        low = " ".join(re.sub(r"[^\w\s']", " ", _plain(text)).split())
+        return "skip" if _SKIP_IT.match(low) else "have" if _HAVE_IT.match(low) else ""
 
     def _order(self, clock) -> dict:
         return (self.plan() if self.plan and clock is not None else None) or {}
@@ -423,7 +438,8 @@ class ItemJudge:
             self.passed_on(items[0])
             nxt = self._next(me, {*owned, items[0]}, clock)
             return Verdict(f"Your call. {self._priced(nxt)} then." if nxt and nxt != items[0] else "Your call. It stays on the shelf.", "", nxt or items[0], items[0], self.does(nxt))
-        if len(items) == 1 and _BOUGHT.search(low) and "?" not in low:
+        if len(items) == 1 and (_BOUGHT.search(low) or _ALREADY.search(low)) and "?" not in low:
+            self.claimed(items[0])
             nxt = self._next(me, owned, clock)
             if nxt == items[0]:  # you just told him, so what comes after it
                 nxt = next_buy(me, {*owned, items[0]}, clock)[0]
