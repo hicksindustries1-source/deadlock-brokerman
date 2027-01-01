@@ -42,8 +42,8 @@ from broker_ranked import BETTER_BY, DRAFT_S, ENOUGH_FOES, PATIENCE_S, UNLOCK_PO
 from broker_manners import is_about_the_match, is_feeling
 from broker_mind import LOAD_S, STILL_THINKING, THINKING, ItemJudge, Tongue, is_chat, is_lore
 from agent import MAX_HEAT
-from broker_goods import CURSE, GOOD_PAY, GREAT_PAY, MAP_NEWS, PACTS, RANKS, SIGNED_AT, WARES, WORK
-from broker_deals import BOND_NAMES, JOB_PAY, SHUT_FROM, SLIGHTS, LOST_BET_S, TAGS, ANYTIME, BackRoom, answers_to, item_price, plan_from, read_tag
+from broker_goods import CURSE, GOOD_PAY, GREAT_PAY, MAP_NEWS, PACTS, RANKS, SIGNED_AT, WARES, WORK, effect_words
+from broker_deals import BOND_NAMES, SHUT_FROM, SLIGHTS, LOST_BET_S, TAGS, ANYTIME, BackRoom, answers_to, item_price, plan_from, read_tag
 from agent import (
     GAME_DATA,
     MAP_SUBJECT,
@@ -1322,6 +1322,9 @@ class BrokermanOverlay(QWidget):
         for part in (self.note_input, self.log_btn, getattr(getattr(self, "lore", None), "stash_bar", None)):
             if part is not None:
                 part.setVisible(not ruling or shopping and part not in (self.note_input, self.log_btn))
+        mood = getattr(getattr(self, "lore", None), "mood", None)
+        if mood is not None:
+            mood.setVisible(bool(mood.text()) and not ruling)  # his greeting waits while you look at the shelf
         # Between matches what you bought stands in his shop. In a match the panel stays short.
         self.ledge.setVisible(bool(self.ledge.pieces) and (shopping and self._tab_now == "shop" or not in_match and not dealing))
         # With a face picked it is about that enemy, and there are enough buttons.
@@ -2038,7 +2041,7 @@ class BrokermanOverlay(QWidget):
         promised = item == room.book["job"].get("item") or item in room.book["jobs"]
         if room.mood() != "enemy" and (not room.book["job"] or room.book["job"].get("auto")) and (promised or room.goods.may_promise()):  # one you took yourself stays open
             room.take_job(item, auto=True)
-        pays = room.goods.fits(int(room.stash().get("souls", 0)), JOB_PAY) if room.book["job"].get("item") == item else 0
+        pays = room.job_pays() if room.book["job"].get("item") == item else 0
         cost = item_price(item)
         advice = advice or {}
         title, order = "Next buy", f"Get {item}{f' ({cost})' if cost else ''}."
@@ -2548,7 +2551,8 @@ class BrokermanOverlay(QWidget):
         self.rank_label, self.ware_label = QLabel(""), QLabel("")
         for label, size, color in ((self.rank_label, 13, style.FADED), (self.ware_label, 14, style.CREAM)):
             label.setWordWrap(True)
-            label.setTextFormat(_PlainText)
+            if label is self.rank_label:
+                label.setTextFormat(_PlainText)  # the other one shows what a thing does in its own colour
             label.setStyleSheet(style.text_css(size, color))
             label.setFixedWidth(wide)
         self.work_btn = style.PaperButton("", size=14, seed=31)
@@ -2584,6 +2588,7 @@ class BrokermanOverlay(QWidget):
     def _dress(self):
         """Hangs the paper and puts on the hat that belong there now: yours, or the one you are looking at."""
         goods, trying = self.back_room.goods, self._picked_ware
+        goods.me = self._who()
         hero = goods.paper_for(self._who())
         tried = trying[6:] if trying.startswith("paper:") else ""
         hat = trying if trying in WARES and WARES[trying].kind == "hat" and not goods.owns(trying) else goods.book["hat"]
@@ -2614,8 +2619,8 @@ class BrokermanOverlay(QWidget):
 
     # which tab -> (the button that leads to it, what he says there)
     SHELF_TABS = {
-        "papers": ("Hero papers", "Every hero has a paper. Look at one."), "shop": ("His shop", "Things for the shop, and for my head."),
-        "cursed": ("Cursed", "Free, all four. The catch is the catch."),
+        "papers": ("Hero papers", "Every hero has a paper, and no two do the same."), "shop": ("His shop", "Things for the shop, and for my head. Each one helps a little."),
+        "cursed": ("Cursed", "Free, all four. No two alike."),
     }
 
     def _turn_shelf(self):
@@ -2639,18 +2644,27 @@ class BrokermanOverlay(QWidget):
         self._show_shelf()
 
     def _about_ware(self, key: str) -> str:
-        """Its name, what it is, and what stands between you and it."""
+        """Its name, its price, what it is and what it does."""
         room, ware = self.back_room, self.back_room.goods.ware(key)
         if key in PACTS:
             return " ".join(filter(None, (room.curse_words(key) if room.why_not_sign(key) != "One curse at a time." else f"{PACTS[key].name}. {PACTS[key].says}", room.why_not_sign(key))))
-        if key == f"paper:{CURSE}":
-            return f"{ware.name}. You lifted all four. Nobody else can have it."
         if room.goods.owns(key):
-            if ware.kind != "paper":
-                return f"{ware.name}. {ware.says}"
-            done = min(room.goods.book["done"].get(key[6:], 0), SIGNED_AT)
-            return f"{ware.name}. " + ("Signed. No Souls buy that." if done == SIGNED_AT else f"I sign it after {SIGNED_AT} contracts. You have {done}.")
-        return " ".join(filter(None, (f"{ware.name}, {room.cost(key)}.", ware.says, room.why_not(key))))
+            return f"{ware.name}. {ware.says}{self._what_it_does(ware)}"
+        return f"{ware.name}, {room.cost(key)}. {ware.says}{self._what_it_does(ware)}"
+
+    def _what_is_missing(self, key: str) -> str:
+        """The small line on top: why this one is not for you yet, or how far you got with it. Else your rank."""
+        room, goods = self.back_room, self.back_room.goods
+        if key and not goods.owns(key) and room.why_not(key):
+            return room.why_not(key)
+        if key.startswith("paper:") and key != f"paper:{CURSE}" and goods.owns(key):
+            done = goods.book["done"].get(key[6:], 0)
+            return "Signed. No Souls buy that." if done >= SIGNED_AT else f"I sign it after {SIGNED_AT} contracts. You have {done}."
+        return f"{RANKS[goods.rank()].name}. {goods.next_rank()}".strip()
+
+    @staticmethod
+    def _what_it_does(ware) -> str:
+        return f'<br><span style="color:{style.SOUL}">{effect_words(ware.does)}</span>'
 
     def _show_shelf(self):
         room, goods, key = self.back_room, self.back_room.goods, self._picked_ware
@@ -2664,7 +2678,7 @@ class BrokermanOverlay(QWidget):
         self.rack.show_wares(keys, {x for x in keys if goods.owns(x)}, {x for x in keys if not goods.missing(x)}, key, up, words)
         self._name_shelf_buttons()
         says = self._shelf_says or (self._about_ware(key) if key else self.SHELF_TABS[self._tab_now][1])
-        for label, text in ((self.rank_label, f"{RANKS[goods.rank()].name}. {goods.next_rank()}".strip()), (self.ware_label, says)):
+        for label, text in ((self.rank_label, self._what_is_missing(key)), (self.ware_label, says)):
             label.setText(text)
             label.setMinimumHeight(0)  # else a label never gets shorter again
             label.setFixedHeight(label.heightForWidth(label.width()))
@@ -2708,9 +2722,7 @@ class BrokermanOverlay(QWidget):
         if room.why_not_sign(key):
             self._asked_twice = ""
         elif self._asked_twice != key:
-            souls = int(room.stash().get("souls", 0))
-            self._asked_twice = key
-            self._shelf_says = f"Sure? Fail, walk out, or miss the catch, and you're at {souls - room.goods.stake_of(key, souls)}. No way back out."
+            self._asked_twice, self._shelf_says = key, room.sure_words(key)
         else:
             self._asked_twice, self._shelf_says = "", room.sign(key)
 

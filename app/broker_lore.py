@@ -489,6 +489,9 @@ class Shop(QObject):
             self.mood.setText(text)
             self.mood.setFixedWidth(width)
             self.mood.setFixedHeight(self.mood.heightForWidth(width))
+        else:
+            self.mood.setText("")
+        show = show and self.overlay.shelf_page.isHidden() and self.overlay.rules.isHidden() and self.overlay.ranked.isHidden()
         if show or not self.mood.isHidden():
             self.mood.setVisible(show)
             self.overlay.panel.layout().activate()
