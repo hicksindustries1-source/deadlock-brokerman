@@ -5281,6 +5281,28 @@
       "Then stop talking to me and go."
     ]
   },
+  "trade": {
+    "sold": [
+      "Wise. It looked lonely up there.",
+      "Sold. No returns, no questions.",
+      "Yours. I'll miss it until lunch."
+    ],
+    "work_good": [
+      "That's what I asked for.",
+      "Clean enough. Here's your cut.",
+      "Good work. Nobody saw a thing."
+    ],
+    "work_great": [
+      "My brother's people can't do that.",
+      "That's the best I've seen all week.",
+      "They'll talk about that one. Not to cops."
+    ],
+    "work_failed": [
+      "Not what I asked for. Next time.",
+      "No deal this time. We both move on.",
+      "That won't do. I've still got work for you."
+    ]
+  },
   "temper": {
     "_about": "What he says when you cross him or make it right. {n} is the hero's name. Heat goes up or down with it.",
     "insult": [

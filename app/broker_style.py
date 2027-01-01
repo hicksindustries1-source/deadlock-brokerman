@@ -13,6 +13,7 @@ from functools import lru_cache
 from pathlib import Path
 
 import broker_season
+import broker_skins
 from agent import GAME_DATA
 from live_api import ITEMS_CACHE_DIR, ITEMS_INDEX_FILE, PORTRAITS_DIR, PORTRAITS_INDEX_FILE
 
@@ -335,6 +336,9 @@ def draw_paper(widget: QWidget, painter: QPainter, fill: str = INK, under: str =
     width, height, tick = widget.width(), widget.height(), getattr(widget, "_tick", 0)
     season, dpr = broker_season.current(), widget.devicePixelRatioF()
     look, is_card = broker_season.LOOKS[season], bool(under) and height >= broker_season.SMALL
+    worn = broker_skins.look()  # a hero's paper takes the season's colours, never its snow or lights
+    if worn:
+        look = broker_season.Look(*worn)
     if under:
         deep, under = look.deep or DEEP, look.under or under
         painter.save()
@@ -347,14 +351,18 @@ def draw_paper(widget: QWidget, painter: QPainter, fill: str = INK, under: str =
             _static(painter, width, height, tick * 7919 + seed, look.specks or "#C98BFF")
         painter.restore()
     painter.drawPixmap(0, 0, _paper(width, height, dpr, fill, bool(under), seed))
-    if season == "off":
+    if season == "off" and not worn:
         return
     if is_card:
         painter.save()
         painter.setClipPath(_card_shape(width, height, seed))
         painter.setOpacity(0.4 if MOTION.in_match else 1.0)  # in a match the words come first
-        painter.drawPixmap(0, 0, broker_season.backdrop(season, width, height, dpr))
+        painter.drawPixmap(0, 0, broker_skins.backdrop(width, height, dpr) if worn else broker_season.backdrop(season, width, height, dpr))
         painter.restore()
+        broker_skins.gilding(painter, width, height, dpr)
+    if season == "off":
+        return
+    if is_card:
         if MOTION.is_playing and tick:
             painter.setRenderHint(QPainter.RenderHint.Antialiasing)
             broker_season.weather(painter, season, width, height, tick, seed)
@@ -833,7 +841,8 @@ class Portrait(QWidget):
         unit = self.width() / 64
         for side, spot in zip((-1, 1), self.eyes()):
             draw_eye(painter, spot, 4.6 * unit, 4.0 * unit * self.gaze.open, side)
-        broker_season.hat(painter, broker_season.current(), self.width())
+        if not broker_skins.hat(painter, self.width()):
+            broker_season.hat(painter, broker_season.current(), self.width())
         painter.end()
 
 
@@ -1151,4 +1160,99 @@ class Shelf(QWidget):
             if name == self.best or name in self.gone:
                 bar = QRectF(spot.left() + 3, spot.bottom() + 1, spot.width() - 6, 3)
                 painter.fillRect(bar, QColor(LIME if name == self.best else DANGER))
+        painter.end()
+
+
+class Rack(QWidget):
+    """What he sells, side by side: bright when it is yours, paler while he keeps it from you."""
+
+    def __init__(self, on_click):
+        super().__init__()
+        self._on_click = on_click
+        self.keys, self.mine, self.open, self.picked, self.up, self.words = [], set(), set(), "", set(), {}
+        self.across, self.side = 9, 28
+        self.setMouseTracking(True)
+        self.setStyleSheet(f"QToolTip {{ color: {CREAM}; background-color: {INK}; border: 1px solid {PURPLE}; }}")
+
+    def show_wares(self, keys: list[str], mine: set[str], can: set[str], picked: str, up: set[str], words: dict[str, str]):
+        """can: what he would sell you. up: what hangs or is worn now."""
+        self.keys, self.mine, self.open, self.picked, self.up, self.words = list(keys), set(mine), set(can), picked, set(up), dict(words)
+        self.across, self.side = (9, 28) if len(keys) > 20 else (6, 40)
+        self.setFixedHeight(-(-len(keys) // self.across) * (self.side + 6) + 1)
+        self.update()
+
+    def _spot(self, i: int) -> QRectF:
+        step = self.width() / self.across
+        return QRectF(i % self.across * step + (step - self.side) / 2, i // self.across * (self.side + 6), self.side, self.side)
+
+    def _key_at(self, point) -> str:
+        return next((key for i, key in enumerate(self.keys) if self._spot(i).adjusted(-2, -1, 2, 5).contains(QPointF(point))), "")
+
+    def mousePressEvent(self, event):
+        key = self._key_at(event.pos())
+        if key and event.button() == Qt.MouseButton.LeftButton:
+            self._on_click(key)
+            event.accept()
+        else:
+            event.ignore()
+
+    def mouseMoveEvent(self, event):
+        key = self._key_at(event.pos())
+        self.setToolTip(self.words.get(key, ""))
+        self.setCursor(Qt.CursorShape.PointingHandCursor if key else Qt.CursorShape.ArrowCursor)
+        event.ignore()
+
+    def paintEvent(self, _event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        for i, key in enumerate(self.keys):
+            spot = self._spot(i)
+            painter.setOpacity(1.0 if key in self.mine or key == self.picked else 0.62 if key in self.open else 0.3)
+            if key.startswith("paper:"):
+                broker_skins.draw_print(painter, spot, key[6:])
+            else:
+                broker_skins.draw_ware(painter, spot, key)
+            painter.setOpacity(1.0)
+            if key == self.picked or key in self.up:
+                painter.fillRect(QRectF(spot.left() + 3, spot.bottom() + 2, spot.width() - 6, 2.5), QColor(LIME if key == self.picked else SOUL))
+        painter.end()
+
+
+class Ledge(QWidget):
+    """A board across his shop with what you bought for it. Only between matches, so it costs nothing while you play."""
+
+    def __init__(self):
+        super().__init__()
+        self.pieces, self._tick = [], 0
+        self.setFixedHeight(48)
+
+    def show_pieces(self, pieces: list[str]):
+        if pieces != self.pieces:
+            self.pieces = list(pieces)
+            self.update()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        MOTION.wake(self)
+
+    def step(self, resting: bool = False):
+        self._tick += 1
+        if resting or self._tick % 2 == 0:
+            self.update()
+
+    def paintEvent(self, _event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor("#5B3F27"))
+        painter.drawRect(QRectF(0, 42, self.width(), 4))
+        painter.setBrush(QColor("#8A6340"))
+        painter.drawRect(QRectF(0, 42, self.width(), 1.5))
+        step = self.width() / max(1, len(self.pieces))
+        for i, piece in enumerate(self.pieces):
+            painter.save()
+            painter.translate(i * step + (step - 36) / 2, 42 - 36)
+            painter.scale(0.9, 0.9)
+            broker_skins.draw_piece(painter, piece, self._tick)
+            painter.restore()
         painter.end()

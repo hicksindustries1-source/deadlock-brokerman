@@ -11,6 +11,7 @@ import time
 from pathlib import Path
 
 import agent
+import broker_goods
 import fight_calls
 from broker_habits import with_parts
 from broker_manners import Manners, is_slur, weigh
@@ -22,11 +23,9 @@ LORE_FILE = Path(__file__).resolve().parent / "broker_lore.json"
 PERSONAL = {"hello": "hello", "thanks": "thanks", "shut": "refuse", "short": "refuse"}
 
 HEAT_SURCHARGE = 50     # added to agent.DEAL_COST at Heat 2
-BET_WIN = 250           # paid back on a 100 Soul bet that comes in
+BET_WIN = 180           # paid back on a 100 Soul bet that comes in
 BET_CLOSES_S = 600      # no bets on a match that is half decided
-JOB_PAY = 300
-TAP_PAY = 100           # one tap of intel on a face
-RIFT_PAY = 100
+JOB_PAY = 30
 COOL_AFTER_S = 6 * 3600  # away this long and the street has forgotten you
 LOST_BET_S = 3600       # a bet older than this without a result is paid back
 # Heat follows how you treat him, and his tips follow the Heat.
@@ -53,7 +52,7 @@ HEAT_COOLS_S = 300      # behave this long and one lamp goes out
 SORRY_AGAIN_S = 90      # one apology at a time
 KIND_AGAIN_S = 600      # flattery wears off
 JUST_LEFT_S = 900       # talk about a match that ended this recently is still news
-PRACTICE_STASH = {"souls": 500, "heat": 1, "strikes": 0, "intel_sold": 0, "tips_bought": 0}
+PRACTICE_STASH = {"souls": 1500, "heat": 1, "strikes": 0, "intel_sold": 0, "tips_bought": 0}
 
 LANE_ENDS_S = 540       # from here the whole enemy team matters, not only your lane
 MID_STAGE_S = 540
@@ -62,7 +61,7 @@ GEAR_KNOWN_S = 240      # with no item seen by now, he cannot tell what you own
 
 # Plain questions he also answers when no match is on.
 ANYTIME = {"last", "self", "real", "ears", "rules", "again", "purse", "skills", "thanks",
-           "screen", "record", "data", "banned", "maker", "game", "orders", "score", "bets", "job", "dirt"}
+           "screen", "record", "data", "banned", "maker", "game", "orders", "score", "bets", "job", "dirt", "goods", "work", "cap", "wanted"}
 # What a tap means: (words on the button, words next to the name)
 TAGS = {
     "got_me": ("Got me", "got you"),
@@ -100,6 +99,13 @@ FALLBACK_LINES = {
     "bets": f"{agent.DEAL_COST} Souls on yourself, early in a match. Win, and I pay {BET_WIN}.",
     "job": f"I name an item. Buy it that match and I pay {JOB_PAY}.",
     "dirt": "What an enemy buys and skills first. It costs Souls.",
+    "full": "Your purse's full. Spend some, or buy a safe.",
+    "enough": "That's all the news I can use from one match.",
+    "no_match": "No match on, so no pay. I'll remember it.",
+    "goods": "Look at my shelf.",
+    "work": "One contract a match. Pick it at my shelf.",
+    "cap": "Your purse only holds so much. A safe helps.",
+    "wanted": "Ask me again in a minute.",
 }
 
 _INTENTS = (
@@ -127,6 +133,10 @@ _PLAIN = (
     ("bets", r"^(?:what(?:'?s| is| are)|how do(?:es)?|explain) (?:a |the |your )?(?:bets?|betting)(?: work)?$"),
     ("job", r"^(?:what(?:'?s| is| are)|how do(?:es)?|explain) (?:a |the |your )jobs?(?: work)?$|^what are jobs$|^how do jobs work$"),
     ("dirt", r"^(?:what(?:'?s| is)|how does|explain) (?:the |your )?dirt(?: work)?$"),
+    ("goods", r"(?:\b(?<!metal )skins|\b(?:a|any|new|hero|cool) skin|\bcosmetics?|\bwallpapers?)\b(?!.*\b(?:valve|deadlock|ingame|in game)\b)|^(?:so )?what(?:'?s| is| do you have| have you got| do you| are you)? ?(?:sell|selling|for sale|on (?:the|your) (?:shelf|shelves))\b"),
+    ("work", r"\bcontracts?\b(?! with\b)(?!.*\bpatrons?\b)|^(?:the )?(?:quiet|loud|greedy) (?:work|one)$"),
+    ("cap", r"\b(?:soul )?(?:cap|limit)\b.*\bsouls?\b|\bsouls? (?:cap|limit)\b|\b(?:pocket|purse|wallet)s? (?:is |are )?full\b|\bhow many souls can i (?:hold|have|carry)\b"),
+    ("wanted", r"\bwho(?:'?s| is)? wanted\b|\bwho pays (?:double|more)\b|\bwhat news (?:pays|do you want)\b"),
     ("score", r"\bwhat(?:'?s| is) the score\b"),
     ("ears", r"^(?:can|do) you hear me\b|^(?:testing|test|mic check)\b"),
     ("rules", r"\b(?:turn|switch) (?:off|on|it off|them off|that off)\b|\bsettings?\b|\bhouse rules\b"),
@@ -287,6 +297,8 @@ class BackRoom:
         self.manners, self.me = Manners(), ""  # me: the hero you play, he treats each one differently
         self.said = ""  # what kind of line he said last
         self.book = self._read_book()
+        self.goods = broker_goods.Goods(agent.GAME_DATA.get("heroes", {}), {} if practice else agent.get_stash_status(), practice)
+        self.got = 0          # what the last payment really came to, when your purse was nearly full
         self._grudge = self._last_kind = ""  # what you said to earn it, and what kind of thing it was
         self._said_worst, self._bond_told = False, self.bond_level()
         self._slights, self._heat_seen, self._heat_since = 0, 0, time.monotonic()
@@ -301,9 +313,12 @@ class BackRoom:
     def heat(self) -> int:
         return max(0, min(agent.MAX_HEAT, int(self.stash().get("heat", 0))))
 
-    def _pay(self, souls: int = 0, heat: int = 0, **counts) -> dict:
+    def _pay(self, souls: int = 0, heat: int = 0, returned: int = 0, **counts) -> dict:
+        """Earnings stop at what your purse holds. returned: your own stake, which always fits."""
         stash = self.stash()
-        stash["souls"] = max(0, int(stash.get("souls", 0)) + souls)
+        has = int(stash.get("souls", 0))
+        self.got = self.goods.fits(has + returned, souls) if souls > 0 else souls
+        stash["souls"] = max(0, has + self.got + returned)
         stash["heat"] = max(0, min(agent.MAX_HEAT, int(stash.get("heat", 0)) + heat))
         for key, more in counts.items():
             stash[key] = int(stash.get(key, 0)) + more
@@ -378,6 +393,8 @@ class BackRoom:
 
     def new_match(self, match_id: str):
         self.match_id = match_id
+        if match_id:
+            self.goods.start(match_id)
         if match_id and self.book["job"].get("match_id") not in (match_id, "?"):
             self.book["job"], self.book["jobs"] = {}, []  # left over from a match he never saw end
         self.marks: dict[str, set[str]] = {}
@@ -386,8 +403,15 @@ class BackRoom:
         self.told: set[str] = set()           # notes already paid for
         self.last_rift: tuple[int, str] | None = None  # (which one, "won" or "lost")
 
+    def match_named(self, match_id: str):
+        """The match he only knew as "?" has an ID now."""
+        self.match_id = match_id
+        self.goods.named(match_id)
+
     def match_over(self) -> dict:
         """A finished match cools the street by one, and an unfinished job lapses for nothing."""
+        if self.heat() < SHUT_FROM and not self.locked_for():  # he has no work for an enemy
+            self.goods.hand_in(self.match_id)
         self.book["job"], self.book["jobs"] = {}, []
         self.book["last_seen"] = time.time()
         self._left_at = time.monotonic()
@@ -630,9 +654,21 @@ class BackRoom:
 
     # --- Intel ---
 
-    def tap(self, hero: str, tag: str, me: str, owned, clock) -> tuple[str, str, dict]:
+    def news(self, hero: str, base: int, is_live: bool, **counts) -> tuple[dict, str]:
+        """He takes one piece of news: (stash, why it paid nothing or ""). Cooling down does not depend on the pay."""
+        pay, why = self.goods.quote(hero, base, is_live, int(self.stash().get("souls", 0)))
+        self.goods.heard(hero, pay, why)
+        return self._pay(pay, -1, **counts), why
+
+    def worth(self, note: str) -> int:
+        """What a typed or spoken note is worth before he looks at how often he heard that name."""
+        low = note.lower()
+        names_item = any(re.search(rf"\b{re.escape(item.lower())}\b", low) for items in agent.GAME_DATA.get("shop_items", {}).values() for item in items)
+        return broker_goods.worth(note, bool(read_tag(note)), names_item)
+
+    def tap(self, hero: str, tag: str, me: str, owned, clock, is_live: bool = True) -> tuple[str, str, dict]:
         """
-        One tap on a face. Pays once per hero and kind in a match. Each time they get you again he
+        One tap on a face. Pays at most once per hero and kind in a match. Each time they get you again he
         moves on to his next answer, so the advice changes when the first one is not enough.
         Returns (title, order, stash).
         """
@@ -644,7 +680,9 @@ class BackRoom:
             self._save_book()
         if times == 1:
             self.warm(1)
-        stash = self._pay(TAP_PAY, -1, intel_sold=1) if times == 1 else self.stash()
+        stash, self.got, why = self.stash(), 0, ""
+        if times == 1:
+            stash, why = self.news(hero, broker_goods.TAP_NEWS, is_live, intel_sold=1)
         orders = answers_to(hero, me, owned, clock)
         data = fight_calls.DATA.get("heroes", {}).get(hero, {})
         if tag == "got_them":
@@ -654,7 +692,7 @@ class BackRoom:
             order = (data.get("lines") or orders)[(times - 1) % max(1, len(data.get("lines") or orders))]
         else:
             order = orders[(times - 1) % len(orders)]
-        title = f"{hero} • +{TAP_PAY} Souls" if times == 1 else hero
+        title = f"{hero} • +{self.got} Souls" if self.got else f"{hero} • purse full" if why == "full" else hero
         return title, order, stash
 
     def read_note(self, note: str, hero: str) -> str:
@@ -684,10 +722,10 @@ class BackRoom:
     def remember(self, note: str):
         self.told.add(" ".join(re.findall(r"\w+", note.lower())))
 
-    def rift_result(self, number: int, won: bool) -> dict:
+    def rift_result(self, number: int, won: bool, is_live: bool = True) -> dict:
         self.last_rift = (number, "won" if won else "lost")
         self.warm(1)
-        return self._pay(RIFT_PAY, -1, intel_sold=1)
+        return self.news("", broker_goods.MAP_NEWS, is_live, intel_sold=1)[0]
 
     # --- Talking to him ---
 
@@ -710,7 +748,9 @@ class BackRoom:
         return plan
 
     def purse(self) -> str:
-        return f"You've got {self.stash().get('souls', 0)} with me. Heat {self.heat()} of {agent.MAX_HEAT}."
+        souls, room = self.stash().get("souls", 0), self.goods.room()
+        holds = "More than you can carry, so spend some." if souls > room else f"Your purse holds {room}."
+        return f"You've got {souls} with me. {holds} Heat {self.heat()} of {agent.MAX_HEAT}."
 
     def understand(self, text: str) -> tuple[str, list[str]]:
         """
@@ -802,14 +842,16 @@ class BackRoom:
             out.append({"key": "job", "label": f"Job taken: {job['item']}", "open": False, "item": job["item"]})
         else:
             item = self._job_item(me, foes, owned)
-            if item:
-                out.append({"key": "job", "label": f"Job: {item} • pays {JOB_PAY}", "open": not shut, "item": item})
+            pays = self.goods.fits(souls, JOB_PAY)
+            if item and self.goods.may_promise():
+                out.append({"key": "job", "label": f"Job: {item} • {f'pays {pays}' if pays else 'purse full'}", "open": not shut, "item": item})
         if self.book["bet"]:
-            out.append({"key": "bet", "label": f"Bet's on: {BET_WIN} if you win", "open": False})
+            out.append({"key": "bet", "label": "Bet's on. Win it.", "open": False})
         elif can_bet and clock is not None and clock < BET_CLOSES_S:
+            gain = self.goods.fits(souls, BET_WIN - agent.DEAL_COST)
             out.append({
-                "key": "bet", "label": f"Bet {agent.DEAL_COST}, win {BET_WIN}",
-                "open": not shut and souls >= agent.DEAL_COST,
+                "key": "bet", "label": f"Bet {agent.DEAL_COST}, win {agent.DEAL_COST + gain}" if gain else "No bets, purse's full",
+                "open": not shut and souls >= agent.DEAL_COST and gain > 0,
             })
         if shut:
             return [*out[:3], smooth]  # there are four buttons, and the bet is closed now anyway
@@ -836,17 +878,21 @@ class BackRoom:
             return "THE BROKER", [f"That's all I've got on {foe}."], stash
         self.sold.setdefault(foe, []).append(page[0])
         self.warm(1)
+        self.goods.spent(price)
         return f"Dirt on {foe}", page[1], self._pay(-price, int(self.heat() < DEALS_HEAT_TO), tips_bought=1)
 
     def take_job(self, item: str, auto: bool = False) -> tuple[str, list[str]]:
         """auto: he gave it out himself, so the next one may replace it. What he promised for the old one still counts."""
         before = self.book["job"]
+        if item not in (before.get("item"), *self.book["jobs"]):
+            self.goods.promised()
         if before.get("item") not in (None, item, *self.book["jobs"]):
             self.book["jobs"].append(before["item"])
         self.book["job"] = {"item": item, "match_id": self.match_id, "auto": auto}
         self._save_book()
         cost = item_price(item)
-        return "ON THE BOOKS", [f"Get {item}{f' ({cost})' if cost else ''}. I pay {JOB_PAY}."]
+        pays = self.goods.fits(int(self.stash().get("souls", 0)), JOB_PAY)
+        return "ON THE BOOKS", [f"Get {item}{f' ({cost})' if cost else ''}. {f'I pay {pays}.' if pays else FALLBACK_LINES['full']}"]
 
     def check_job(self, items) -> tuple[str, dict] | None:
         """(item, stash) when the job's item was just seen on you."""
@@ -857,6 +903,7 @@ class BackRoom:
             self.book["job"] = {}
         self.book["jobs"] = [x for x in self.book["jobs"] if x != item]
         self.warm(3)
+        self.goods.trusted(1)
         return item, self._pay(JOB_PAY, -1)
 
     def place_bet(self) -> tuple[str, list[str], dict]:
@@ -868,7 +915,7 @@ class BackRoom:
         self.book["bet"] = {"match_id": self.match_id, "stake": agent.DEAL_COST, "at": time.time()}
         stash = self._pay(-agent.DEAL_COST)
         self._save_book()
-        return "BET'S ON", [f"Win it and I pay {BET_WIN}."], stash
+        return "BET'S ON", [f"Win it and I pay {agent.DEAL_COST + self.goods.fits(int(stash.get('souls', 0)) + agent.DEAL_COST, BET_WIN - agent.DEAL_COST)}."], stash
 
     def settle_bet(self, match_id: str, won: bool | None) -> tuple[str, dict] | None:
         """won=None: the result never turned up, so the stake goes back. None when no such bet is open."""
@@ -878,7 +925,68 @@ class BackRoom:
         self.book["bet"] = {}
         self._save_book()
         if won is None:
-            return f"Never heard how it ended. Your {bet['stake']} is back.", self._pay(bet["stake"])
+            return f"Never heard how it ended. Your {bet['stake']} is back.", self._pay(returned=bet["stake"])
         if won:
-            return f"You backed yourself. {BET_WIN} Souls.", self._pay(BET_WIN)
+            stash = self._pay(max(0, BET_WIN - bet["stake"]), returned=bet["stake"])
+            return f"You backed yourself. {self.got + bet['stake']} Souls.", stash
         return f"House wins. {bet['stake']} Souls gone.", self.stash()
+
+    # --- Contracts and the shelf ---
+
+    def on_his_trade(self, wanted: str, note: str) -> str:
+        """Plain questions about his shelf, his contracts, your purse and today's names."""
+        goods = self.goods
+        if wanted == "goods":
+            return "Heroes' papers, hats, safes, things for the shop. It's all on my shelf."
+        if wanted == "wanted":
+            names = goods.wanted()
+            return f"Double today for news on {', '.join(names[:-1])} and {names[-1]}."
+        if wanted == "cap":
+            return f"Your purse holds {goods.room()}. {goods.next_rank()}".strip()
+        order = next((x for x in broker_goods.WORK if re.search(rf"\b{x}\b", note, re.IGNORECASE)), "")
+        if order:
+            goods.pick_work(order)
+        name, says = broker_goods.WORK[goods.book["work"]]
+        return f"{name} work it is. {says}" if order else f"{name} work: {says} {broker_goods.GOOD_PAY} if it's good, {broker_goods.GREAT_PAY} if it's great."
+
+    def settle_work(self, match: dict, hero: str) -> tuple[str, str, dict] | None:
+        """(title, what he says, stash) for a contract whose match turned up in the public history."""
+        done = self.goods.settle(match, hero)
+        if done is None:
+            return None
+        pay, level, did, signed = done
+        if not level:
+            return "CONTRACT", f"{did} {self.manners.on_trade('work_failed')}", self.stash()
+        stash = self._pay(pay)
+        self.warm(level)
+        says = f"{did} {self.manners.on_trade('work_great' if level == 2 else 'work_good')}"
+        if signed:
+            says += f" And I signed {signed}'s paper. No Souls buy that."
+        elif self.got < pay:
+            says += " Your purse's full, though."
+        return f"CONTRACT • +{self.got} SOULS", says, stash
+
+    def cost(self, key: str) -> int:
+        return self.goods.price(key, self.mood(), self.bond_level())
+
+    def why_not(self, key: str) -> str:
+        """Why you cannot buy it now, "" when you can."""
+        if self.heat() >= SHUT_FROM:
+            return "Shutter's down."
+        missing, price, souls = self.goods.missing(key), self.cost(key), int(self.stash().get("souls", 0))
+        if missing or self.goods.owns(key):
+            return missing or "It's yours."
+        if price > max(self.goods.room(), souls):
+            return "Your purse can't hold that much yet."
+        return "" if souls >= price else f"{price - souls} Souls short."
+
+    def buy(self, key: str) -> tuple[str, dict]:
+        """(what he says, stash). Checks everything again before it charges."""
+        why = self.why_not(key)
+        if why:
+            return why, self.stash()
+        price = self.cost(key)
+        stash = self._pay(-price)
+        self.goods.take(key, price)
+        self.warm(1)
+        return self.manners.on_trade("sold"), stash

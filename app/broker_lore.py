@@ -220,14 +220,20 @@ class StashBar(QWidget):
     def __init__(self, souls: int, heat: int):
         super().__init__()
         self.setFixedHeight(26)
-        self.setToolTip("Intel earns Souls and cools the Heat. Rude words and deals warm it up. At 6 he locks the door.")
-        self.souls, self.heat, self.bond = souls, heat, 3
+        self.setToolTip("Intel and contracts earn Souls, up to what your purse holds. Intel cools the Heat. Rude words and deals warm it up. At 6 he locks the door.")
+        self.souls, self.heat, self.bond, self.room = souls, heat, 3, 0
         self._from, self._shown, self._left = souls, souls, 0.0
         self.anim = QVariantAnimation(self)
         self.anim.setDuration(COUNT_MS)
         self.anim.setStartValue(0.0)
         self.anim.setEndValue(1.0)
         self.anim.valueChanged.connect(self._step)
+
+    def set_room(self, room: int):
+        """How many Souls your purse holds."""
+        if room != self.room:
+            self.room = room
+            self.update()
 
     def set_values(self, souls: int, heat: int):
         if (souls, heat) == (self.souls, self.heat):
@@ -250,12 +256,19 @@ class StashBar(QWidget):
         painter.setPen(QColor(style.SOUL))
         text = f"{self._shown} Souls"
         painter.drawText(self.rect(), middle, text)
+        wide = painter.fontMetrics().horizontalAdvance(text)
         change = self.souls - self._from
-        if self._left > 0 and change:
+        is_counting = self._left > 0 and change
+        if self.room and not is_counting:  # the change takes this place for a moment
+            painter.setFont(style.poster_font(13))
+            painter.setPen(QColor(style.DANGER if self.souls >= self.room else style.FADED))
+            holds = f"of {self.room}"
+            painter.drawText(self.rect().adjusted(wide + 5, 1, 0, 0), middle, holds)
+        if is_counting:
             color = QColor(126, 224, 138) if change > 0 else QColor(255, 110, 90)
             color.setAlpha(int(255 * min(1.0, self._left * 2)))
             painter.setPen(color)
-            place = self.rect().adjusted(painter.fontMetrics().horizontalAdvance(text) + 10, 0, 0, 0)
+            place = self.rect().adjusted(wide + 7, 0, 0, 0)
             painter.drawText(place, middle, f"{change:+d}")
 
         right, lamps = self.width() - 8, len(HEAT_COLORS) - 1
@@ -487,6 +500,7 @@ class Shop(QObject):
     def _set_heat(self, stash: dict):
         heat = self._heat_of(stash)
         self.stash_bar.set_values(int(stash.get("souls", 0)), heat)
+        self.stash_bar.set_room(self.overlay.back_room.goods.room())
         self.stash_bar.set_bond(self.overlay.back_room.bond_level())
         for face in self.faces:
             face.heat = heat
