@@ -94,6 +94,34 @@ WARES = {
 }
 PAPER_PRICE, PAPER_RANK = 600, 1  # a hero's paper, once you have delivered a contract as that hero
 
+# --- The cursed set. In the game his corrupted items come in four tiers, for free, each with a random catch. So do these. ---
+
+class Pact(NamedTuple):
+    name: str
+    matches: int   # contracts to deliver, all of them
+    percent: int   # so much more on everything you earn while it runs, and so much of your Souls gone when you fail
+    catches: int
+    says: str
+
+
+PACTS = {
+    "bent_penny": Pact("Bent penny", 1, 100, 0, "Lands on its edge. Nobody asks why."),
+    "hollow_bell": Pact("Hollow bell", 2, 200, 1, "It only rings for somebody else."),
+    "blood_ink": Pact("Blood ink", 3, 300, 1, "Sign here. Don't ask whose."),
+    "dead_watch": Pact("Dead man's watch", 4, 400, 2, "Still running. He isn't."),
+}
+CATCHES = {
+    "order": "I pick your contract, a new one every match.",
+    "news": "Three pieces of news every match.",
+    "face": "The same hero every match.",
+    "shut": "No dirt and no bets until it's over.",
+    "win": "Win at least one.",
+}
+LEAST_STAKE = 500                 # signing with empty hands does not make a curse free
+PACT_PENDING_KEPT_S = 30 * 86400  # staying away for a few days is no way out
+CURSE = "The Curse"               # the paper that hangs while one runs, and yours to keep after all four
+DEBT_WIPES, DEBT_WIPES_GREAT = 10, 20  # percent of the debt that a delivered contract takes off, on top of its pay
+
 _PLACE = re.compile(
     r"\b(?:green|yellow|blue|purple|mid|middle|lanes?|jungle|base|bridge|shop|urn|rift|camps?|guardian|walker|shrine|patron|zip ?lines?|tunnels?|roof|left|right|side)\b", re.I)
 _DETAIL = re.compile(r"\b(?:ult\w*|abilit\w+|souls|no stamina|low|half|first|max(?:ed|es|ing)?|bought|buys?|buying|has|built|building|\d+)\b", re.I)
@@ -156,6 +184,9 @@ class Goods:
     def __init__(self, heroes, old_stash: dict, practice: bool = False):
         self.heroes, self.practice = sorted(heroes), practice
         self.book = self._read(old_stash)
+        self.verdict: tuple = ()  # ("lifted" or "broken", pact key) when the last settled match ended a curse
+        if self.book["pact"] and self.book["night"] and not self.book["night"].get("over") and not practice:
+            self.hand_in(self.book["night"]["match_id"])  # closing him in the middle of a match is no way out either
 
     # --- The file ---
 
@@ -164,7 +195,7 @@ class Goods:
         sold, bought = (max(0, int(n)) if _number(n) else 0 for n in (sold, bought))
         empty = {
             "trust": min(TRUST_FOR_OLD_TRADES, sold + 2 * bought), "spent": 100 * bought, "owned": [], "paper": "match", "hat": "",
-            "done": {}, "work": "quiet", "night": {}, "heard": {}, "pending": [], "settled": [],
+            "done": {}, "work": "quiet", "night": {}, "heard": {}, "pending": [], "settled": [], "pact": {}, "lifted": [], "debt": 0,
         }
         if self.practice:  # the demo shows a shop with something in it
             return {**empty, "trust": 70, "spent": 1500, "owned": ["paper:Mina", "radio", "neon", "cat", "wall_safe"],
@@ -184,7 +215,13 @@ class Goods:
         book["pending"] = [
             p for p in book["pending"] if isinstance(p, dict) and isinstance(p.get("match_id"), str) and p.get("work") in WORK
             and _whole(p.get("news")) and _number(p.get("at"))
-        ][-5:]
+        ][-12:]
+        pact = book["pact"]
+        if not (pact.get("key") in PACTS and _whole(pact.get("loss")) and pact["loss"] > 0 and _whole(pact.get("kept")) and isinstance(pact.get("seen"), list)
+                and isinstance(pact.get("catch"), list) and all(x in CATCHES for x in pact["catch"]) and isinstance(pact.get("hero"), str)):
+            book["pact"] = {}
+        book["lifted"] = [x for x in PACTS if x in book["lifted"]]
+        book["debt"] = max(0, book["debt"]) if _whole(book["debt"]) else 0
         book["settled"] = [x for x in book["settled"] if isinstance(x, str)][-20:]
         night = book["night"]
         if not (isinstance(night.get("match_id"), str) and all(_whole(night.get(k)) for k in ("news", "paid", "jobs")) and _number(night.get("at"))):
@@ -217,7 +254,14 @@ class Goods:
 
     def fits(self, souls: int, more: int) -> int:
         """How much of a payment still fits. What you already carry above the limit stays yours."""
+        if self.book["pact"]:  # a curse pays past any purse
+            return self.boosted(more)
         return max(0, min(more, self.room() - souls))
+
+    def boosted(self, souls: int) -> int:
+        """What an earning comes to while a curse runs."""
+        pact = self.book["pact"]
+        return souls + souls * PACTS[pact["key"]].percent // 100 if pact else souls
 
     def next_rank(self) -> str:
         """What is missing for the next one, "" at the top."""
@@ -242,6 +286,8 @@ class Goods:
     def start(self, match_id: str):
         """A match began, or the app was restarted in the middle of one: then the count goes on."""
         night = self.book["night"]
+        if self.book["pact"] and night and not night.get("over") and match_id.isdigit() and night["match_id"] != match_id:
+            self.hand_in(night["match_id"])
         same = night and (night["match_id"] == match_id or "?" in (night["match_id"], match_id)
                           and not night.get("over") and time.time() - night["at"] < 5400)
         if same:
@@ -268,11 +314,14 @@ class Goods:
         night = self.book["night"]
         if not is_live or not night:
             return 0, "no_match"
-        if night["paid"] >= NEWS_MOST:
+        most = self.boosted(NEWS_MOST)
+        if night["paid"] >= most:
             return 0, "enough"
         pay = base * (WANTED_PAYS if hero in self.wanted() else 1) / (1 + GLUT * self._fresh(hero))
-        pay = min(max(5, 5 * round(pay / 5)), NEWS_MOST - night["paid"])
-        fits = self.fits(souls, pay)
+        pay = max(5, 5 * round(pay / 5))
+        if self.book["pact"]:
+            return min(self.boosted(pay), most - night["paid"]), ""
+        fits = self.fits(souls, min(pay, most - night["paid"]))
         return fits, "" if fits else "full"
 
     def heard(self, hero: str, pay: int, why: str):
@@ -302,7 +351,7 @@ class Goods:
     # --- Contracts ---
 
     def pick_work(self, order: str):
-        if order in WORK:
+        if order in WORK and not self.is_caught("order"):
             self.book["work"] = order
             self.save()
 
@@ -314,7 +363,11 @@ class Goods:
         night["over"] = True
         if match_id.isdigit() and match_id not in self.book["settled"]:
             others = [p for p in self.book["pending"] if p["match_id"] != match_id]
-            self.book["pending"] = [*others, {"match_id": match_id, "work": self.book["work"], "news": night["news"], "at": time.time()}][-5:]
+            self.book["pending"] = [*others, {"match_id": match_id, "work": self.book["work"], "news": night["news"], "at": time.time()}][-12:]
+            pact = self.book["pact"]
+            if pact and match_id not in pact["seen"]:
+                pact["seen"].append(match_id)
+                self._roll_order()
         self.save()
 
     def settle(self, match: dict, hero: str) -> tuple[int, int, str, str] | None:
@@ -326,7 +379,7 @@ class Goods:
         self.book["pending"].remove(work)
         self.book["settled"] = [*self.book["settled"], match_id][-20:]
         level, did = grade(work["work"], match)
-        pay, signed = 0, ""
+        pay, signed, self.verdict = 0, "", ()
         if level > 0:
             won = match.get("match_result") in (0, 1) and match.get("match_result") == match.get("player_team")
             pay = (0, GOOD_PAY, GREAT_PAY)[level] + WIN_BONUS * won
@@ -337,11 +390,97 @@ class Goods:
             if hero in self.heroes:
                 self.book["done"][hero] = self.book["done"].get(hero, 0) + 1
                 signed = hero if self.book["done"][hero] == SIGNED_AT and self.owns(f"paper:{hero}") else ""
+        if match_id in self.book["pact"].get("seen", ()):  # not for a match from before you signed
+            pay = self.boosted(pay)
+        did = " ".join(filter(None, (did, self._judge_pact(match_id, match, hero, level, work["news"]))))
         self.save()
-        return None if level < 0 else (pay, level, did, signed)
+        return None if level < 0 and not self.verdict else (pay, max(level, 0), did, signed)
+
+    # --- Curses ---
+
+    def is_caught(self, catch: str) -> bool:
+        return catch in self.book["pact"].get("catch", ())
+
+    def catch_of(self, key: str) -> list[str]:
+        """Today's catch, the same until midnight, so looking again does not find a better one."""
+        rng = random.Random(f"catch {key} {time.strftime('%Y-%m-%d')}")
+        return sorted(rng.sample(sorted(CATCHES), PACTS[key].catches))
+
+    def stake_of(self, key: str, souls: int) -> int:
+        """What he takes if you fail. Fixed when you sign."""
+        return PACTS[key].percent * max(souls, LEAST_STAKE) // 100
+
+    def _roll_order(self):
+        if self.is_caught("order"):
+            self.book["work"] = random.choice([x for x in WORK if x != self.book["work"]])
+
+    def sign(self, key: str, souls: int):
+        """The caller has asked twice."""
+        if not self.practice:
+            self.book["night"] = {}  # it starts with the next match
+        self.book["pact"] = {"key": key, "loss": self.stake_of(key, souls), "kept": 0, "seen": [], "catch": self.catch_of(key), "hero": "", "won": False, "at": time.time()}
+        self._roll_order()
+        self.save()
+
+    def _judge_pact(self, match_id: str, match: dict, hero: str, level: int, news: int) -> str:
+        """Sets self.verdict when this match ends the curse. Returns why it broke, or how far you are."""
+        pact = self.book["pact"]
+        if not pact or match_id not in pact["seen"]:
+            return ""
+        pact["seen"].remove(match_id)
+        walked = match.get("game_mode") == 1 and bool(match.get("abandoned_time_s"))
+        if level < 0 and not walked:
+            return ""  # too short, or no ordinary match: it never happened
+        key = pact["key"]
+        pact["won"] = bool(pact.get("won")) or match.get("match_result") == match.get("player_team")
+        pact["hero"] = pact["hero"] or hero
+        is_last = pact["kept"] + 1 >= PACTS[key].matches
+        why = (
+            "You walked out." if walked else "" if not level
+            else "I said three pieces of news." if self.is_caught("news") and news < 3
+            else f"I said {pact['hero']} every match." if self.is_caught("face") and hero != pact["hero"]
+            else "I said win one." if self.is_caught("win") and is_last and not pact["won"] else ""
+        )
+        if why or not level:
+            self.verdict, self.book["pact"] = ("broken", key, pact["loss"]), {}
+            return why
+        pact["kept"] += 1
+        if not is_last:
+            return f"{pact['kept']} of {PACTS[key].matches}."
+        self.verdict, self.book["pact"] = ("lifted", key, 0), {}
+        if key not in self.book["lifted"]:
+            self.book["lifted"].append(key)
+        if len(self.book["lifted"]) == len(PACTS) and not self.owns(f"paper:{CURSE}"):
+            self.book["owned"].append(f"paper:{CURSE}")
+        return ""
+
+    def owe(self, souls: int):
+        """Your Souls after a loss: below zero it is a debt, and contracts take it off."""
+        self.book["debt"] = max(0, -souls)
+        self.save()
+
+    def wipe(self, level: int, souls: int) -> int:
+        """What a delivered contract takes off your debt, as Souls. Ten good ones clear any debt."""
+        if souls >= 0:
+            if self.book["debt"]:
+                self.book["debt"] = 0
+                self.save()
+            return 0
+        part = DEBT_WIPES_GREAT if level == 2 else DEBT_WIPES
+        return min(-souls, max(1, -(-max(self.book["debt"], LEAST_STAKE) * part // 100)))
+
+    def pact_words(self) -> str:
+        """Where you stand with the one you signed."""
+        pact = self.book["pact"]
+        if not pact:
+            return ""
+        whole = PACTS[pact["key"]]
+        face = f" As {pact['hero']}." if self.is_caught("face") and pact["hero"] else ""
+        return f"{whole.name}: {pact['kept']} of {whole.matches}. {WORK[self.book['work']][1]}{face} " + " ".join(CATCHES[x] for x in pact["catch"] if x != "face" or not face)
 
     def drop_old_work(self):
-        kept = [p for p in self.book["pending"] if 0 <= time.time() - p["at"] < PENDING_KEPT_S]
+        seen = self.book["pact"].get("seen", ())
+        kept = [p for p in self.book["pending"] if 0 <= time.time() - p["at"] < (PACT_PENDING_KEPT_S if p["match_id"] in seen else PENDING_KEPT_S)]
         if kept != self.book["pending"]:
             self.book["pending"] = kept
             self.save()
@@ -352,6 +491,8 @@ class Goods:
         if key in WARES:
             return WARES[key]
         hero = key[6:] if key.startswith("paper:") else ""
+        if hero == CURSE:
+            return Ware("The cursed paper", 0, 0, "paper")
         return Ware(f"{hero}'s paper" if hero[-1:] != "s" else f"{hero}' paper", PAPER_PRICE, PAPER_RANK, "paper") if hero in self.heroes else None
 
     def owns(self, key: str) -> bool:
@@ -404,6 +545,8 @@ class Goods:
         return ""
 
     def paper_for(self, me: str) -> str:
-        """Whose paper hangs now. "match": that of the hero you play, when you own it."""
+        """Whose paper hangs now. "match": that of the hero you play, when you own it. A running curse hangs its own."""
+        if self.book["pact"]:
+            return CURSE
         hero = me if self.book["paper"] == "match" else self.book["paper"]
         return hero if self.owns(f"paper:{hero}") else ""

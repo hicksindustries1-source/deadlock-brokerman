@@ -41,6 +41,9 @@ PAPERS = {
     "Wraith": ("#944D78", "#D9D2E6", "card"), "Yamato": ("#625789", "#B8324A", "blossom"),
 }
 
+CURSE = "The Curse"  # hangs while a cursed deal runs. The same name as in broker_goods.py
+PAPERS_AND_CURSE = {**PAPERS, CURSE: ("#5BE36A", "#7B2FD0", "eye")}
+
 
 # --- The prints: each fits a square from -1 to 1 ---
 # Qt rounds curves off when it joins or outlines small shapes, so all of them are built FINE times as large.
@@ -157,6 +160,11 @@ def _drop():
 
 def _orbit():
     return _all(_oval(0, 0, .3), *(_turn(_pen(_oval(0, 0, .95, .34), .08), a) for a in (20, 80, 140)))
+
+
+def _eye():
+    lids = _curve((-1, 0), (-.45, -.75, .45, -.75), (1, 0), (.45, .75, -.45, .75), (-1, 0))
+    return _all(lids.subtracted(_oval(0, 0, .42)), _oval(0, 0, .13, .36), *(_turn(_box(-.05, -1, .1, .28), a) for a in (-32, 0, 32)))
 
 
 def _skull():
@@ -318,7 +326,7 @@ def _blossom():
 
 _PRINTS = {
     "book": _book, "sword": _sword, "cauldron": _cauldron, "hook": _hook, "horns": _horns, "cat": _cat, "star": _sparkle, "dynamite": _dynamite,
-    "drop": _drop, "orbit": _orbit, "skull": _skull, "arrow": _arrow, "smoke": _smoke, "badge": _badge, "flame": _flame, "leaf": _leaf,
+    "drop": _drop, "orbit": _orbit, "skull": _skull, "eye": _eye, "arrow": _arrow, "smoke": _smoke, "badge": _badge, "flame": _flame, "leaf": _leaf,
     "flake": _flake, "goblet": _goblet, "whip": _whip, "gear": _gear, "bat": _bat, "dune": _dune, "tunnel": _tunnel, "cross": _cross,
     "page": _page, "hourglass": _hourglass, "frog": _frog, "crown": _crown, "moon": _moon, "bolt": _bolt, "knife": _knife, "claws": _claws,
     "wand": _wand, "chess": _chess, "key": _key, "stake": _stake, "stitch": _stitch, "feather": _feather, "brush": _brush, "bubble": _bubble,
@@ -341,7 +349,7 @@ class Dress:
 
     @property
     def hero(self) -> str:
-        return self.tried if self.tried in PAPERS else self.paper if self.paper in PAPERS else ""
+        return self.tried if self.tried in PAPERS_AND_CURSE else self.paper if self.paper in PAPERS_AND_CURSE else ""
 
 
 DRESS = Dress()
@@ -356,7 +364,7 @@ def _bright(color: str, at_least: int = 105) -> str:
 
 @lru_cache(maxsize=96)
 def _sheets(hero: str, signed: bool) -> tuple[str, str, str]:
-    own, second, _ = PAPERS[hero]
+    own, second, _ = PAPERS_AND_CURSE[hero]
     return _bright(own), GOLD if signed else _bright(second, 70), "#FFF3C4" if signed else QColor(_bright(second, 190)).name()
 
 
@@ -407,7 +415,7 @@ def backdrop(width: int, height: int, dpr: float) -> QPixmap:
 def _backdrop(hero: str, signed: bool, width: int, height: int, dpr: float) -> QPixmap:
     """The print on the paper, behind the words. Kept dark enough for cream and lime letters."""
     pix, painter = _start(width, height, dpr)
-    own, second, name = PAPERS[hero]
+    own, second, name = PAPERS_AND_CURSE[hero]
     own, second = _bright(own, 120), _bright(second, 110)
     wash = QLinearGradient(0, 0, width * 0.4, height)
     for stop, color, alpha in ((0.0, own, 52), (0.55, own, 20), (1.0, second, 48)):
@@ -460,7 +468,7 @@ def draw_print(painter: QPainter, spot: QRectF, hero: str):
     painter.drawRoundedRect(spot.translated(1, -0.5), 3, 3)
     painter.setBrush(QColor(DARK))
     painter.drawRoundedRect(spot.adjusted(2, 2, -2, -2), 2, 2)
-    _stamp(painter, PAPERS[hero][2], spot.center().x(), spot.center().y(), spot.width() * 0.31, 0, QColor(_bright(PAPERS[hero][0], 140)))
+    _stamp(painter, PAPERS_AND_CURSE[hero][2], spot.center().x(), spot.center().y(), spot.width() * 0.31, 0, QColor(_bright(PAPERS_AND_CURSE[hero][0], 140)))
 
 
 # --- Hats, on the top corner of his poster, clear of his eyes ---
@@ -603,6 +611,15 @@ def draw_piece(painter: QPainter, name: str, tick: int = 0):
             brush("#15170F")
             painter.drawRect(QRectF(12.3, 12.2, 1, 3.6))
             painter.drawRect(QRectF(18.7, 12.2, 1, 3.6))
+    elif name in ("bent_penny", "hollow_bell", "blood_ink", "dead_watch"):
+        aura = QRadialGradient(QPointF(20, 22), 20)
+        glow = 75 + round(35 * math.sin(tick * 0.12))
+        aura.setColorAt(0, _ink("#5BE36A", glow))
+        aura.setColorAt(0.55, _ink("#7B2FD0", glow))
+        aura.setColorAt(1, _ink("#7B2FD0", 0))
+        painter.setBrush(aura)
+        painter.drawEllipse(QPointF(20, 21), 19, 19)
+        _draw_cursed(painter, name, tick)
     elif name == "sign":
         painter.save()
         painter.translate(20, 22)
@@ -615,6 +632,51 @@ def draw_piece(painter: QPainter, name: str, tick: int = 0):
         painter.restore()
         painter.setBrush(_ink("#FF6232", 235))
         _put(painter, _pen(_line([(4, 34), (36, 11)], False), 3))
+
+
+def _draw_cursed(painter: QPainter, name: str, tick: int):
+    brush = lambda color: painter.setBrush(QColor(color))
+    if name == "bent_penny":
+        for color, shift in (("#7A3E1E", 1.6), ("#C97A3D", 0)):
+            brush(color)
+            _put(painter, _curve((6, 24 + shift), (7, 9 + shift, 20, 8 + shift), (34, 8 + shift, 34, 19 + shift), (25, 23 + shift, 33, 29 + shift), (28, 39 + shift, 18, 37.5 + shift), (7, 36 + shift, 6, 24 + shift)))
+        brush("#6B3217")
+        _put(painter, _at(print_of("skull"), 19, 23, 8.5, -12))
+    elif name == "hollow_bell":
+        brush("#3E6B5C")
+        _put(painter, _curve((6, 33), (11, 29), (10, 9, 20, 9), (30, 9, 29, 29), (34, 33)))
+        brush("#6FA890")
+        _put(painter, _curve((12, 29), (13, 13, 19, 11.5), (15, 17, 16, 29)))
+        brush("#2A4A40")
+        painter.drawRoundedRect(QRectF(5, 32, 30, 4), 2, 2)
+        _put(painter, _pen(_oval(20, 7, 2.6), 1.8))
+        brush("#15170F")
+        _put(painter, _pen(_line([(24, 12), (22, 18), (26, 22), (23, 31)], False), 1.5))  # cracked
+    elif name == "blood_ink":
+        brush("#2A2433")
+        painter.drawRoundedRect(QRectF(7, 20, 22, 19), 4, 4)
+        painter.drawRect(QRectF(13, 15, 10, 7))
+        brush("#B3182B")
+        painter.drawRoundedRect(QRectF(9.5, 25, 17, 11.5), 2.5, 2.5)
+        brush("#E9E2D0")
+        _put(painter, _curve((18, 17), (22, 4, 36, 2), (35, 14, 20.5, 18)))
+        brush("#8C8472")
+        _put(painter, _pen(_line([(17, 22), (34, 4)], False), 1))
+        brush("#E5394F")
+        fall = tick % 30 / 30  # one drop runs down the glass
+        painter.drawEllipse(QPointF(29, 25 + 13 * fall), 1.5, 2.1)
+    else:
+        brush("#B8923A")
+        _put(painter, _pen(_oval(20, 6.5, 3.2), 1.6))
+        painter.drawRect(QRectF(18.3, 8.5, 3.4, 4))
+        painter.drawEllipse(QPointF(20, 25), 14, 14)
+        brush("#EDE6CF")
+        painter.drawEllipse(QPointF(20, 25), 11.3, 11.3)
+        brush("#2A2433")
+        _put(painter, _all(*(_at(_turn(_box(-.05, -1, .1, .2), a), 20, 25, 10.4) for a in range(0, 360, 30))))
+        _put(painter, _all(_at(_turn(_box(-.07, -.55, .14, .6), 330), 20, 25, 10.4), _at(_turn(_box(-.05, -.85, .1, .95), -tick * 6 % 360), 20, 25, 10.4)))  # it runs backwards
+        brush("#B3182B")
+        painter.drawEllipse(QPointF(20, 25), 1.5, 1.5)
 
 
 @lru_cache(maxsize=1)

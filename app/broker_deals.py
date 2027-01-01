@@ -61,7 +61,7 @@ GEAR_KNOWN_S = 240      # with no item seen by now, he cannot tell what you own
 
 # Plain questions he also answers when no match is on.
 ANYTIME = {"last", "self", "real", "ears", "rules", "again", "purse", "skills", "thanks",
-           "screen", "record", "data", "banned", "maker", "game", "orders", "score", "bets", "job", "dirt", "goods", "work", "cap", "wanted"}
+           "screen", "record", "data", "banned", "maker", "game", "orders", "score", "bets", "job", "dirt", "goods", "work", "cap", "wanted", "curse"}
 # What a tap means: (words on the button, words next to the name)
 TAGS = {
     "got_me": ("Got me", "got you"),
@@ -103,6 +103,7 @@ FALLBACK_LINES = {
     "enough": "That's all the news I can use from one match.",
     "no_match": "No match on, so no pay. I'll remember it.",
     "goods": "Look at my shelf.",
+    "curse": "Cursed deals are on my shelf. Read before you sign.",
     "work": "One contract a match. Pick it at my shelf.",
     "cap": "Your purse only holds so much. A safe helps.",
     "wanted": "Ask me again in a minute.",
@@ -133,6 +134,7 @@ _PLAIN = (
     ("bets", r"^(?:what(?:'?s| is| are)|how do(?:es)?|explain) (?:a |the |your )?(?:bets?|betting)(?: work)?$"),
     ("job", r"^(?:what(?:'?s| is| are)|how do(?:es)?|explain) (?:a |the |your )jobs?(?: work)?$|^what are jobs$|^how do jobs work$"),
     ("dirt", r"^(?:what(?:'?s| is)|how does|explain) (?:the |your )?dirt(?: work)?$"),
+    ("curse", r"\bcursed (?:deals?|set|goods|stuff|contracts?|pacts?|things?)\b|\b(?:my|your|the|this) curse$|\bpact\b"),
     ("goods", r"(?:\b(?<!metal )skins|\b(?:a|any|new|hero|cool) skin|\bcosmetics?|\bwallpapers?)\b(?!.*\b(?:valve|deadlock|ingame|in game)\b)|^(?:so )?what(?:'?s| is| do you have| have you got| do you| are you)? ?(?:sell|selling|for sale|on (?:the|your) (?:shelf|shelves))\b"),
     ("work", r"\bcontracts?\b(?! with\b)(?!.*\bpatrons?\b)|^(?:the )?(?:quiet|loud|greedy) (?:work|one)$"),
     ("cap", r"\b(?:soul )?(?:cap|limit)\b.*\bsouls?\b|\bsouls? (?:cap|limit)\b|\b(?:pocket|purse|wallet)s? (?:is |are )?full\b|\bhow many souls can i (?:hold|have|carry)\b"),
@@ -318,7 +320,7 @@ class BackRoom:
         stash = self.stash()
         has = int(stash.get("souls", 0))
         self.got = self.goods.fits(has + returned, souls) if souls > 0 else souls
-        stash["souls"] = max(0, has + self.got + returned)
+        stash["souls"] = max(min(0, has), has + self.got + returned)  # below zero only when a curse put you there
         stash["heat"] = max(0, min(agent.MAX_HEAT, int(stash.get("heat", 0)) + heat))
         for key, more in counts.items():
             stash[key] = int(stash.get(key, 0)) + more
@@ -410,7 +412,7 @@ class BackRoom:
 
     def match_over(self) -> dict:
         """A finished match cools the street by one, and an unfinished job lapses for nothing."""
-        if self.heat() < SHUT_FROM and not self.locked_for():  # he has no work for an enemy
+        if self.goods.book["pact"] or self.heat() < SHUT_FROM and not self.locked_for():  # he has no work for an enemy, but a curse goes on
             self.goods.hand_in(self.match_id)
         self.book["job"], self.book["jobs"] = {}, []
         self.book["last_seen"] = time.time()
@@ -658,7 +660,9 @@ class BackRoom:
         """He takes one piece of news: (stash, why it paid nothing or ""). Cooling down does not depend on the pay."""
         pay, why = self.goods.quote(hero, base, is_live, int(self.stash().get("souls", 0)))
         self.goods.heard(hero, pay, why)
-        return self._pay(pay, -1, **counts), why
+        stash = self._pay(heat=-1, returned=pay, **counts)  # the quote has counted your purse and any curse
+        self.got = pay
+        return stash, why
 
     def worth(self, note: str) -> int:
         """What a typed or spoken note is worth before he looks at how often he heard that name."""
@@ -749,6 +753,8 @@ class BackRoom:
 
     def purse(self) -> str:
         souls, room = self.stash().get("souls", 0), self.goods.room()
+        if souls < 0:
+            return f"You owe me {-souls}. Deliver contracts, and each one wipes some of it. Heat {self.heat()} of {agent.MAX_HEAT}."
         holds = "More than you can carry, so spend some." if souls > room else f"Your purse holds {room}."
         return f"You've got {souls} with me. {holds} Heat {self.heat()} of {agent.MAX_HEAT}."
 
@@ -833,6 +839,8 @@ class BackRoom:
         smooth = {"key": "smooth", "label": f"Smooth it over • {agent.DEAL_COST}", "open": souls >= agent.DEAL_COST}
         if not in_match:
             return [smooth] if self.heat() else out
+        if self.goods.is_caught("shut"):  # you signed for that
+            shut, can_bet = True, False
         for foe in foes[:2]:
             left = self.next_dirt(foe, me, owned, clock) is not None
             label = f"Dirt on {foe} • {price}" if left else f"{foe}: sold out"
@@ -872,6 +880,8 @@ class BackRoom:
         page = self.next_dirt(foe, me, owned, clock)
         if self.heat() >= SHUT_FROM:
             return "TOO MUCH HEAT", [self.say("shut")], stash
+        if self.goods.is_caught("shut"):
+            return "CURSED", [broker_goods.CATCHES["shut"]], stash
         if int(stash.get("souls", 0)) < price:
             return "SHORT ON SOULS", [self.say("short")], stash
         if page is None:
@@ -908,6 +918,8 @@ class BackRoom:
 
     def place_bet(self) -> tuple[str, list[str], dict]:
         stash = self.stash()
+        if self.goods.is_caught("shut"):
+            return "CURSED", [broker_goods.CATCHES["shut"]], stash
         if self.book["bet"] or not self.match_id or int(stash.get("souls", 0)) < agent.DEAL_COST:
             if self.book["bet"]:
                 return "THE BROKER", ["One bet at a time."], stash
@@ -936,6 +948,8 @@ class BackRoom:
     def on_his_trade(self, wanted: str, note: str) -> str:
         """Plain questions about his shelf, his contracts, your purse and today's names."""
         goods = self.goods
+        if wanted == "curse":
+            return goods.pact_words() or "Four cursed deals on my shelf. Free. The catch is the catch."
         if wanted == "goods":
             return "Heroes' papers, hats, safes, things for the shop. It's all on my shelf."
         if wanted == "wanted":
@@ -955,16 +969,63 @@ class BackRoom:
         if done is None:
             return None
         pay, level, did, signed = done
+        end, key, loss = self.goods.verdict or ("", "", 0)
+        if end == "broken":
+            stash = self._lose(loss)
+            return f"CURSED • -{loss} SOULS", f"{did} {self.manners.on_trade('curse_broken')} You're at {stash['souls']}.", stash
         if not level:
             return "CONTRACT", f"{did} {self.manners.on_trade('work_failed')}", self.stash()
-        stash = self._pay(pay)
+        wiped = self.goods.wipe(level, int(self.stash().get("souls", 0)))
+        stash = self._pay(returned=pay + wiped) if self.goods.book["pact"] or end else self._pay(pay, returned=wiped)
+        self.got = pay if self.goods.book["pact"] or end else self.got
         self.warm(level)
         says = f"{did} {self.manners.on_trade('work_great' if level == 2 else 'work_good')}"
+        if wiped:
+            says += f" And {wiped} off what you owe."
+        if end:
+            says = f"{did} {self.manners.on_trade('curse_lifted')}"
+            if len(self.goods.book["lifted"]) == len(broker_goods.PACTS):
+                says += " All four. The cursed paper is yours."
         if signed:
             says += f" And I signed {signed}'s paper. No Souls buy that."
-        elif self.got < pay:
+        elif self.got < pay and not end:
             says += " Your purse's full, though."
         return f"CONTRACT • +{self.got} SOULS", says, stash
+
+    def _lose(self, souls: int) -> dict:
+        """The one way below zero."""
+        stash = self.stash()
+        stash["souls"] = int(stash.get("souls", 0)) - souls
+        self.goods.owe(stash["souls"])
+        if self.practice:
+            self._practice_stash = dict(stash)
+        else:
+            agent._save_json(agent.STASH_PATH, stash)
+        return stash
+
+    def why_not_sign(self, key: str) -> str:
+        """Why he will not hand you this curse now, "" when he would."""
+        if self.heat() >= SHUT_FROM:
+            return "Shutter's down."
+        if self.goods.book["pact"]:
+            return "One curse at a time."
+        if int(self.stash().get("souls", 0)) < 0:
+            return "Pay what you owe me first."
+        return "Not in the middle of a match." if self.match_id and not self.practice else ""
+
+    def curse_words(self, key: str) -> str:
+        """The whole deal, with what a failure costs you to the last Soul."""
+        pact, souls = broker_goods.PACTS[key], int(self.stash().get("souls", 0))
+        loss = self.goods.stake_of(key, souls)
+        work = "your next contract" if pact.matches == 1 else f"{pact.matches} contracts in a row"
+        catch = " ".join(broker_goods.CATCHES[x] for x in self.goods.catch_of(key))
+        return " ".join(filter(None, (f"{pact.name}. Deliver {work}: {pact.percent}% more Souls on everything, past your cap.", catch, f"Fail once, and {souls} becomes {souls - loss}.")))
+
+    def sign(self, key: str) -> str:
+        why = self.why_not_sign(key)
+        if not why:
+            self.goods.sign(key, int(self.stash().get("souls", 0)))
+        return why or self.manners.on_trade("curse_signed")
 
     def cost(self, key: str) -> int:
         return self.goods.price(key, self.mood(), self.bond_level())

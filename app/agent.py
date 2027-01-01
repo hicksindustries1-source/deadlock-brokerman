@@ -620,7 +620,8 @@ def submit_match_intel(note: str, chatty: bool = True, stash: dict | None = None
         return reply, stash
 
     penalty = 75 if reason == "insult" else 50
-    stash["souls"] = max(0, int(stash.get("souls", 0)) - penalty)
+    has = int(stash.get("souls", 0))
+    stash["souls"] = max(min(0, has), has - penalty)  # a debt is not forgiven for bad manners
     stash["heat"] = min(MAX_HEAT, int(stash.get("heat", 0)) + 1)
     stash["strikes"] = int(stash.get("strikes", 0)) + 1
     if saved:

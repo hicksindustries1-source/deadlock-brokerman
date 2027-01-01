@@ -253,7 +253,7 @@ class StashBar(QWidget):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setFont(style.poster_font(19))
         middle = Qt.AlignmentFlag.AlignVCenter
-        painter.setPen(QColor(style.SOUL))
+        painter.setPen(QColor(style.DANGER if self._shown < 0 else style.SOUL))
         text = f"{self._shown} Souls"
         painter.drawText(self.rect(), middle, text)
         wide = painter.fontMetrics().horizontalAdvance(text)
@@ -261,10 +261,11 @@ class StashBar(QWidget):
         is_counting = self._left > 0 and change
         if self.room and not is_counting:  # the change takes this place for a moment
             painter.setFont(style.poster_font(13))
-            painter.setPen(QColor(style.DANGER if self.souls >= self.room else style.FADED))
-            holds = f"of {self.room}"
+            painter.setPen(QColor(style.DANGER if self.souls >= self.room or self.souls < 0 else style.FADED))
+            holds = "owed" if self.souls < 0 else f"of {self.room}"
             painter.drawText(self.rect().adjusted(wide + 5, 1, 0, 0), middle, holds)
         if is_counting:
+            painter.setFont(style.poster_font(19 if abs(change) < 1000 else 13))  # a big one has to fit beside the heart
             color = QColor(126, 224, 138) if change > 0 else QColor(255, 110, 90)
             color.setAlpha(int(255 * min(1.0, self._left * 2)))
             painter.setPen(color)

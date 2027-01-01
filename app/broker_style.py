@@ -1177,7 +1177,7 @@ class Rack(QWidget):
     def show_wares(self, keys: list[str], mine: set[str], can: set[str], picked: str, up: set[str], words: dict[str, str]):
         """can: what he would sell you. up: what hangs or is worn now."""
         self.keys, self.mine, self.open, self.picked, self.up, self.words = list(keys), set(mine), set(can), picked, set(up), dict(words)
-        self.across, self.side = (9, 28) if len(keys) > 20 else (6, 40)
+        self.across, self.side = (9, 28) if len(keys) > 20 else (6, 40) if len(keys) > 5 else (len(keys), 52)
         self.setFixedHeight(-(-len(keys) // self.across) * (self.side + 6) + 1)
         self.update()
 
@@ -1251,8 +1251,9 @@ class Ledge(QWidget):
         step = self.width() / max(1, len(self.pieces))
         for i, piece in enumerate(self.pieces):
             painter.save()
-            painter.translate(i * step + (step - 36) / 2, 42 - 36)
-            painter.scale(0.9, 0.9)
+            size = min(36.0, step)
+            painter.translate(i * step + (step - size) / 2, 42 - size)
+            painter.scale(size / 40, size / 40)
             broker_skins.draw_piece(painter, piece, self._tick)
             painter.restore()
         painter.end()

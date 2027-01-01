@@ -5301,6 +5301,21 @@
       "Not what I asked for. Next time.",
       "No deal this time. We both move on.",
       "That won't do. I've still got work for you."
+    ],
+    "curse_signed": [
+      "Signed. I'd say good luck, but that's extra.",
+      "Done. It already likes you.",
+      "Merely a misdemeanor. For me, anyway."
+    ],
+    "curse_lifted": [
+      "It's gone. I honestly didn't think you'd make it.",
+      "Curse lifted. Keep the souvenir.",
+      "You walked out of that one. Few do."
+    ],
+    "curse_broken": [
+      "It was all in the small print.",
+      "I did say read it first.",
+      "That's the catch. There's always one."
     ]
   },
   "temper": {
