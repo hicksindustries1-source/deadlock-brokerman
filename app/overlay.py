@@ -2855,6 +2855,8 @@ class BrokermanOverlay(QWidget):
         room.me, self._was_spoken = self._who(), spoken
         if self._feel(note):
             return True
+        if REAL_SORROW.search(note) and not _parse_hero_names(note)[0] and not (self._teams and re.search(r"\bfriend\b", note, re.IGNORECASE)):
+            return self._talk(note, "")  # before "I got fired" is taken for news of a fight
         if self._name_a_place(note):
             return True
         if self._answer_swap(note):
@@ -3297,8 +3299,18 @@ class BrokermanOverlay(QWidget):
             self._gentle_until = 0.0
         is_sad = now_s < self._gentle_until and self._gentle_left > 0  # no quarrel is worth being cruel about that, and "his name was Max" comes after it
         self._gentle_left -= is_sad
-        if is_sad and mood in ("customer", "enemy"):
-            mood, written = "friend", self.back_room.manners.on_temper("sorrow")
+        if is_sad:
+            mood, written = "friend" if mood in ("customer", "enemy") else mood, self.back_room.manners.on_temper("sorrow")
+        if is_sad and not exact and REAL_SORROW.search(note):
+            sorry = self.back_room.manners.comfort()
+            if sorry:  # the small model may miss that it is sad, so the first thing he says is written
+                self._stop_thinking()
+                if self._talked_as != "gentle":
+                    self.tongue.said.clear()
+                self._talked_as = self.tongue.manner = "gentle"
+                self.toast.show_insight(title, sorry)
+                self.tongue.remember(note, sorry)
+                return True
         if mood in ("customer", "enemy") and not exact:
             written = self.back_room.manners.on_temper("business" if mood == "customer" else mood)
         if mood == "enemy" and not exact:
