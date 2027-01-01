@@ -1096,3 +1096,59 @@ class Street(QWidget):
                 painter.setBrush(QColor(DANGER))
                 painter.drawEllipse(QPointF(spot.right() - 4, spot.top() + 5), 4.5, 4.5)
         painter.end()
+
+
+class Shelf(QWidget):
+    """All heroes as small faces: lit when you can take them into Ranked. A click corrects him."""
+
+    ACROSS, STEP = 9, 33
+
+    def __init__(self, on_click):
+        super().__init__()
+        self._on_click = on_click
+        self.names, self.mine, self.gone, self.best, self.words = [], set(), set(), "", {}
+        self.setMouseTracking(True)
+        self.setStyleSheet(f"QToolTip {{ color: {CREAM}; background-color: {INK}; border: 1px solid {PURPLE}; }}")
+
+    def show_heroes(self, names: list[str], mine: set[str], gone: set[str], best: str, words: dict[str, str]):
+        """gone: already in this match. best: the one to swap to. words: what a face says under the pointer."""
+        state = (list(names), set(mine), set(gone), best, dict(words))
+        if state != (self.names, self.mine, self.gone, self.best, self.words):
+            self.names, self.mine, self.gone, self.best, self.words = state
+            self.setFixedHeight(-(-len(self.names) // self.ACROSS) * self.STEP + 2)
+            self.update()
+
+    def _spot(self, i: int) -> QRectF:
+        step = self.width() / self.ACROSS
+        return QRectF(i % self.ACROSS * step + (step - 28) / 2, i // self.ACROSS * self.STEP, 28, 28)
+
+    def _name_at(self, point) -> str:
+        return next((name for i, name in enumerate(self.names) if self._spot(i).adjusted(-2, -1, 2, 4).contains(QPointF(point))), "")
+
+    def mousePressEvent(self, event):
+        name = self._name_at(event.pos())
+        if name and event.button() == Qt.MouseButton.LeftButton:
+            self._on_click(name)
+            event.accept()
+        else:
+            event.ignore()
+
+    def mouseMoveEvent(self, event):
+        name = self._name_at(event.pos())
+        self.setToolTip(self.words.get(name, name))
+        self.setCursor(Qt.CursorShape.PointingHandCursor if name else Qt.CursorShape.ArrowCursor)
+        event.ignore()
+
+    def paintEvent(self, _event):
+        painter = QPainter(self)
+        painter.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform)
+        dpr = self.devicePixelRatioF()
+        for i, name in enumerate(self.names):
+            spot = self._spot(i)
+            painter.setOpacity(1.0 if name in self.mine and name not in self.gone else 0.22)
+            _coin(painter, spot, name, dpr)
+            painter.setOpacity(1.0)
+            if name == self.best or name in self.gone:
+                bar = QRectF(spot.left() + 3, spot.bottom() + 1, spot.width() - 6, 3)
+                painter.fillRect(bar, QColor(LIME if name == self.best else DANGER))
+        painter.end()

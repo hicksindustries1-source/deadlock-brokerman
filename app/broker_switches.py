@@ -18,6 +18,7 @@ ROWS = (
     ("foe_tips", "Tips on your enemies", True, ""),
     ("next_buys", "Next buys", True, ""),
     ("past_builds", "Reads my past builds", True, "broker_habits.py"),
+    ("ranked", "Ranked hero swaps", True, "broker_odds.json"),
     ("fights", "Rift and Mid-Boss calls", True, ""),
     ("timers", "Buff and Urn timers", True, ""),
     ("remarks", "Remarks about heroes", True, ""),

@@ -1135,6 +1135,8 @@ class GameStateReader:
       is_local    the match runs on this PC (sandbox, local bots), so no API can list it
       hero        the user's hero, "" when unknown
       started_at  clock start as a Unix time, 0 when the log does not show it
+      waiting     in the waiting area before the match starts
+      newest_hero the last hero shown while the match loaded, which may be a swap
     """
 
     def __init__(self, log_path: Optional[Path] = None):
@@ -1162,6 +1164,8 @@ class GameStateReader:
         self.hero = ""
         self.started_at = 0.0
         self._saw_pregame = False
+        self.waiting = False    # in the area before the match, where Ranked lets you swap hero once
+        self.newest_hero = ""   # the last hero shown while the match was still loading
         self._custom = False
         self._bots = False
 
@@ -1293,6 +1297,7 @@ class GameStateReader:
             return
         if self.phase in ("SPECTATING", "LEFT_MATCH") and not self.map_name:
             return
+        self.waiting = name == "PreGameWait" and not self.started_at
         if name == "GameInProgress":
             self.phase = "IN_MATCH"
             # Without the pre-game states this is a rejoin, and the real start is unknown.
@@ -1354,7 +1359,10 @@ class GameStateReader:
             return
         if self.map_name == "dl_hideout" and self._players > 1:
             return  # a party shares the hideout, so this may be someone else's hero
-        # The user can swap hero in the hideout and the sandbox, but not in a real match.
+        if self.phase == "LOADING":
+            self.newest_hero = name
+        # The user can swap hero in the hideout and the sandbox. In Ranked once before the match, but there
+        # the log may also mean somebody else: overlay.py checks newest_hero against the faces on screen.
         if not self.hero or self.map_name in ("dl_hideout", "new_player_basics"):
             self.hero = name
 
@@ -1380,6 +1388,8 @@ class GameStateReader:
             "is_local": bool(known and self._local_server and self.map_name),
             "hero": self.hero if known else "",
             "started_at": self.started_at if known else 0,
+            "waiting": bool(known and self.waiting and self.phase == "LOADING"),
+            "newest_hero": self.newest_hero if known else "",
         }
 
 
@@ -1773,6 +1783,11 @@ def build_current_match(game: dict, listed: Optional[dict] = None, seen: Optiona
     in_progress = game["phase"] == "IN_MATCH"
     start_time = game["started_at"] or listed.get("start_time") or 0
     lanes = listed.get("lanes") or seen.get("lanes", [])
+    if seen.get("after_swap"):  # the public list may still show who everybody was before the swaps
+        listed = {**listed, "user_hero": seen.get("hero", "")}
+        if seen.get("complete"):
+            listed.update(allies=seen["allies"], enemies=seen["enemies"], lanes=seen["lanes"])
+            lanes = seen["lanes"]
     if game["mode"] == "Street Brawl" or listed.get("game_mode") == "Street Brawl":
         lanes = listed.get("lanes", [])
     return {

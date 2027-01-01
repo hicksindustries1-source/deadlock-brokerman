@@ -2,6 +2,7 @@
 steam_profile.json
 match_history.jsonl
 broker_patches.json
+broker_ranked.json
 broker_collateral.json
 broker_stash.json
 broker_habits.json
@@ -10,6 +11,7 @@ broker_lore_memory.json
 broker_deals.json
 broker_ears.json
 topbar_debug.png
+ranked_debug.png
 broker_place.json
 overlay_errors.log
 hud_debug.png

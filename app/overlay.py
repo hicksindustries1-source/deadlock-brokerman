@@ -36,6 +36,7 @@ from live_api import (
 from fight_calls import DATA as FIGHT_DATA, build_fight_call, call_order
 from broker_auto import AutoPilot
 from broker_habits import BuyAdvisor, Habits, PurchaseWatch, reason, speak
+from broker_ranked import BETTER_BY, DRAFT_S, ENOUGH_FOES, PATIENCE_S, UNLOCK_POINTS, DraftReader, Odds, Shelf, advise
 from broker_manners import is_about_the_match, is_feeling
 from broker_mind import LOAD_S, STILL_THINKING, THINKING, ItemJudge, Tongue, is_chat, is_lore
 from agent import MAX_HEAT
@@ -124,6 +125,14 @@ IN_TROUBLE = re.compile(
     r"\bsuicid\w*|\bend (?:my life|it all)\b|\b(?:want|wanna|wish|going|gonna) (?:to )?(?:die|be dead)\b|\bdon'?t want to (?:live|be alive)\b|\bself.?harm\w*", re.IGNORECASE)
 IN_TROUBLE_SAYS = "No jokes on this one. Please talk to someone tonight."
 IN_TROUBLE_WHERE = "In the US, call or text 988. Elsewhere: findahelpline.com"
+# "Should I swap?", "switch to Haze?", "who do I queue with?" Lanes and items are another matter.
+SWAP_ASK = re.compile(
+    r"\b(?:should|can|could|do|would) (?:i|we) (?:swap|switch|change)\b(?: now)?\W*$"
+    r"|\b(?:swap|switch|swich|change)\b(?:(?!\b(?:lanes?|items?|builds?|mics?|sides?)\b).)*\b(?:hero|heroes|character|to|for|from|off)\b"
+    r"|\bwh(?:o|at hero|ich hero|at heroes|ich heroes)\b.*\b(?:queue|ranked)\b",
+    re.IGNORECASE,
+)
+ITS_LANE = re.compile(r"\blanes?\b|\bitems?\b|\bbuilds?\b", re.IGNORECASE)
 IN_A_MATCH = "A match is on right now, and you want this customer to win it. Keep it to one short sentence."
 MATCH_THINK_MS = 7000  # in a match he gives his written line when his own words take longer than this
 FIGHT_SOON_S = 120     # a fight this close is worth a word whatever you are doing
@@ -148,6 +157,9 @@ HOLD_KEY, HOLD_S = "F9", 0.45  # a tap asks, holding it this long sells
 # saved, so a skin, a wrong size or a wrong colour can be found. It stays on this PC.
 TOPBAR_DEBUG = Path(__file__).resolve().parent / "topbar_debug.png"
 TOPBAR_DEBUG_AFTER = 20
+RANKED_DEBUG = Path(__file__).resolve().parent / "ranked_debug.png"  # the same row in the waiting area
+DRAFT_LOOK_S = 0.5       # you have 30 seconds there, so he looks twice a second
+NOT_RANKED_AFTER = 12    # so many pictures with full enemy faces: an ordinary match, he stops looking
 TOPBAR_OFTEN, TOPBAR_SELDOM_S = 72, 45
 BET_WAITS_S = (20, 40, 60, 120)  # the public API lists a match a while after it ends
 RIFT_WINDOWS = FIGHT_DATA.get("rift_windows_s", [])
@@ -237,6 +249,8 @@ class OverlayBridge(QObject):
     thought = pyqtSignal(int, str)  # (which question, his own words or "")
     stash_changed = pyqtSignal(dict)
     bet_settled = pyqtSignal(str, int)
+    draft_seen = pyqtSignal(dict)   # both teams in Ranked's waiting area
+    shelf_read = pyqtSignal()       # your Standard games were counted
 
 
 def _screen_area(near=None):
@@ -848,6 +862,13 @@ class BrokermanOverlay(QWidget):
         # How you usually build, and one verdict after each purchase.
         self.advisor = BuyAdvisor(Habits(get_json, write_json))
         self._habits_asked: dict[str, float] = {}
+        # Ranked: the heroes you have unlocked, and your one swap before the match.
+        self.odds = Odds()
+        self.shelf = Shelf(self.odds, get_json, write_json, practice=demo)
+        self._draft: dict = {}       # both teams in the waiting area, see DraftReader.look
+        self._draft_since = 0.0
+        self._advice = None          # what he last said about it
+        self._swapped = ""           # the hero you swapped to, as seen on screen
         self.matches_seen = 0
         self._last_busy = 0.0       # when something of his was last on screen
         self._waiting_say = ()       # what waits until his last orders have been read
@@ -1033,6 +1054,28 @@ class BrokermanOverlay(QWidget):
         rules.addLayout(last_row)
         self.rules.hide()
 
+        # Ranked: what to queue with, what to swap to, and which heroes are yours
+        self.ranked = QWidget()
+        ranked = QVBoxLayout(self.ranked)
+        ranked.setContentsMargins(0, 0, 0, 0)
+        ranked.setSpacing(6)
+        self.ranked_label = QLabel("")
+        self.ranked_label.setWordWrap(True)
+        self.ranked_label.setStyleSheet(style.text_css(17))
+        self.ranked_note = QLabel("")
+        self.ranked_note.setWordWrap(True)
+        self.ranked_note.setStyleSheet(style.text_css(13, style.FADED))
+        for label in (self.ranked_label, self.ranked_note):
+            label.setFixedWidth(self.panel.width() - PANEL_MARGIN * 2)
+            ranked.addWidget(label)
+        self.shelf_faces = style.Shelf(self._click_shelf)
+        self.shelf_faces.setFixedWidth(self.panel.width() - PANEL_MARGIN * 2)
+        ranked.addWidget(self.shelf_faces)
+        leave_btn = style.PaperButton("Done", style.LIME, style.INK, 15, seed=28)
+        leave_btn.clicked.connect(self.close_counter)
+        ranked.addWidget(leave_btn)
+        self.ranked.hide()
+
         # Talk to him: ask, or sell what you saw
         self.note_input = QLineEdit()
         self.note_input.setPlaceholderText("Ask me, or sell me intel")
@@ -1059,10 +1102,20 @@ class BrokermanOverlay(QWidget):
         asks.addLayout(pair)
         self.rules_btn = style.PaperButton("House rules", size=14, seed=26)
         self.rules_btn.clicked.connect(self.open_rules)
-        asks.addWidget(self.rules_btn)
+        self.ranked_btn = style.PaperButton("Ranked", size=14, seed=29)
+        self.ranked_btn.clicked.connect(self.open_ranked)
+        self.last_asks = QWidget()
+        last = QHBoxLayout(self.last_asks)
+        last.setContentsMargins(0, 0, 0, 0)
+        last.setSpacing(8)
+        last.addWidget(self.ranked_btn, 1)
+        last.addWidget(self.rules_btn, 1)
+        self.ranked_btn.setVisible(bool(self.odds.names))
+        asks.addWidget(self.last_asks)
         p_layout.addWidget(self.asks)
         p_layout.addWidget(self.counter)
         p_layout.addWidget(self.rules)
+        p_layout.addWidget(self.ranked)
         talk = QHBoxLayout()
         talk.setSpacing(8)
         talk.addWidget(self.note_input, 1)
@@ -1102,6 +1155,8 @@ class BrokermanOverlay(QWidget):
         self.bridge.match_detected.connect(self._on_match_polled)
         self.bridge.game_state_changed.connect(self._on_game_state)
         self.bridge.teams_seen.connect(self._on_teams_seen)
+        self.bridge.draft_seen.connect(self._on_draft_seen)
+        self.bridge.shelf_read.connect(lambda: self.ranked.isHidden() or self._show_ranked())
         self.bridge.items_detected.connect(self._on_items_detected)
         self.bridge.status_changed.connect(self._on_status_changed)
         self.bridge.intel_result.connect(self._on_intel_result)
@@ -1117,6 +1172,7 @@ class BrokermanOverlay(QWidget):
             self.start_team_reader()
             self.start_item_scanner_poller()
             self._settle_bet()
+            self._count_unlocked()
 
     def _start_demo(self):
         """Loads the saved match. Starts no pollers, so nothing here touches the network."""
@@ -1134,7 +1190,7 @@ class BrokermanOverlay(QWidget):
         width = self.panel.width() - PANEL_MARGIN * 2
         self.match_label.setFixedWidth(width)
         self.match_label.setFixedHeight(self.match_label.heightForWidth(width))
-        self.match_label.setVisible(self.rules.isHidden() and not self._is_counter_full())  # they need the room
+        self.match_label.setVisible(self.rules.isHidden() and self.ranked.isHidden() and not self._is_counter_full())  # they need the room
         self.panel.layout().activate()
         self._hold_corner()
 
@@ -1194,7 +1250,7 @@ class BrokermanOverlay(QWidget):
             text = f"Your lane: {' and '.join(self._lane[:2])}." if self._lane else "Point at a face. I'll tell you."
         self.dossier.setText(text)
         self.dossier.setFixedHeight(self.dossier.heightForWidth(self.dossier.width()) if text else 0)
-        ruling = not self.rules.isHidden()
+        ruling = not self.rules.isHidden() or not self.ranked.isHidden()
         dealing = ruling or not self.counter.isHidden()
         if ruling:
             self.street.hide()  # the switches need the room
@@ -1207,7 +1263,7 @@ class BrokermanOverlay(QWidget):
             if part is not None:
                 part.setVisible(not ruling)
         # With a face picked it is about that enemy, and there are enough buttons.
-        self.rules_btn.setVisible(not (in_match and (self._picked or number is not None)))
+        self.last_asks.setVisible(not (in_match and (self._picked or number is not None)))
         self.dossier.setVisible(bool(text) and not dealing)
         self.taps_row.setVisible(in_match and bool(self._picked) and not dealing)
         self.rift_row.setVisible(in_match and not self._picked and number is not None and not dealing)
@@ -1263,10 +1319,36 @@ class BrokermanOverlay(QWidget):
             reader, match_key, scans, sent, cleared = TopBarReader(), None, 0, None, 0
             next_look = 0.0
             warmed_up = not READ_STANDING
+            draft, looks, draft_match, was_draft, is_plain = None, 0, None, False, False
             while True:
-                time.sleep(3 if scans < 60 else 10)
+                rest = 3 if scans < 60 else 10
+                while rest > 0 and not (self._latest_game.get("waiting") and not is_plain):
+                    time.sleep(min(rest, DRAFT_LOOK_S))
+                    rest -= DRAFT_LOOK_S
                 try:
                     game = self._latest_game
+                    if not game.get("waiting"):
+                        is_plain = False
+                        if draft is not None:  # everybody may have swapped: read the row afresh
+                            draft, match_key, sent = None, None, None
+                        if draft_match != (game.get("match_id") or "?"):
+                            was_draft = False
+                    elif not is_plain:
+                        if draft is None:
+                            draft, looks, was_draft = DraftReader(), 0, False
+                            draft_match = game["match_id"] or "?"
+                        time.sleep(DRAFT_LOOK_S)
+                        looks += 1
+                        frame = grab_deadlock_frame()
+                        seen = draft.look(frame, game["hero"] or self._hero)
+                        was_draft = was_draft or bool(seen.get("is_draft"))
+                        if looks == 6 and frame is not None and broker_switches.on("ranked"):
+                            write_picture(RANKED_DEBUG, frame[: max(1, frame.shape[0] // 8)])
+                        if seen:
+                            self.bridge.draft_seen.emit(dict(seen, match_id=game["match_id"]))
+                        # Full enemy faces in every picture: nobody can swap here.
+                        is_plain = looks >= NOT_RANKED_AFTER and not was_draft and len(seen.get("foes", [])) >= ENOUGH_FOES
+                        continue
                     if game.get("phase") not in MATCH_PHASES or game["mode"] == "Sandbox":
                         if match_key == "?":
                             match_key = None  # a match without an ID cannot be recognised again
@@ -1289,8 +1371,12 @@ class BrokermanOverlay(QWidget):
                         reader.scan(frame)
                         if scans == TOPBAR_DEBUG_AFTER and frame is not None and not reader.is_complete():
                             write_picture(TOPBAR_DEBUG, frame[: max(1, frame.shape[0] // 8)])
-                    teams = reader.teams(game["hero"] or self._hero)
+                    me = game["hero"] or self._hero
+                    if was_draft:
+                        me = next((name for name in (me, game.get("newest_hero"), self._swapped) if name and name in reader.slots), me)
+                    teams = reader.teams(me)
                     if teams:
+                        teams.update(after_swap=was_draft, hero=me)
                         if not warmed_up:  # the first reading takes half a second, too long for a call
                             warmed_up = True
                             reader.standing(game["hero"], grab_deadlock_frame())
@@ -1473,6 +1559,13 @@ class BrokermanOverlay(QWidget):
         self._game = game
         phase = game["phase"]
         QTimer.singleShot(0, self._set_motion)
+        if not game.get("waiting") and self._draft:
+            self._draft, self._advice = {}, None
+            self.ranked.isHidden() or self._show_ranked()
+        if phase not in MATCH_PHASES:
+            self._swapped = ""
+            if phase in ("MENU", "HIDEOUT", "QUEUE"):
+                self._count_unlocked()
         if phase in MATCH_PHASES:
             self._show_current_match()
             return
@@ -2062,6 +2155,7 @@ class BrokermanOverlay(QWidget):
                 button.setEnabled(self._offers[i]["open"])
         self.asks.hide()
         self.rules.hide()
+        self.ranked.hide()
         self.counter.show()
         self.counter.layout().activate()
         self._refresh_street()
@@ -2073,14 +2167,199 @@ class BrokermanOverlay(QWidget):
     def close_counter(self):
         self.counter.hide()
         self.rules.hide()
+        self.ranked.hide()
         self.asks.show()
         self._refresh_street()
+
+    # --- Ranked: your one swap ---
+
+    def _count_unlocked(self):
+        """Your Standard games, counted on a worker thread. At most once in ten minutes."""
+        if self.demo or not (broker_switches.on("ranked") and broker_switches.on("past_builds")):
+            return
+
+        def _work():
+            try:
+                if self.shelf.load(self._load_steam_id()):
+                    self.bridge.shelf_read.emit()
+            except Exception as e:
+                print(f"[overlay] Counting your games failed: {e!r}", flush=True)
+
+        threading.Thread(target=_work, daemon=True).start()
+
+    def open_ranked(self):
+        self.asks.hide()
+        self.counter.hide()
+        self.rules.hide()
+        self.ranked.show()
+        self._show_ranked()
+
+    def _click_shelf(self, name: str):
+        self.shelf.click(name)
+        self._show_ranked()
+
+    def _lineup(self) -> tuple[str, list[str], list[str]]:
+        """You, your team and the other one, as far as he sees them."""
+        if self._draft:
+            return self._draft.get("hero") or self._who(), self._draft["friends"], self._draft["foes"]
+        return self._who(), list(self._teams.get("allies", [])), self._enemies()
+
+    def _can_swap(self) -> bool:
+        is_ordinary = self._listed_match.get("game_mode", "Ranked") not in ("", "Ranked") or bool(self._game.get("mode"))
+        return self.demo or bool(self._game.get("waiting")) and not self._swapped and not is_ordinary
+
+    def _show_ranked(self):
+        me, friends, foes = self._lineup()
+        mine, lit, note = self.shelf.unlocked(), "", ""
+        if not mine:
+            says = "Which heroes are yours?"
+            note = "I can't see your games. Point at the faces."
+        elif self.back_room.mood() == "enemy":
+            says = "Pick your own hero."
+        elif self._can_swap() and (friends or foes):
+            advice = advise(self.odds, me, friends, foes, mine)
+            lit = advice.hero if advice else ""
+            says = f"Swap to {lit}." if lit else f"Stay on {me}." if advice else "Can't see your hero yet."
+            note = self._why_swap(advice) if advice else ""
+            if lit:
+                note += f" About {advice.wins} more wins in 100."
+        else:
+            three = self.shelf.best_three()
+            says = f"Queue with {' and '.join(filter(None, (', '.join(three[:-1]), three[-1])))}."
+            name, missing = self.shelf.nearest()
+            note = f"{name} unlocks in {missing} point{'s' * (missing != 1)}." if name else ""
+        for label, text in ((self.ranked_label, says), (self.ranked_note, note)):
+            label.setText(text)
+            label.setFixedHeight(label.heightForWidth(label.width()) if text else 0)
+        words = {}
+        for name in self.odds.names:
+            points = self.shelf.points.get(name, 0)
+            words[name] = f"{name} • yours" if self.shelf.has(name) else f"{name} • {min(points, UNLOCK_POINTS)} of {UNLOCK_POINTS} points"
+        gone = {me, *friends, *foes} if self._can_swap() and (friends or foes) else set()
+        self.shelf_faces.show_heroes(sorted(self.odds.names), set(mine), gone & set(self.odds.names), lit, words)
+        self.ranked.layout().activate()
+        self._refresh_street()
+
+    def _why_swap(self, advice) -> str:
+        """One short reason in his words, from the numbers that decided it."""
+        if advice.why == "foes":
+            return f"{' and '.join(advice.names)} will hate it."
+        if advice.why == "friend":
+            return f"Works well beside {advice.names[0]}."
+        if advice.why == "practice":
+            return "You know that one better."
+        if advice.why == "strong":
+            return "Wins more than yours lately."
+        return "Nothing of yours beats it here." if advice.why == "best" else "Anything else is a coin toss."
+
+    def _say_swap(self, advice, me: str):
+        self.matchup_card.dismiss()
+        if self.back_room.mood() == "enemy":  # a swap can't be taken back, so he refuses instead of lying
+            self._say_orders("HOSTILE", ["Pick your own hero."], self.back_room.manners.on_temper("sneer"))
+            return
+        orders = [f"Swap to {advice.hero}."] if advice.hero else [f"Stay on {me}."]
+        if advice.spare:
+            orders.append(f"Taken? Then {advice.spare}.")
+        aside = "" if self.back_room.mood() == "customer" else self._why_swap(advice)
+        self._say_orders("RANKED • ONE SWAP", orders, aside)
+
+    def _on_draft_seen(self, draft: dict):
+        """UI thread: the row of faces in the waiting area was read again."""
+        if not self._game.get("waiting") or draft["match_id"] != self._game["match_id"]:
+            return
+        before, me = self._draft, self._draft.get("hero") or self._who()
+        if not before:
+            self._draft_since = time.monotonic()
+        # You were there, and now somebody new stands there instead: that was your swap.
+        newest = self._game.get("newest_hero", "")
+        if self._swapped and me != self._swapped and me in draft["friends"]:
+            self._swapped = ""  # a teammate's swap, not yours
+        if before.get("hero") and not draft["hero"] and newest in draft["friends"] and newest not in before["friends"]:
+            self._swapped, draft = newest, dict(draft, hero=newest)
+        if not draft["hero"]:
+            draft["hero"] = before.get("hero", "")
+        # A face read once stays known for the whole wait: the other team's swaps are not shown.
+        draft["foes"] = list(dict.fromkeys(before.get("foes", []) + draft["foes"]))[:6]
+        draft["is_draft"] = draft["is_draft"] or before.get("is_draft", False)
+        if draft == before and self._advice:
+            return
+        self._draft = draft
+        self._advise_swap()
+        self.ranked.isHidden() or self._show_ranked()
+
+    def _advise_swap(self):
+        """Says it once, and again only when somebody took that hero or a clearly better one turns up."""
+        draft = self._draft
+        is_ranked = draft["is_draft"] or self._listed_match.get("game_mode") == "Ranked"
+        if not is_ranked or self._swapped or self._is_locked() or not broker_switches.on("ranked"):
+            return
+        waited = time.monotonic() - self._draft_since
+        if len(draft["foes"]) < ENOUGH_FOES and waited < PATIENCE_S or waited > DRAFT_S:
+            return
+        me, mine, last = draft["hero"] or self._who(), self.shelf.unlocked(), self._advice
+        if not mine:
+            if last is None:
+                self._advice = False
+                self.toast.show_insight("RANKED", "I can't see your heroes. Point them out in my shop.")
+            return
+        advice = advise(self.odds, me, draft["friends"], draft["foes"], mine)
+        if not advice:
+            return
+        if last:
+            is_gone = last.hero in {*draft["friends"], *draft["foes"]}
+            is_better = advice.hero and advice.hero != last.hero and advice.worth > last.worth + BETTER_BY
+            if not is_gone and not is_better:
+                return
+        self._advice = advice
+        self._say_swap(advice, me)
+
+    def _answer_swap(self, note: str) -> bool:
+        """"Should I swap?", also with names: "switch to Haze?", "they have Abrams and Seven, should I swap?"."""
+        if not self.odds.names or not SWAP_ASK.search(note) or ITS_LANE.search(note) or SHOP_ITEM_PATTERN.search(note):
+            return False
+        named = [name for name in _parse_hero_names(note)[0] if self.odds.knows(name)]
+        is_swap = re.search(r"\b(?:hero|heroes|character|ranked|queue)\b", note, re.IGNORECASE)
+        if not (named or is_swap or re.search(r"\b(?:swap|switch|change)\b(?: now)?\W*$", note, re.IGNORECASE)):
+            return False  # "should I switch to a better chair"
+        self._stop_thinking()
+        me, friends, foes = self._lineup()
+        mine, title = self.shelf.unlocked(), "RANKED • ONE SWAP"
+        wanted = re.search(r"\b(?:to|for)\s+(?:the\s+)?(.+)$", note, re.IGNORECASE)
+        wanted = [name for name in _parse_hero_names(wanted.group(1))[0] if name in named][:1] if wanted else []
+        if self._teams.get("match_state") == "IN_PROGRESS" and not self.demo:
+            self.toast.show_insight("THE BROKER", "Too late. The doors are shut, so play what you have.")
+        elif not mine:
+            self.toast.show_insight("THE BROKER", "I can't see your heroes. Point them out in my shop.")
+        elif self.back_room.mood() == "enemy":
+            self._say_orders("HOSTILE", ["Pick your own hero."], self.back_room.manners.on_temper("sneer"))
+        elif not (me and (self._can_swap() or named)) or re.search(r"\bqueue\b", note, re.IGNORECASE):
+            three = self.shelf.best_three()
+            self._say_orders("RANKED", [f"Queue with {' and '.join(filter(None, (', '.join(three[:-1]), three[-1])))}."])
+        elif wanted and not self.shelf.has(wanted[0]):
+            missing = UNLOCK_POINTS - self.shelf.points.get(wanted[0], 0)
+            self._say_orders(title, [f"{wanted[0]} isn't unlocked. {missing} points to go." if missing > 0 else f"{wanted[0]} isn't yours yet."])
+        elif wanted and wanted[0] in {*friends, *foes}:
+            self._say_orders(title, [f"{wanted[0]} is taken."])
+        elif wanted:
+            advice = advise(self.odds, me, friends, foes, {wanted[0]: mine[wanted[0]], me: mine.get(me, 0)})
+            is_good = bool(advice and advice.hero)
+            self._say_orders(title, [f"Yes. Swap to {wanted[0]}." if is_good else f"No. Stay on {me}."], self._why_swap(advice) if advice else "")
+        else:
+            if named and not foes:
+                off = re.search(r"\bfrom\s+(.+)$", note, re.IGNORECASE)
+                foes = [name for name in named if name != me and not (off and name in _parse_hero_names(off.group(1))[0])]
+            advice = advise(self.odds, me, friends, foes, mine)
+            if not advice:
+                return False
+            self._say_swap(advice, me)
+        return True
 
     # --- House rules ---
 
     def open_rules(self):
         self.asks.hide()
         self.counter.hide()
+        self.ranked.hide()
         self.rules.show()
         self._show_words_state()
         self._rules_timer.start(1000)
@@ -2108,6 +2387,8 @@ class BrokermanOverlay(QWidget):
         broker_switches.turn(key, is_on, keep=not self.demo)
         if key == "past_builds" and is_on:
             self._learn_habits()
+        if key in ("past_builds", "ranked") and is_on:
+            self._count_unlocked()
         if key == "own_words" and not is_on:
             self._stop_thinking()
             self.tongue.rest()
@@ -2298,6 +2579,8 @@ class BrokermanOverlay(QWidget):
         if self._feel(note):
             return True
         if self._name_a_place(note):
+            return True
+        if self._answer_swap(note):
             return True
         if self._answer_plan(note, room.plan_of(note)):
             return True

@@ -63,6 +63,18 @@ Heat runs from 0 to 6, and it changes the Brokerman himself.
 - In the demo the lock lasts 30 seconds.
 - Locked out by accident? Close the app and delete `app\broker_deals.json`. That also resets your bond, his memory of your rivals and any open bet.
 
+## Ranked
+
+Open **Ranked** in the panel to see which heroes you have unlocked for Ranked and which to queue with.
+
+- He counts your points from your public match history: 2 for a Standard win, 1 for a loss, 30 to unlock. That history can miss games. If a face is wrong, click it and he remembers.
+- In the waiting area he reads the portraits at the top of the screen, crosses out every taken hero and tells you once whether to swap. He only names heroes you have unlocked. When your hero is fine, he says so or stays quiet.
+- He looks for the faded enemy portraits that Ranked shows before the match. He can't see enemy swaps, and neither can you.
+- Ask him "should I swap?", "should I switch to Haze?" or "who should I queue with?" at any time.
+- His numbers come from about 24 days of public ranked matches. They are averages, not a promise.
+- At Heat 5 he won't help you pick.
+- Switch it off under House rules, "Ranked hero swaps". Your history is only read while "Reads my past builds" is on too.
+
 ## Keys
 
 | Key | What it does |
@@ -77,7 +89,7 @@ Heat runs from 0 to 6, and it changes the Brokerman himself.
 
 The log file Deadlock writes with `-condebug`, your screen, and your microphone only while you hold the talk key. Speech becomes text on your PC. He doesn't touch the game's memory, doesn't change its files, and presses nothing for you.
 
-He sends your Steam ID and hero to the public service deadlock-api.com to find your match, past games and published builds. The "Reads my past builds" switch in House rules stops the requests for past games and builds.
+He sends your Steam ID and hero to the public service deadlock-api.com to find your match, past games and published builds. The "Reads my past builds" switch in House rules stops the requests for past games and builds. While it is on, "Ranked hero swaps" also counts your unlock points from those past games.
 
 ## Help
 

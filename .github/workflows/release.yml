@@ -52,6 +52,10 @@ jobs:
         timeout-minutes: 5
         shell: pwsh
         run: test/Deadlock-Brokerman/python/python.exe -E -s packaging/heat_test.py test/Deadlock-Brokerman
+      - name: The Ranked page and one swap
+        timeout-minutes: 5
+        shell: pwsh
+        run: test/Deadlock-Brokerman/python/python.exe -E -s packaging/ranked_test.py test/Deadlock-Brokerman
       - name: From a folder with foreign letters, a locked one, and beside another Python
         timeout-minutes: 12
         shell: pwsh
