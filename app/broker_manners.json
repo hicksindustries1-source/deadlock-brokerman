@@ -2803,8 +2803,9 @@
       ]
     },
     "Pocket": {
+      "secret": "Arin",
       "call": "stranger",
-      "tone": "Pretends not to know them, very loudly. Protective underneath.",
+      "tone": "Knows exactly who they are and covers for them. Protective, dry, never says their real name.",
       "hello": [
         "Never seen you before, stranger. You look tired. Sit.",
         "Evening, stranger. The shutters are down. You're all right here."

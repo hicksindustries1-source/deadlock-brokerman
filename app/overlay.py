@@ -3147,6 +3147,7 @@ class BrokermanOverlay(QWidget):
         _, note, written, title, orders = self._thinking
         self._thinking = ()
         self._still_timer.stop()
+        said = self.back_room.manners.cover(self._who(), said)
         if self.back_room.mood() == "enemy" and (title == "HOSTILE" or orders) and FRIENDLY.search(said):
             said = ""  # the small model forgot that he is angry: his written line is not friendly
         in_match = bool(self._teams)
