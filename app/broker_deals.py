@@ -134,6 +134,7 @@ _PLAIN = (
     ("again", r"^(?:please )?(?:again|repeat|come again|say again|say (?:that|it) again|repeat (?:that|it)|what did you (?:just )?say|what was that)\b"),
     ("ask", r"\b(?:who(?:'?s| is| do| should)?|which)\b.*\b(?:focus|target|threat|dangerous|scariest|kill first|worry|watch out|look out)\b"),
     ("ask", r"\b(?:skill|ability) (?:order|build)\b|\bwhat\b.*\b(?:i|to|we)\b.*\b(?:level|max|skill)\b|\b(?:skill|ability)\b.*\bfirst\b"),
+    ("ask", r"\b(?:see|seeing|know|watching|following) what(?:'?s| is) (?:going on|happening)(?: here| right now| now)?$|^(?:so )?what(?:'?s| is) (?:going on|happening)(?: here| right now| now)?$|^(?:are you |do you |you )?see(?:ing)? this$"),
     ("mid", r"\b(?:take|do|doing|taking|contest|start|rush|go(?:ing)?(?: to)?) mid\b(?! lane)"),
     ("fight", r"\bwhere (?:should|do|to)\b.*\bgo\b|\b(?:what|which) objective\b|\bwhat'?s (?:the )?(?:next|coming)(?: up)?$"),
     ("ask", r"\bwho\b.*\b(?:against|enem(?:y|ies)|in my lane|my lane|their team|other team)\b"),
