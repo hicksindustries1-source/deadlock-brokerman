@@ -89,7 +89,7 @@ def check_silence():
 
 
 def start_again(mode):
-    subprocess.run([sys.executable, __file__, str(APP.parent), mode], check=True, timeout=80)
+    subprocess.run([sys.executable, "-E", "-s", __file__, str(APP.parent), mode], check=True, timeout=80)
 
 
 wait(0.5)
