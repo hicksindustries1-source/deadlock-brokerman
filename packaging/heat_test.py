@@ -1,8 +1,11 @@
 """
 Run with the zip's own Python on Windows, after smoke_test.py: he takes "i hate you" badly, an apology cools him, and at
 Heat 6 he locks his shop. The lock outlives a restart, and in the demo it opens again after 30 seconds.
+His words stay cold at Heat 5, with a stand-in for the language model that always answers warmly, and with the real one:
+python heat_test.py FOLDER model, after engine_test.py.
 """
 import faulthandler
+import json
 import os
 import subprocess
 import sys
@@ -93,6 +96,7 @@ wait(0.5)
 if MODE == "restart":
     check_lock()
     check_silence()
+    assert him.back_room.heat() == 6, f"the Heat did not outlive a restart: {him.back_room.heat()}"
     him._way_out[0].click()
     wait(0.3)
     assert not him.is_expanded and him.pill_btn.isVisible(), "minimise does not work on the lock"
@@ -123,6 +127,53 @@ if MODE == "demo":
 
 bridge.game_state_changed.emit({"phase": "HIDEOUT", "mode": "", "match_id": "", "is_local": False, "hero": "Celeste", "started_at": 0})
 wait(1)
+if MODE == "reset":
+    heat = him.back_room.heat()
+    assert heat == 0 and not him.back_room.locked_for() and not him.lock_screen.isVisible(), f"his book is deleted, but Heat is {heat}"
+    note("his book deleted: Heat 0 and the door is open")
+    os._exit(0)
+
+
+def answer(words, limit):
+    """(title, what he says) once the model is done."""
+    him.hear(words)
+    end = time.monotonic() + limit
+    while him._thinking and time.monotonic() < end:
+        wait(0.1)
+    wait(0.3)
+    return toast.title_label.text(), toast.body_label.text()
+
+
+if MODE in ("cold", "model"):
+    room, limit = him.back_room, 60
+    if MODE == "cold":
+        import agent
+        import broker_mind
+
+        class StandIn:
+            def chat(self, messages, *_, ahead=False, **__):
+                return "" if ahead else "Not much to share, my star. What brings you here?"
+
+            running = start = lambda self, *_: True
+            stop = drop = close = lambda self: None
+
+        broker_mind.ENGINE = agent.ENGINE = StandIn()
+        broker_mind.missing = lambda: []
+        limit = 5
+    him.tongue.look()
+    room._pay(heat=-9)
+    title, warm = answer("how are you today", limit)
+    assert MODE == "model" or "my star" in warm, f"the stand-in was not asked: {warm!r}"
+    room._pay(heat=5)
+    for words in ("any news", "how are you today"):
+        title, cold = answer(words, limit)
+        assert title == "HOSTILE" and not overlay.FRIENDLY.search(cold), f"{words!r} at Heat 5: {title}: {cold}"
+        note(f"{words!r} at Heat 5: {title}: {cold}")
+    assert MODE == "model" or cold in room.manners._temper["enemy"], f"not one of his hostile lines: {cold}"
+    note(f"at Heat 0: {warm}")
+    him.tongue.close()
+    os._exit(0)
+
 for words, title, heat in (("i hate you", "HEAT 1 OF 6", 1), ("your dead", "HEAT 3 OF 6", 3), ("sorry", "HEAT 2 OF 6", 2)):
     hear(words)
     assert toast.isVisible() and toast.title_label.text() == title and him.back_room.heat() == heat, \
@@ -138,7 +189,13 @@ hear("i'll kill you")
 assert him.back_room.heat() == 6 and toast.title_label.text() == "LOCKED OUT", f"heat {him.back_room.heat()}, {toast.title_label.text()}"
 check_lock()
 start_again("restart")
-(APP / "broker_deals.json").unlink()  # he forgets the lock, for the tests after this one
-(APP / "broker_stash.json").unlink(missing_ok=True)
+book, stash = APP / "broker_deals.json", APP / "broker_stash.json"
+for heat in (6, 5):
+    stash.write_text(json.dumps({**json.loads(stash.read_text(encoding="utf-8")), "heat": heat}), encoding="utf-8")
+    book.unlink()
+    start_again("reset")
+start_again("cold")
+book.unlink()  # nothing of this stays for the tests after this one
+stash.unlink()
 start_again("demo")
 os._exit(0)

@@ -339,12 +339,15 @@ class BackRoom:
 
     def open_shop(self) -> dict:
         """Once per start. Long away means the Heat is gone."""
+        is_new = not self.book["last_seen"] and not self.practice
         away = time.time() - float(self.book["last_seen"] or 0)
         cooled = self.book["last_seen"] and away > COOL_AFTER_S and self.heat() > 0 and not self.locked_for()
         if time.strftime("%x") != time.strftime("%x", time.localtime(max(0, min(self.book["last_seen"] or 0, time.time())))):
             self.warm(2)  # you came back another day
         self.book["last_seen"] = time.time()
         self._save_book()
+        if is_new or self.heat() >= agent.MAX_HEAT and not self.book["lock"]:
+            cooled = True  # his book was deleted to start over
         return self._pay(heat=-agent.MAX_HEAT) if cooled else self.stash()
 
     def new_match(self, match_id: str):

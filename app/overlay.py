@@ -173,6 +173,9 @@ MATCH_CALLS = [
     (1740, "THE BROKER",  "Urn and buffs in one minute."),
     (2040, "THE BROKER",  "Urn and buffs in one minute."),
 ]
+FRIENDLY = re.compile(
+    r"\b(?:welcome|my (?:star|dear|friend|sweet|love)|dear|darling|friend|pal|pleasure|glad|happy|delighted|highness|majesty|enjoy|thank\w*"
+    r"|what brings you|take care|good (?:to see|evening|luck)|always|help you|sorry)\b", re.IGNORECASE)
 REAL_SORROW = re.compile(
     r"\b(?:my|our) (?:\w+ )?(?:dog|cat|pet|mom|mum|mother|dad|father|parents?|brother|sister|son|daughter|baby|wife|husband|girlfriend|boyfriend"
     r"|friend|grand\w+|uncle|aunt|cousin)\b.*\b(?:died|dead|dying|passed|sick|ill|cancer|hospital|left me|gone)\b"
@@ -804,6 +807,7 @@ class BrokermanOverlay(QWidget):
         self.tongue = Tongue()          # his own words, when the local model is there
         self._thinking: tuple = ()      # (which question, what you said, his written line for it)
         self._told_why = False          # he has said once why he is on written lines
+        self._talked_as = "friend"  # his mood when you last talked
         self._still_timer = QTimer(self)
         self._still_timer.setSingleShot(True)
         self._still_timer.timeout.connect(self._still_thinking)
@@ -2454,6 +2458,15 @@ class BrokermanOverlay(QWidget):
         self._say_and_add(title, says, note, [why])
         self._refresh_street() if self.counter.isHidden() else self.open_counter()
 
+    def _treats(self, me: str, mood: str) -> tuple[str, str]:
+        """(what he calls you, how he treats you). A hero's own warm tone is for friends and regulars."""
+        if mood == "enemy":
+            return "", ("You can't stand them. They insulted you and you want them out of your shop. Answer with a short, sharp insult. "
+                        "No greeting, no question, no pet names, no charm.")
+        if mood == "customer":
+            return "", "Only a customer tonight. Cold, brief, no pet names, no charm, no question."
+        return self.back_room.manners.call(me), self.back_room.manners.tone(me)
+
     def _mood_fact(self) -> str:
         """How the Heat sounds in his own words."""
         room = self.back_room
@@ -2500,7 +2513,7 @@ class BrokermanOverlay(QWidget):
         self.toast.show_insight(title, says, 9000)
         self.tongue.remember(note, says)
         if self._may_think() and not self._teams:
-            turn = self.tongue.think(note, me, room.manners.call(me), room.manners.tone(me), [
+            turn = self.tongue.think(note, me, *self._treats(me, room.mood()), [
                 f"You just answered them: {says}", *facts, self._mood_fact(),
                 "Add one more dry remark of your own to that. Name nobody and no other place. Don't repeat yourself.",
             ], lambda number, said: self.bridge.thought.emit(number, said), False, "some")
@@ -2690,7 +2703,7 @@ class BrokermanOverlay(QWidget):
         is_sad = bool(REAL_SORROW.search(note))  # no quarrel is worth being cruel about that
         if is_sad and mood in ("customer", "enemy"):
             mood, written = "friend", self.back_room.manners.on_temper("sorrow")
-        if mood in ("customer", "enemy") and not exact and not self._may_think():
+        if mood in ("customer", "enemy") and not exact:
             written = self.back_room.manners.on_temper("business" if mood == "customer" else mood)
         if mood == "enemy" and not exact:
             title = "HOSTILE"
@@ -2704,6 +2717,9 @@ class BrokermanOverlay(QWidget):
             self.tongue.remember(note, written)
             return True
         room, me = self.back_room, self._who()
+        if mood != self._talked_as:  # his own warm words from before would set the tone for the cold ones
+            self.tongue.said.clear()
+        self._talked_as = mood
         stash, item = room.stash(), self.judge.topic()
         manners = room.manners
         others = [name for name in _parse_hero_names(note)[0] if name != me][:2]
@@ -2717,18 +2733,18 @@ class BrokermanOverlay(QWidget):
             now if re.search(r"\b(?:today|tonight|tomorrow|date|day|time|year|late|early|month|week)\b", note, re.IGNORECASE) else "",
             *(f"Word on the street today: {x}" for x in (manners.news(3) if manners.asks_for_news(note) else ())),
             IN_A_MATCH if self._teams else "",
-            *manners.knows(me)[:2],
+            *(manners.knows(me)[:2] if mood != "enemy" else ()),
         ] if loose and not business else [
             *(f"About {name}: {self._remark('known', name)}" for name in others),
             self.judge.does(item) if item else "",
             f"They have {stash.get('souls', 0)} Souls with you, and Heat {room.heat()} of {MAX_HEAT}. Souls are earned by selling you intel.",
             IN_A_MATCH if self._teams else "There is no match running.",
-            *manners.knows(me)[:6],
+            *(manners.knows(me)[:6] if mood != "enemy" else ()),
         ]
         facts.append("Something sad happened to them in real life. Drop every quarrel and be kind: one warm, plain sentence."
                      if is_sad else self._mood_fact())
         turn = self.tongue.think(
-            note, me, manners.call(me), manners.tone(me), facts,
+            note, me, *(("", "Gently, like an old friend.") if is_sad else self._treats(me, mood)), facts,
             lambda number, said: self.bridge.thought.emit(number, said), bool(others), loose,
         )
         self._thinking = (turn, note, written, title, [])
@@ -2742,6 +2758,8 @@ class BrokermanOverlay(QWidget):
         _, note, written, title, orders = self._thinking
         self._thinking = ()
         self._still_timer.stop()
+        if self.back_room.mood() == "enemy" and (title == "HOSTILE" or orders) and FRIENDLY.search(said):
+            said = ""  # the small model forgot that he is angry: his written line is not friendly
         in_match = bool(self._teams)
         if orders:  # his remark goes under the order you are reading, if that is still there
             if said and self.toast.is_saying(orders[0]):
@@ -2804,6 +2822,8 @@ class BrokermanOverlay(QWidget):
     def _your_title(self) -> str:
         """In a match his small title is what he calls you: YOUR HIGHNESS, DETECTIVE."""
         call = self.back_room.manners.call(self._who()) if self._teams or self.demo else ""
+        if self.back_room.mood() in ("customer", "enemy"):
+            call = ""  # no pet names for you
         return call.upper() or "THE BROKER"
 
     def _in_character(self, note: str, intent: str, rest: list[str]) -> str:
