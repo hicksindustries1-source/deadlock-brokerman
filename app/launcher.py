@@ -498,7 +498,8 @@ def open_window(args: list[str], trouble: str = "", settings: bool = False) -> i
             hint.setText("In Deadlock's video settings, use borderless windowed, or he stays hidden.")
             first = pictures if pictures.state != READY else log if log.state == NEEDED else None
             if first:
-                hint.setText(first.detail.text().replace("Without it he can't see your match.", "He can't see your match yet."))
+                hint.setText(first.detail.text().replace("Without it he can't see your match.", "He can't see your match yet.")
+                             .replace(OPTION, OPTION[0] + "\u2060" + OPTION[1:]))  # never broken after the dash
             elif was_running:
                 hint.setText("He is already running. Click his button on the taskbar for his shop.")
             fix.setVisible(bool(first) and first.state == NEEDED)
@@ -529,6 +530,9 @@ def open_window(args: list[str], trouble: str = "", settings: bool = False) -> i
                 row.detail.setFixedHeight(words.height() + 4)
             words = QFontMetrics(hint.font()).boundingRect(0, 0, 460, 999, Qt.TextFlag.TextWordWrap, hint.text())
             hint.setFixedHeight(words.height() + 6)
+            page.invalidate()
+            page.activate()
+            home.setFixedHeight(page.sizeHint().height())
             # Not adjustSize: it stops at two thirds of the screen, and on a small laptop the words were cut.
             screen = self.screen().availableGeometry()
             room = screen.height() - 40  # his title bar
