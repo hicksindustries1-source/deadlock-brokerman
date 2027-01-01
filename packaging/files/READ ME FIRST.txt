@@ -1,18 +1,17 @@
 DEADLOCK BROKERMAN
 
-Windows 10 or 11, 64-bit. Nothing to install. Extract the whole zip first.
+Windows 10 or 11, 64-bit. From the zip? Extract the whole zip first.
 
 START
-1. Double-click "Start Brokerman". The first time, a window shows what is ready
-   and helps with the rest. After that he starts at once.
+1. Open "Deadlock Brokerman" and press Start. If something is missing, the
+   window says what to do.
 2. In Deadlock's video settings, use borderless windowed. Then play.
-No match handy? Double-click "Try the demo".
-After the first start this folder has a "Deadlock Brokerman" icon that starts him
-too. "Desktop icon" in the setup window puts one on your desktop. While he runs he
-has a button on the taskbar: click it for his shop, right-click it to pin him.
+No match handy? Press "Try the demo".
+While he runs he has a button on the taskbar: click it for his shop, right-click
+it to pin him.
 
-THE SETUP WINDOW
-"Set up Brokerman" opens it again at any time.
+CHANGE SETTINGS
+The button in the corner of the window shows every piece he uses.
 - Deadlock's game log (needed). The button copies  -condebug  and opens
   Deadlock's properties in Steam. Paste it into Launch Options. It makes the game
   write the log he follows your match with.
@@ -26,10 +25,10 @@ THE SETUP WINDOW
   his written lines.
 - Talking to him (optional). Everything is in this folder. It tests your
   microphone and switches the talk key on.
-Everything else he needs is inside the zip.
+Everything else he needs is included.
 
 Windows may say it does not know this app, because it is not signed. To run it
-anyway, choose "More info", then "Run anyway". Only do that if you got the zip
+anyway, choose "More info", then "Run anyway". Only do that if you got him
 from the project's own page.
 
 KEYS
@@ -38,7 +37,7 @@ F9   One order per lane enemy, and your next buy. Again: the full play. Again: h
 F6   The next big fight. Again: the one after it. Again: hide.
 F8   Open or close his shop.
 F10  "The match starts now", if the timers have no clock.
-N    Hold to talk to him, once you switched it on in "Set up Brokerman".
+N    Hold to talk to him, once you switched it on in "Change settings".
 
 HOUSE RULES
 Open his shop and press "House rules" to switch parts of him on or off. Asking
@@ -64,10 +63,12 @@ STOP HIM
 Open his shop and click the X.
 
 REMOVE HIM
-Delete the folder. Nothing is installed anywhere else.
+From the installer: Windows Settings, Apps, Deadlock Brokerman, Uninstall. That
+also removes what he remembers and his language model. From the zip: delete the
+folder.
 
 SOMETHING BROKE
-Open "Set up Brokerman" and see what is not ready. Still broken? Ask on Discord:
+Open him, press "Change settings" and see what is not ready. Still broken? Ask on Discord:
 https://discord.gg/caRtw6j7mM
 It helps to share overlay_errors.log from the app folder. It contains your folder
 paths.

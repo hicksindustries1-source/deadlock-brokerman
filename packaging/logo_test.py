@@ -58,7 +58,7 @@ def shop_open(pid) -> bool:
 
 
 def demo():
-    subprocess.check_call(["cmd", "/c", "Try the demo.bat"], cwd=ROOT)
+    subprocess.check_call([str(ROOT / "Deadlock Brokerman.exe"), "--demo"], cwd=ROOT)
     time.sleep(14)
 
 
@@ -78,15 +78,16 @@ check("the button stays minimized", bool(user.IsIconic(button)))
 
 (SHOTS / "link.ps1").write_text("""$s = (New-Object -ComObject WScript.Shell).CreateShortcut($args[0]); $s.TargetPath; $s.Arguments; $s.IconLocation
 $f = (New-Object -ComObject Shell.Application).Namespace((Split-Path $args[0])).ParseName((Split-Path $args[0] -Leaf)); $f.ExtendedProperty('System.AppUserModel.ID')""")
-link = ROOT / "Deadlock Brokerman.lnk"
+link = ROOT / "Deadlock Brokerman.lnk"  # what "Desktop icon" makes
+subprocess.check_call([sys.executable, "-c", "import PyQt6.QtWidgets, broker_mark as m; m.make_shortcut(m.HERE.parent)"], cwd=ROOT / "app")
 says = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(SHOTS / "link.ps1"), str(link)],
                       capture_output=True, text=True).stdout
 check("the start icon has the right program, logo and name",
-      all(part in says for part in (str(ROOT / "python" / "pythonw.exe"), "launcher.py", "brokerman.ico", "DeadlockBrokerman.Overlay")))
+      all(part in says for part in (str(ROOT / "Deadlock Brokerman.exe"), "brokerman.ico", "DeadlockBrokerman.Overlay")))
 
 demo()
 check("a second start still leaves one button", [small for _, small in his()] == [True])
-os.startfile(link)  # this machine has no game, so the icon opens the setup window beside him
+os.startfile(link)  # this machine has no game, so the icon opens his window beside him
 time.sleep(12)
 check("the start icon starts him", sorted(small for _, small in his()) == [False, True])
 for window, small in his():

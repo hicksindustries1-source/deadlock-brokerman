@@ -70,7 +70,7 @@ def again(times: int, env=None) -> bool:
     good = True
     for turn in range(times):
         began = time.monotonic()
-        subprocess.check_call(["cmd", "/c", "Try the demo.bat"], cwd=ROOT, env=env)
+        subprocess.check_call([str(ROOT / "Deadlock Brokerman.exe"), "--demo"], cwd=ROOT, env=env)
         up = 0.0
         while time.monotonic() - began < 60:
             now = running()
@@ -142,15 +142,12 @@ def names() -> bool:
 
 
 def press_start():
-    """The purple button sits in the bottom right corner of the setup window."""
-    user, box = ctypes.windll.user32, (ctypes.c_long * 4)()
-    window = user.FindWindowW(None, "Deadlock Brokerman")
-    user.GetWindowRect(ctypes.c_void_p(window), box)
-    user.SetForegroundWindow(ctypes.c_void_p(window))
-    user.SetCursorPos(box[2] - 90, box[3] - 48)
-    user.mouse_event(2, 0, 0, 0, 0)
-    time.sleep(0.1)
-    user.mouse_event(4, 0, 0, 0, 0)
+    """Enter is Start on the first page."""
+    user = ctypes.windll.user32
+    user.SetForegroundWindow(ctypes.c_void_p(user.FindWindowW(None, "Deadlock Brokerman")))
+    time.sleep(0.5)
+    user.keybd_event(13, 0, 0, 0)
+    user.keybd_event(13, 0, 2, 0)
 
 
 def shot(name):

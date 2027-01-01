@@ -1,9 +1,9 @@
 """
 Start here: python launcher.py [--setup] [--demo] [--lore]
 
-Looks for every piece the Brokerman uses. When something he needs is missing, or on the very first
-start, it opens a window that says what is ready and gets the rest after a click. Otherwise it starts
-overlay.py at once. --setup always opens the window. Nothing is installed without a yes.
+Opens a window with Start in the middle. It looks for every piece the Brokerman uses, and says so when
+something he needs is missing. "Change settings" shows each piece and gets the rest after a click.
+--setup opens the settings. --demo starts the saved match at once. Nothing is installed without a yes.
 """
 import hashlib
 import json
@@ -21,7 +21,6 @@ import zipfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-SEEN_FILE = HERE / "broker_setup.json"  # that this PC has been through the window once
 START_LOG = HERE / "overlay_start.log"
 OPTION = "-condebug"
 MODEL_URL = "https://registry-1.docker.io/v2/ai/llama3.2/blobs/sha256:"  # plus its checksum, see broker_engine.py
@@ -324,12 +323,15 @@ def start_overlay(args: list[str]) -> str:
     return said.splitlines()[-1].strip() if said else f"He stopped at once (code {code})."
 
 
-def seen() -> bool:
-    return SEEN_FILE.is_file()
-
-
-def needed_is_ready() -> bool:
-    return all(look()[0] == READY for look in (look_at_log, look_at_pictures))
+def is_running() -> bool:
+    """His button on the taskbar is a window that always stays minimized."""
+    if sys.platform != "win32":
+        return False
+    import ctypes
+    user = ctypes.windll.user32
+    user.FindWindowW.restype = ctypes.c_void_p
+    window = user.FindWindowW(None, "Deadlock Brokerman")
+    return bool(window and user.IsIconic(ctypes.c_void_p(window)))
 
 
 # --- The window ---
@@ -343,8 +345,8 @@ def _log_error(kind, value, tb):
         pass
 
 
-def open_window(args: list[str], trouble: str = "") -> int:
-    from PyQt6.QtCore import QObject, Qt, QTimer, QUrl, pyqtSignal
+def open_window(args: list[str], trouble: str = "", settings: bool = False) -> int:
+    from PyQt6.QtCore import QEvent, QObject, Qt, QTimer, QUrl, pyqtSignal
     from PyQt6.QtGui import QDesktopServices, QFont, QFontMetrics, QPainter
     from PyQt6.QtWidgets import QApplication, QHBoxLayout, QLabel, QMessageBox, QVBoxLayout, QWidget
     import broker_mark
@@ -352,6 +354,7 @@ def open_window(args: list[str], trouble: str = "") -> int:
     import live_api
 
     app = QApplication.instance() or QApplication(sys.argv)
+    was_running, is_locked = is_running(), not can_write()
 
     class Mail(QObject):
         """From the worker threads to the window."""
@@ -432,7 +435,7 @@ def open_window(args: list[str], trouble: str = "") -> int:
 
     def on_looked(row, state, detail):
         row.show_state(state, detail)
-        if row is pictures_row and state == NEEDED and not tried:  # small and always needed, so no click for it
+        if row is pictures_row and state == NEEDED and not tried and not is_locked:  # small and always needed, so no click for it
             tried.append(row)
             row.go()
 
@@ -486,9 +489,37 @@ def open_window(args: list[str], trouble: str = "") -> int:
             painter.end()
 
         def refresh(self):
-            missing = any(row.state != READY for row in self.rows[:2])
-            start.setText("Start without the rest" if missing else "Start the Brokerman")
+            """What the first page says: the one thing that is still in the way, or nothing."""
+            log, pictures = self.rows[:2]
+            is_getting = pictures.state == BUSY
+            start.setEnabled(not is_getting and not starting)
+            demo.setEnabled(not is_getting and not starting)
+            start.setText("Starting..." if starting else "Start again" if was_running else "Start")
+            hint.setText("In Deadlock's video settings, use borderless windowed, or he stays hidden.")
+            first = pictures if pictures.state != READY else log if log.state == NEEDED else None
+            if first:
+                hint.setText(first.detail.text().replace("Without it he can't see your match.", "He can't see your match yet."))
+            elif was_running:
+                hint.setText("He is already running. Click his button on the taskbar for his shop.")
+            fix.setVisible(bool(first) and first.state == NEEDED)
+            if first:
+                fix.setText(first.button.text())
             QTimer.singleShot(0, self.settle)
+
+        def turn_to(self, page):
+            for other in (home, *parts):
+                other.setVisible((other is home) == (page is home))
+            self.refresh()
+
+        def keyPressEvent(self, event):
+            if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and start.isVisible():
+                start.click()
+
+        def changeEvent(self, event):
+            """Back from Steam: look again, without a click."""
+            super().changeEvent(event)
+            if event.type() == QEvent.Type.ActivationChange and self.isActiveWindow() and self.rows and self.rows[0].state == NEEDED:
+                self.rows[0].check()
 
         def settle(self):
             """Qt cuts wrapped text off in nested layouts, so each text gets its height by hand."""
@@ -496,6 +527,8 @@ def open_window(args: list[str], trouble: str = "") -> int:
                 metrics = QFontMetrics(row.detail.font())
                 words = metrics.boundingRect(0, 0, 425, 999, Qt.TextFlag.TextWordWrap, row.detail.text())
                 row.detail.setFixedHeight(words.height() + 4)
+            words = QFontMetrics(hint.font()).boundingRect(0, 0, 460, 999, Qt.TextFlag.TextWordWrap, hint.text())
+            hint.setFixedHeight(words.height() + 6)
             # Not adjustSize: it stops at two thirds of the screen, and on a small laptop the words were cut.
             screen = self.screen().availableGeometry()
             room = screen.height() - 40  # his title bar
@@ -520,44 +553,75 @@ def open_window(args: list[str], trouble: str = "") -> int:
     words_row = Row("His own words", look_at_words, "Set up", get_words, ask_words)
     voice_row = Row("Talking to him", look_at_voice, "Test my microphone", test_voice)
     window = Window()
-    start = style.PaperButton("Start the Brokerman", fill=style.PURPLE, size=19)
+    starting = []  # holds something while he is being started
+
+    # The first page: him, Start, and the one thing that is in the way.
+    home = QWidget()
+    page = QVBoxLayout(home)
+    page.setContentsMargins(0, 0, 0, 0)
+    page.setSpacing(12)
+    start = style.PaperButton("Start", fill=style.PURPLE, size=34, seed=8)
+    start.setMinimumWidth(300)
+    hint = label("", 15, style.FADED)
+    hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
+    hint.setFixedWidth(460)
+    font = QFont(style.body_family())
+    font.setPixelSize(15)
+    hint.setFont(font)
+    hint.setStyleSheet(f"color: {style.FADED}; border: none; background: transparent;")
+    fix = style.PaperButton("", fill=style.LIME, ink=style.INK, size=17, seed=5)
+    demo = style.PaperButton("Try the demo", size=15, seed=6)
+    change = style.PaperButton("Change settings", size=15, seed=7)
+    for part in (style.Portrait(170), style.Poster("Deadlock Brokerman", 34), start, hint, fix):
+        page.addWidget(part, 0, Qt.AlignmentFlag.AlignHCenter)
+    foot = QHBoxLayout()
+    foot.addWidget(demo)
+    foot.addStretch()
+    foot.addWidget(change)
+    page.addSpacing(6)
+    page.addLayout(foot)
+
+    # The second page: every piece, and what to do about it.
+    back = style.PaperButton("Done", fill=style.PURPLE, size=19)
     again = style.PaperButton("Check again", size=15)
     shortcut = style.PaperButton("Desktop icon", size=15)
-    message = label(trouble and f"He did not start: {trouble}", 14, style.DANGER)
-    if not trouble and not can_write():
-        trouble = LOCKED
-        message.setText(LOCKED)
-    message.setVisible(bool(trouble))
-    window.box.addWidget(style.Poster("Before we do business", 30))
-    window.box.addWidget(label("Two he needs, two are up to you. Nothing is installed without your yes.", 15, style.FADED))
     window.rows = [log_row, pictures_row, words_row, voice_row]
-    for row in window.rows:
-        window.box.addWidget(row)
-    window.box.addWidget(label("In Deadlock's video settings, use borderless windowed, or he stays hidden.", 14, style.FADED))
-    window.box.addWidget(message)
-    foot = QHBoxLayout()
+    buttons = QWidget()
+    foot = QHBoxLayout(buttons)
+    foot.setContentsMargins(0, 0, 0, 0)
     foot.addWidget(again)
     foot.addWidget(shortcut)
     foot.addStretch()
-    foot.addWidget(start)
-    window.box.addLayout(foot)
+    foot.addWidget(back)
+    parts = [
+        style.Poster("Before we do business", 30),
+        label("Two he needs, two are up to you. Nothing is installed without your yes.", 15, style.FADED),
+        *window.rows,
+        label("In Deadlock's video settings, use borderless windowed, or he stays hidden.", 14, style.FADED),
+    ]
+    message = label(trouble and f"He did not start: {trouble}", 14, style.DANGER)
+    if not trouble and is_locked:
+        trouble = LOCKED
+        message.setText(LOCKED)
+    message.setVisible(bool(trouble))
+    for part in (home, *parts, message, buttons):
+        window.box.addWidget(part)
+    parts.append(buttons)
 
     def check_all(first=False):
         for row in window.rows:
             if first or row.state != BUSY:
                 row.check()
 
-    def go():
+    def go(how):
+        if starting:
+            return
         busy = [row.title for row in window.rows[2:] if row.state == BUSY and "ownload" in row.detail.text()]
         if busy and not yes("Still downloading", "Starting him now stops the download. Start anyway?"):
             return
-        try:
-            SEEN_FILE.write_text(json.dumps({"seen": True}), encoding="utf-8")
-        except OSError:  # start_overlay says why
-            pass
-        start.setEnabled(False)
-        start.setText("Starting...")
-        threading.Thread(target=lambda: mail.started.emit(start_overlay(args)), daemon=True).start()
+        starting.append(how)
+        window.refresh()
+        threading.Thread(target=lambda: mail.started.emit(start_overlay(how)), daemon=True).start()
 
     def put_on_desktop():
         try:
@@ -572,7 +636,7 @@ def open_window(args: list[str], trouble: str = "") -> int:
         if not wrong:
             window.close()
             return
-        start.setEnabled(True)
+        starting.clear()
         message.setText(f"He did not start: {wrong}\nThe details are in {START_LOG}")
         message.show()
         window.refresh()
@@ -583,8 +647,13 @@ def open_window(args: list[str], trouble: str = "") -> int:
     mail.heard.connect(on_heard)
     mail.started.connect(on_started)
     again.clicked.connect(lambda: check_all())
-    start.clicked.connect(go)
+    start.clicked.connect(lambda: go(args))
+    demo.clicked.connect(lambda: go([*args, "--demo"] if "--demo" not in args else args))
+    fix.clicked.connect(lambda: (pictures_row if pictures_row.state == NEEDED else log_row).go())
+    change.clicked.connect(lambda: window.turn_to(parts))
+    back.clicked.connect(lambda: window.turn_to(home))
     shortcut.clicked.connect(put_on_desktop)
+    window.turn_to(parts if settings else home)
     check_all(first=True)
     window.show()
     return app.exec()
@@ -601,21 +670,20 @@ def main() -> int:
         import PyQt6.QtWidgets, live_api  # noqa: E401,F401
     except ImportError as e:
         import ctypes
-        ctypes.windll.user32.MessageBoxW(0, f"A part of him is missing: {e}\n\nRun setup.bat once, or extract the whole zip again.", "Deadlock Brokerman", 0x10)
+        ctypes.windll.user32.MessageBoxW(0, f"A part of him is missing: {e}\n\nInstall him again, or extract the whole zip again.", "Deadlock Brokerman", 0x10)
         return 1
-    try:  # his own name and logo, and a start button with it beside the others
+    try:  # his own name and logo, and from the source a start button with it, which the download has already
         import broker_mark
         broker_mark.claim()
-        broker_mark.make_shortcut(HERE.parent)
+        if not broker_mark.PROGRAM.is_file():
+            broker_mark.make_shortcut(HERE.parent)
     except Exception:  # a folder Windows does not let him write to, for one
         pass
-    if "--setup" not in sys.argv:
-        ready = look_at_pictures()[0] == READY if "--demo" in args else seen() and needed_is_ready()
-        if ready:
-            trouble = start_overlay(args)
-            if not trouble:
-                return 0
-    return open_window(args, trouble)
+    if "--demo" in args and "--setup" not in sys.argv and look_at_pictures()[0] == READY:
+        trouble = start_overlay(args)
+        if not trouble:
+            return 0
+    return open_window(args, trouble, "--setup" in sys.argv)
 
 
 if __name__ == "__main__":
