@@ -224,8 +224,10 @@ class Manners:
         """What he has to say about this hero's own story, what fits the words first. Every line was checked against the game's lore."""
         about = self._of(me).get("about") if me in self._heroes else None
         entries = [e for e in about if isinstance(e, list) and len(e) == 2] if isinstance(about, list) else []
-        words = set(plain(text).replace("'s", "").split())
-        entries.sort(key=lambda entry: -len(words & {key for key in entry[0] if isinstance(key, str)}) if isinstance(entry[0], list) else 0)
+        if text:  # only what was touched on: handed the rest, the model brings it up whatever you say
+            words = set(plain(text).replace("'s", "").split())
+            fits = lambda entry: len(words & {key for key in entry[0] if isinstance(key, str)}) if isinstance(entry[0], list) else 0
+            entries = sorted((entry for entry in entries if fits(entry)), key=fits, reverse=True)
         return [line for entry in entries for line in _lines(entry[1])[:1]]
 
     def _pick(self, key: str, lines: list[str]) -> str:
@@ -241,6 +243,14 @@ class Manners:
         """Places and people from this hero's story, to listen for."""
         found = self._of(me).get("names") if me in self._heroes else None
         return [x for x in found if isinstance(x, str)] if isinstance(found, list) else []
+
+    def cover(self, me: str, said: str) -> str:
+        """Without the name this hero hides from everybody, "secret" in the file: he kept it in every written line and then the model said it."""
+        secret = self._of(me).get("secret") if me in self._heroes else None
+        if not isinstance(secret, str) or not secret:
+            return said
+        said = re.sub(rf",? *\b{re.escape(secret)}\b(?!'s)", "", said).strip(" ,")
+        return said[:1].upper() + said[1:] if re.search(r"\w", said) else ""
 
     def samples(self, me: str) -> list[tuple[str, str]]:
         """What he says to this hero, and when: for the model to copy the tone from."""
