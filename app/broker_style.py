@@ -622,6 +622,78 @@ class Slider(QWidget):
         painter.end()
 
 
+def how_long(seconds: float) -> str:
+    """"3 days", "2 hours 5 minutes", "40 seconds": the two biggest parts."""
+    left = max(1, int(seconds + 0.999))
+    if left < 60:
+        return f"{left} second{'s' * (left != 1)}"
+    minutes = -(-left // 60)
+    parts = [(minutes // 1440, "day"), (minutes // 60 % 24, "hour"), (minutes % 60, "minute")]
+    first = next(i for i, (n, _) in enumerate(parts) if n)
+    return " ".join(f"{n} {word}{'s' * (n != 1)}" for n, word in parts[first:first + 2] if n)
+
+
+class LockScreen(QWidget):
+    """He threw you out: his whole panel goes black, with a lock on it and the time you still have to wait."""
+
+    HEIGHT = 390
+
+    def __init__(self, panel: QWidget):
+        super().__init__(panel)
+        self.whole, self.left, self.said = 0.0, 0.0, ""
+        self.hide()
+
+    def show_time(self, whole: float, left: float, said: str):
+        before = (how_long(self.left), self.said)
+        self.whole, self.left, self.said = whole, left, said
+        self.setGeometry(self.parentWidget().rect())
+        if before != (how_long(left), said):
+            self.update()
+
+    def paintEvent(self, _event):
+        painter = QPainter(self)
+        painter.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.TextAntialiasing)
+        # Only on paper that is there already, so the black ends at the torn edge.
+        painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceAtop)
+        painter.fillRect(self.rect(), QColor("#050506"))
+        middle = self.width() / 2
+        # The lock: shackle, body, and his eyes where the keyhole would be
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.setPen(QPen(QColor(FADED), 11, Qt.PenStyle.SolidLine, Qt.PenCapStyle.FlatCap))
+        shackle = QPainterPath(QPointF(middle - 29, 110))
+        shackle.lineTo(middle - 29, 83)
+        shackle.arcTo(QRectF(middle - 29, 54, 58, 58), 180, -180)
+        shackle.lineTo(middle + 29, 110)
+        painter.drawPath(shackle)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor(LIME))
+        painter.drawRoundedRect(QRectF(middle - 47, 106, 94, 74), 9, 9)
+        painter.setBrush(QColor("#050506"))
+        painter.drawRoundedRect(QRectF(middle - 32, 128, 64, 30), 6, 6)
+        for side in (-1, 1):
+            painter.setBrush(QColor("#FFFBE8"))
+            draw_eye(painter, QPointF(middle + side * 14, 143), 7.5, 4.5, side)
+
+        flags = Qt.AlignmentFlag.AlignHCenter | Qt.TextFlag.TextWordWrap
+        wide = QRectF(24, 0, self.width() - 48, 60)
+        painter.setFont(poster_font(30))
+        painter.setPen(QColor(LIME))
+        painter.drawText(wide.translated(0, 194), flags, "LOCKED OUT")
+        words = QFont(body_family())
+        words.setPixelSize(16)
+        painter.setFont(words)
+        painter.setPen(QColor(CREAM))
+        painter.drawText(wide.translated(0, 240), flags, f"You have been locked from entering the Brokerman's shop for {how_long(self.whole)}.")
+        painter.setFont(poster_font(18))
+        painter.setPen(QColor(DANGER))
+        painter.drawText(wide.translated(0, 294), flags, f"{how_long(self.left)} left")
+        words.setPixelSize(14)
+        painter.setFont(words)
+        painter.setPen(QColor(FADED))
+        painter.drawText(wide.translated(0, 326), flags, f'You said "{self.said}".' if self.said else "You know what you said.")
+        painter.end()
+
+
 class Tab(PaperButton):
     """What stays on screen while you play: a scrap of paper with two eyes looking out of it."""
 

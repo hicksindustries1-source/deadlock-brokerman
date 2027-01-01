@@ -17,6 +17,7 @@ import zlib
 from pathlib import Path
 
 import broker_sound
+from broker_deals import COSTLY_FROM, FRIEND_TO, SHUT_FROM
 import broker_style as style
 import broker_switches
 from live_api import MATCH_PHASES, find_deadlock_window, get_steam_match_history, write_json
@@ -27,10 +28,10 @@ _core = importlib.import_module(f"{_QT}.QtCore")
 _gui = importlib.import_module(f"{_QT}.QtGui")
 _widgets = importlib.import_module(f"{_QT}.QtWidgets")
 Qt, QEvent, QObject, QRect, QTimer = _core.Qt, _core.QEvent, _core.QObject, _core.QRect, _core.QTimer
-QPointF, QVariantAnimation = _core.QPointF, _core.QVariantAnimation
+QPointF, QRectF, QVariantAnimation = _core.QPointF, _core.QRectF, _core.QVariantAnimation
 pyqtSignal = getattr(_core, "pyqtSignal", None) or _core.Signal
 QColor, QFont, QLinearGradient, QPainter = _gui.QColor, _gui.QFont, _gui.QLinearGradient, _gui.QPainter
-QPixmap, QRadialGradient = _gui.QPixmap, _gui.QRadialGradient
+QPainterPath, QPixmap, QRadialGradient = _gui.QPainterPath, _gui.QPixmap, _gui.QRadialGradient
 QLabel, QWidget = _widgets.QLabel, _widgets.QWidget
 
 LORE_FILE = Path(__file__).resolve().parent / "broker_lore.json"
@@ -50,7 +51,7 @@ CHAT_GAP_S = 60           # between two chatty cards outside a match
 HERO_SETTLE_MS = 1500     # so flicking through heroes does not set him off
 RESULT_WAITS_S = (20, 40, 60, 120)  # the public API lists a match a while after it ends
 
-HEAT_COLORS = (QColor("#FFF8DC"), QColor(style.LIME), QColor("#FFA63D"), QColor(style.DANGER))
+HEAT_COLORS = (QColor("#FFF8DC"), QColor(style.LIME), QColor("#F2E14C"), QColor("#FFC23D"), QColor("#FF9A3D"), QColor("#FF6E3D"), QColor(style.DANGER))
 
 
 # Deadlock slows itself to about 40 frames a second while another window has the keyboard. So he gives it back
@@ -58,7 +59,7 @@ HEAT_COLORS = (QColor("#FFF8DC"), QColor(style.LIME), QColor("#FFA63D"), QColor(
 FRONT_MS = 300
 TYPING_S, CHATTING_S = 15, 8   # half a line still in the box, and just after you sent one between matches
 # What he thinks of you: sales count once, dirt you bought twice, a wasted note costs a little, visits add up slowly.
-WARM_FROM, COLD_BELOW = 10, -4
+LAMP_GAP = 13
 REACTS_MS = 3500     # wide eyes after a good trade, a glare after a bad one
 MOOD_WORDS = {
     style.Mood.WARM: "You two are on good terms", style.Mood.NORMAL: "Business as usual",
@@ -214,13 +215,13 @@ class Entrance(QWidget):
 
 
 class StashBar(QWidget):
-    """Souls that count up or down, and Heat as three lamps."""
+    """Souls that count up or down, a heart for what is between you two, and Heat as six lamps."""
 
     def __init__(self, souls: int, heat: int):
         super().__init__()
         self.setFixedHeight(26)
-        self.setToolTip("Intel earns Souls and cools the Heat. Deals warm it up. At 3 the shutter's down.")
-        self.souls, self.heat = souls, heat
+        self.setToolTip("Intel earns Souls and cools the Heat. Rude words and deals warm it up. At 6 he locks the door.")
+        self.souls, self.heat, self.bond = souls, heat, 3
         self._from, self._shown, self._left = souls, souls, 0.0
         self.anim = QVariantAnimation(self)
         self.anim.setDuration(COUNT_MS)
@@ -257,22 +258,42 @@ class StashBar(QWidget):
             place = self.rect().adjusted(painter.fontMetrics().horizontalAdvance(text) + 10, 0, 0, 0)
             painter.drawText(place, middle, f"{change:+d}")
 
-        right = self.width() - 8
+        right, lamps = self.width() - 8, len(HEAT_COLORS) - 1
         painter.setPen(Qt.PenStyle.NoPen)
-        for i in range(3):
-            lit = 3 - i <= self.heat
-            spot = QPointF(right - i * 16, self.height() / 2)
+        self._paint_heart(painter, right - lamps * LAMP_GAP - 52)
+        for i in range(lamps):
+            lit = lamps - i <= self.heat
+            spot = QPointF(right - i * LAMP_GAP, self.height() / 2)
             if lit:
                 halo = QColor(HEAT_COLORS[self.heat])
                 halo.setAlpha(int(50 + 120 * self._left))
                 painter.setBrush(halo)
-                painter.drawEllipse(spot, 7 + 2 * self._left, 7 + 2 * self._left)
+                painter.drawEllipse(spot, 6 + 2 * self._left, 6 + 2 * self._left)
             painter.setBrush(HEAT_COLORS[self.heat] if lit else QColor(58, 62, 74))
-            painter.drawEllipse(spot, 4.5, 4.5)
+            painter.drawEllipse(spot, 4, 4)
         painter.setFont(style.poster_font(13))
         painter.setPen(QColor(style.FADED))
-        painter.drawText(self.rect().adjusted(0, 0, -54, 0), middle | Qt.AlignmentFlag.AlignRight, "HEAT")
+        painter.drawText(self.rect().adjusted(0, 0, -(lamps * LAMP_GAP + 6), 0), middle | Qt.AlignmentFlag.AlignRight, "HEAT")
         painter.end()
+
+    def set_bond(self, level: int):
+        if level != self.bond:
+            self.bond = level
+            self.update()
+
+    def _paint_heart(self, painter: QPainter, x: float):
+        """It fills up from the bottom, a quarter for each step you two are closer."""
+        y, w = self.height() / 2 - 6, 14.0
+        heart = QPainterPath(QPointF(x + w / 2, y + 13))
+        heart.cubicTo(x - 3, y + 6, x, y - 2, x + w / 2, y + 3.5)
+        heart.cubicTo(x + w, y - 2, x + w + 3, y + 6, x + w / 2, y + 13)
+        painter.setBrush(QColor(104, 110, 126))
+        painter.drawPath(heart)
+        painter.save()
+        painter.setClipRect(QRectF(x - 2, y + 13 * (1 - self.bond / 4), w + 4, 14))
+        painter.setBrush(QColor(style.DANGER) if self.bond == 1 else QColor("#E8607A"))
+        painter.drawPath(heart)
+        painter.restore()
 
 
 class Shop(QObject):
@@ -355,6 +376,8 @@ class Shop(QObject):
         plain_insight, plain_toggle = toast.show_insight, card.toggle_card
 
         def show_insight(title, message, *args, **kwargs):
+            if not toast.may_say(title, message):
+                return
             if title == "THE BROKER" and self.in_match():
                 title = random.choice([self._call(), self.lines.pick("titles", max_words=3)]) or title
             plain_insight(title, message, *args, **kwargs)
@@ -363,7 +386,7 @@ class Shop(QObject):
 
         def toggle_card(facts):
             stage = card.next_stage(facts)
-            if stage == "quick":
+            if stage == "quick" and self.overlay.back_room.mood() not in ("customer", "enemy"):
                 facts = {**facts, "aside": self._aside_on_card(facts)}
             plain_toggle(self._with_opener(facts) if stage == "full" else facts)
             if card.isVisible():
@@ -459,11 +482,12 @@ class Shop(QObject):
 
     @staticmethod
     def _heat_of(stash: dict) -> int:
-        return max(0, min(3, int(stash.get("heat", 0))))
+        return max(0, min(len(HEAT_COLORS) - 1, int(stash.get("heat", 0))))
 
     def _set_heat(self, stash: dict):
         heat = self._heat_of(stash)
         self.stash_bar.set_values(int(stash.get("souls", 0)), heat)
+        self.stash_bar.set_bond(self.overlay.back_room.bond_level())
         for face in self.faces:
             face.heat = heat
             face.update()
@@ -496,13 +520,12 @@ class Shop(QObject):
     def _standing(self, stash: dict) -> str:
         """Heat first, because he does. Without Heat it is what you two have done together."""
         heat = self._heat_of(stash)
-        if heat >= 2:
-            return style.Mood.ANGRY if heat >= 3 else style.Mood.WARY
-        count = lambda key: float(stash.get(key, 0) or 0)
-        trust = count("intel_sold") + 2 * count("tips_bought") - count("strikes") / 2 + min(self.memory["visits"], 60) / 6
-        if trust < COLD_BELOW:
+        if heat >= COSTLY_FROM:
+            return style.Mood.ANGRY if heat >= SHUT_FROM else style.Mood.WARY
+        level = self.overlay.back_room.bond_level()
+        if level == 1:
             return style.Mood.WARY
-        return style.Mood.WARM if trust >= WARM_FROM and heat == 0 else style.Mood.NORMAL
+        return style.Mood.WARM if level >= 3 and heat <= FRIEND_TO else style.Mood.NORMAL
 
     @staticmethod
     def _reaction(before: dict, now: dict) -> str:
@@ -523,7 +546,7 @@ class Shop(QObject):
 
     def _chat(self, text: str, always: bool = False):
         """A card with some flavour. Outside matches only, and never over something else."""
-        if not text or self.in_match() or not broker_switches.on("small_talk"):
+        if not text or self.overlay.back_room.locked_for() or self.in_match() or not broker_switches.on("small_talk"):
             return
         self._set_mood(text)
         if self._is_talking() or (not always and time.monotonic() - self._last_chat < CHAT_GAP_S):

@@ -13,7 +13,7 @@ from pathlib import Path
 import agent
 import fight_calls
 from broker_habits import with_parts
-from broker_manners import Manners, weigh
+from broker_manners import Manners, is_slur, weigh
 from live_api import write_json
 
 DEALS_PATH = Path(__file__).resolve().parent / "broker_deals.json"
@@ -29,8 +29,25 @@ TAP_PAY = 100           # one tap of intel on a face
 RIFT_PAY = 100
 COOL_AFTER_S = 6 * 3600  # away this long and the street has forgotten you
 LOST_BET_S = 3600       # a bet older than this without a result is paid back
-# Heat follows how you treat him. Tips stay free whatever you call him.
-SLIGHTS = {"insult": 1, "steal": 1, "made_up": 1, "not_here": 1, "threat": 2, "cops": 2}
+# Heat follows how you treat him, and his tips follow the Heat.
+SLIGHTS = {"mild": 1, "insult": 1, "made_up": 1, "not_here": 1, "steal": 2, "threat": 2, "cops": 2, "abuse": 2, "slur": 3}
+UNFORGIVEN = ("abuse", "slur")  # not even a prince says that for free
+# How he sees you: a friend up to FRIEND_TO, then a regular, from COSTLY_FROM only a customer who pays more, from
+# SHUT_FROM an enemy: no deals, insults, and half of what he tells you is a lie. At agent.MAX_HEAT he locks the door.
+FRIEND_TO, COSTLY_FROM, SHUT_FROM = 1, 4, 5
+LIES_EVERY = 0.5
+DEALS_HEAT_TO = 4       # business alone never gets you thrown out
+LOCK_HOURS = (1, 3, 12, 24, 72)  # each lock within a week is a step longer. A slur starts two steps up
+LOCKS_REMEMBERED_S = 7 * 86400
+DEMO_LOCK_S = 30        # in the demo everyone should get to see the door open again
+HEAT_AFTER_LOCK = 2
+SPOKEN_COSTS_MOST = 2   # the microphone may have misheard
+# What there is between you two, 0 to 100 in four levels, and it never runs out. Nothing is lost by staying away.
+BOND_START, BOND_FLOOR = 50, 5
+BOND_FROM = (0, 20, 45, 75)
+BOND_NAMES = ("Bad blood", "On thin ice", "Good company", "Family")
+BOND_COSTS = {"mild": 1, "insult": 4, "made_up": 3, "not_here": 3, "steal": 4, "threat": 6, "cops": 6, "abuse": 8, "slur": 15}
+LOCK_COSTS_BOND, FAMILY_DISCOUNT = 10, 25
 PATIENCE = {"Apollo": 2, "Mina": 2, "Rat King": 1, "Lady Geist": 1, "Baba": 1, "Grey Talon": 1, "Seven": 1, "Vindicta": 1}  # lets this many pass
 HEAT_COOLS_S = 300      # behave this long and one lamp goes out
 SORRY_AGAIN_S = 90      # one apology at a time
@@ -156,6 +173,7 @@ _TAG_WORDS = (
 
 # Old news is still news: "Billy killed me last game". "Billy is dead" with nobody playing is not.
 _WHY_MAD = re.compile(r"\bwhy (?:are|r) (?:you|u) (?:\w+ )?(?:mad|angry|upset|rude|mean|cold|pissed|annoyed)\b|^(?:are|r) (?:you|u) (?:\w+ )?(?:mad|angry|upset|annoyed)\b|^what did i (?:do|say)\b|^what(?:'?s| is) (?:wrong|your problem)$|\bwhy (?:is|do i have|so much|the|did)\b.*\bheat\b|\bhow (?:do|can) i\b.*\b(?:heat|make it up)\b")
+_HOW_ARE_WE = re.compile(r"\bare we (?:good|cool|friends|ok|okay|square|fine)\b|\bwhere do we stand\b|\bhow are we\b|\bdo you (?:even )?(?:like|trust|hate) me\b|\bwhat do you think (?:of|about) me\b|\bour (?:relationship|friendship|bond)\b")
 _HAPPENS_NOW = re.compile(r"\b(?:dead|died|dying|missing|low|fed|roaming|rotating|ganking|pushing|respawning|alone|one shot|killed|kills|killing|smoked|solo'?d|ganked|got me|got (?:him|her|them))\b")
 _BACK_THEN = re.compile(r"\b(?:last|previous|yesterday|earlier|before|always|usually|often|every|never|sometimes|keeps?|tends?|when|if|after|can|will|would|games?|match(?:es)?|round|tonight|today|with|using|because|by)\b")
 
@@ -244,7 +262,8 @@ class BackRoom:
         self.manners, self.me = Manners(), ""  # me: the hero you play, he treats each one differently
         self.said = ""  # what kind of line he said last
         self.book = self._read_book()
-        self._grudge = ""  # what you said to earn it
+        self._grudge = self._last_kind = ""  # what you said to earn it, and what kind of thing it was
+        self._said_worst, self._bond_told = False, self.bond_level()
         self._slights, self._heat_seen, self._heat_since = 0, 0, time.monotonic()
         self._sorry_at = self._kind_at = self._left_at = -1e9
         self.new_match("")
@@ -274,7 +293,7 @@ class BackRoom:
         self._practice_stash = dict(stash)
 
     def _read_book(self) -> dict:
-        empty = {"rivals": {}, "bet": {}, "job": {}, "last_seen": 0.0}
+        empty = {"rivals": {}, "bet": {}, "job": {}, "last_seen": 0.0, "bond": BOND_START, "lock": {}, "locks": []}
         if self.practice:
             return empty
         try:
@@ -295,6 +314,13 @@ class BackRoom:
             hero: {t: n for t, n in counts.items() if isinstance(n, int) and not isinstance(n, bool)}
             for hero, counts in book["rivals"].items() if isinstance(counts, dict)
         }
+        is_number = lambda x: isinstance(x, (int, float)) and not isinstance(x, bool) and abs(x) < 1e12
+        book["bond"] = max(BOND_FLOOR, min(100, int(data["bond"]))) if is_number(data.get("bond")) else BOND_START
+        if not is_number(book["last_seen"]):
+            book["last_seen"] = 0.0
+        book["locks"] = [at for at in book["locks"] if is_number(at)][-20:]
+        if not (is_number(book["lock"].get("until")) and is_number(book["lock"].get("hours"))):
+            book["lock"] = {}
         bet, job = book["bet"], book["job"]
         if not (isinstance(bet.get("match_id"), str) and isinstance(bet.get("at"), (int, float))
                 and isinstance(bet.get("stake"), int)):
@@ -313,10 +339,15 @@ class BackRoom:
 
     def open_shop(self) -> dict:
         """Once per start. Long away means the Heat is gone."""
+        is_new = not self.book["last_seen"] and not self.practice
         away = time.time() - float(self.book["last_seen"] or 0)
-        cooled = self.book["last_seen"] and away > COOL_AFTER_S and self.heat() > 0
+        cooled = self.book["last_seen"] and away > COOL_AFTER_S and self.heat() > 0 and not self.locked_for()
+        if time.strftime("%x") != time.strftime("%x", time.localtime(max(0, min(self.book["last_seen"] or 0, time.time())))):
+            self.warm(2)  # you came back another day
         self.book["last_seen"] = time.time()
         self._save_book()
+        if is_new or self.heat() >= agent.MAX_HEAT and not self.book["lock"]:
+            cooled = True  # his book was deleted to start over
         return self._pay(heat=-agent.MAX_HEAT) if cooled else self.stash()
 
     def new_match(self, match_id: str):
@@ -334,13 +365,75 @@ class BackRoom:
         self.book["job"] = {}
         self.book["last_seen"] = time.time()
         self._left_at = time.monotonic()
+        self.warm(1)
+        return self.stash() if self.locked_for() else self._pay(heat=-1)
+
+    # --- What there is between you two ---
+
+    def warm(self, by: int):
+        self.book["bond"] = max(BOND_FLOOR, min(100, self.book["bond"] + by))
         self._save_book()
-        return self._pay(heat=-1)
+
+    def mood(self) -> str:
+        """"friend", "regular", "customer" or "enemy": how much he tells you, and how true it is."""
+        heat = self.heat()
+        return "enemy" if heat >= SHUT_FROM else "customer" if heat >= COSTLY_FROM else "friend" if heat <= FRIEND_TO else "regular"
+
+    def lie(self, kind: str) -> str:
+        """Bad advice for an enemy about half of the time, "" when he tells the truth. The facts stay as they are."""
+        return self.manners.on_temper(f"lie_{kind}") if self.mood() == "enemy" and random.random() < LIES_EVERY else ""
+
+    def bond_level(self) -> int:
+        """1 bad blood, 2 thin ice, 3 good company, 4 family."""
+        return sum(self.book["bond"] >= start for start in BOND_FROM)
+
+    def bond_news(self) -> str:
+        """What he says when you two just grew closer or further apart, "" otherwise."""
+        level, before = self.bond_level(), self._bond_told
+        self._bond_told = level
+        return self.manners.on_temper(f"bond{level}") if level != before else ""
+
+    # --- The lock on his door ---
+
+    def locked_for(self) -> float:
+        """Seconds until he lets you in again, 0 when the door is open. Survives a restart."""
+        lock = self.book["lock"]
+        if not lock:
+            return 0.0
+        left, whole = lock["until"] - time.time(), lock["hours"] * 3600
+        if left > whole:  # the PC's clock was put back: never longer than he said
+            lock["until"], left = time.time() + whole, whole
+        return max(0.0, left)
+
+    def _lock(self, kind: str, said: str, spoken: bool):
+        now = time.time()
+        self.book["locks"] = [at for at in self.book["locks"] if 0 <= now - at < LOCKS_REMEMBERED_S]
+        if spoken:
+            step = 0  # one hour at most for something he may have misheard, and it is not held against you
+        else:
+            step = len(self.book["locks"]) + (2 if self._said_worst else 0) + (self.bond_level() == 1) - (self.bond_level() == 4)
+            self.book["locks"].append(now)
+        hours = DEMO_LOCK_S / 3600 if self.practice else LOCK_HOURS[max(0, min(len(LOCK_HOURS) - 1, step))]
+        quote = said if said and len(said) <= 40 and kind not in UNFORGIVEN else ""
+        self.book["lock"] = {"until": now + hours * 3600, "hours": hours, "said": quote}
+        self.warm(-LOCK_COSTS_BOND)
+
+    def reopen(self) -> dict | None:
+        """The stash when the time was just up and the door is open again, else None."""
+        if not self.book["lock"] or self.locked_for():
+            return None
+        self.book["lock"], self._slights, self._said_worst, self._grudge = {}, 0, False, ""
+        self._save_book()
+        stash = self._pay(heat=HEAT_AFTER_LOCK - self.heat())
+        self._heat_since, self._heat_seen = time.monotonic(), self.heat()
+        return stash
 
     # --- His temper ---
 
     def cool_down(self) -> dict | None:
         """Called every few seconds. The stash when a lamp just went out by itself, else None."""
+        if self.locked_for():
+            return None
         heat, now = self.heat(), time.monotonic()
         if heat > self._heat_seen or not heat:
             self._heat_since = now
@@ -350,34 +443,60 @@ class BackRoom:
         self._heat_since, self._heat_seen, self._slights = now, heat - 1, 0
         return self._pay(heat=-1)
 
-    def take_offence(self, kind: str, name: str = "", said: str = "") -> tuple[str, dict, bool]:
+    def take_offence(self, kind: str, name: str = "", said: str = "", spoken: bool = False) -> tuple[str, dict, bool]:
         """
         You insulted, threatened, robbed or lied to him: (what he says, stash, did it cost you).
-        He lets a prince get away with more than the rest.
+        He lets a prince get away with more than the rest, and family with one more.
         """
         self._slights += 1
-        own = self.manners.line(self.me, "rude") if kind == "insult" and self._slights == 1 else ""
-        if self._slights <= PATIENCE.get(self.me, 0):
+        level, cost = self.bond_level(), SLIGHTS.get(kind, 1)
+        own = self.manners.line(self.me, "rude") if kind in ("mild", "insult") and self._slights == 1 else ""
+        spares = 0 if kind in UNFORGIVEN else PATIENCE.get(self.me, 0) + (level == 4)
+        if self._slights <= spares:
             told = name and self.manners.on_temper(kind, name)  # what was wrong with the story, at no charge
             return own or told or self.manners.on_temper("spared"), self.stash(), False
-        self._grudge = said
+        if kind == "mild" and self._slights == spares + 1 and level > 1 and self.heat() < COSTLY_FROM:
+            self.warm(-BOND_COSTS[kind])
+            return f"{own or self.manners.on_temper(kind)} That's a warning.", self.stash(), False
+        if kind in ("mild", "abuse") and kind == self._last_kind:
+            cost += 1  # he asked you to stop
+        if spoken:
+            cost = min(cost, SPOKEN_COSTS_MOST)
+        elif kind == "slur":
+            self._said_worst = True
+        self._last_kind = kind
+        self._grudge = "" if kind in UNFORGIVEN else said
         before = self.heat()
-        stash = self._pay(heat=SLIGHTS.get(kind, 1), strikes=1)
+        self.warm(-BOND_COSTS.get(kind, 3))
+        stash = self._pay(heat=cost, strikes=1)
         self._heat_since, self._heat_seen = time.monotonic(), self.heat()  # the clock starts over
         says = own or self.manners.on_temper(kind, name)
         after = ""
-        if self.heat() >= agent.MAX_HEAT:
-            after = "Shutter's down." if before < agent.MAX_HEAT else "Shutter stays down."
-        elif self.heat() > before:
-            after = f"Dirt's {self.price()} now." if self.price() > agent.DEAL_COST else "That's one."
+        heat = self.heat()
+        if heat >= agent.MAX_HEAT:
+            self._lock(kind, said, spoken)
+            return self.manners.on_temper("locked"), stash, True
+        if heat >= SHUT_FROM:
+            after = "Shutter's down. One more and I lock the door."
+        elif heat >= COSTLY_FROM:
+            after = f"Dirt's {self.price()} now." if before < COSTLY_FROM else "Careful now."
+        else:
+            after = ("That's one.", "That's two.", "That's three.")[heat - 1]
         return f"{says} {after}".strip(), stash, True
 
     def why_the_heat(self, text: str) -> str:
         """"Why are you mad?" He tells you, and how to fix it. "" without Heat, or when you asked something else."""
         if not self.heat() or not _WHY_MAD.search(" ".join(text.lower().split())):
             return ""
-        what = f'You said "{self._grudge}".' if self._grudge and len(self._grudge.split()) <= 8 else "You know what you said." if self._grudge else "Business brings heat."
+        what = "Business brings heat." if self._last_kind == "" else f'You said "{self._grudge}".' if self._grudge and len(self._grudge.split()) <= 8 else "You know what you said."
         return f"{what} Say sorry, or put Souls on the counter."
+
+    def where_we_stand(self, text: str) -> str:
+        """"Are we good?" """
+        if not _HOW_ARE_WE.search(" ".join(text.lower().split())):
+            return ""
+        mood = self.mood()
+        return self.manners.on_temper(f"bond_{mood}" if mood in ("customer", "enemy") else f"bond{self.bond_level()}")
 
     def make_up(self, kind: str) -> tuple[str, dict] | None:
         """You said sorry, something nice, or put Souls on the counter. None when there is nothing to make up for."""
@@ -392,15 +511,18 @@ class BackRoom:
             if now - self._sorry_at < SORRY_AGAIN_S:
                 return self.manners.on_temper("sorry_again"), stash
             self._sorry_at, stash = now, self._pay(heat=-1)
-        elif self.heat() >= agent.MAX_HEAT or now - self._kind_at < KIND_AGAIN_S:
+        elif self.heat() >= SHUT_FROM or now - self._kind_at < KIND_AGAIN_S:
             return None  # with the shutter down he wants an apology, not a compliment
         else:
             self._kind_at, stash = now, self._pay(heat=-1)
         self._slights, self._heat_since, self._heat_seen = 0, now, self.heat()
+        self.warm(3 if kind == "bribe" else 2)
         return self.manners.on_temper(kind), stash
 
     def weigh(self, text: str) -> str:
         """What a line does to his temper. "" when it is about a hero, and not about him."""
+        if is_slur(text):
+            return "slur"
         return "" if agent._parse_hero_names(text)[0] else weigh(text)
 
     def is_made_up(self, note: str, hero: str, playing: list[str] | None) -> str:
@@ -494,6 +616,8 @@ class BackRoom:
             counts = self.book["rivals"].setdefault(hero, {})
             counts[tag] = counts.get(tag, 0) + 1
             self._save_book()
+        if times == 1:
+            self.warm(1)
         stash = self._pay(TAP_PAY, -1, intel_sold=1) if times == 1 else self.stash()
         orders = answers_to(hero, me, owned, clock)
         data = fight_calls.DATA.get("heroes", {}).get(hero, {})
@@ -536,6 +660,7 @@ class BackRoom:
 
     def rift_result(self, number: int, won: bool) -> dict:
         self.last_rift = (number, "won" if won else "lost")
+        self.warm(1)
         return self._pay(RIFT_PAY, -1, intel_sold=1)
 
     # --- Talking to him ---
@@ -601,7 +726,10 @@ class BackRoom:
     # --- The counter ---
 
     def price(self) -> int:
-        return agent.DEAL_COST + (HEAT_SURCHARGE if self.heat() >= agent.MAX_HEAT - 1 else 0)
+        heat, level = self.heat(), self.bond_level()
+        if heat >= COSTLY_FROM or level == 1:
+            return agent.DEAL_COST + HEAT_SURCHARGE
+        return agent.DEAL_COST - (FAMILY_DISCOUNT if level == 4 else 0)
 
     def _dirt_pages(self, foe: str, me: str, owned, clock) -> list[tuple[str, list[str]]]:
         """(name of the page, its orders): facts from the same match data as the builds."""
@@ -634,7 +762,7 @@ class BackRoom:
 
     def offers(self, me: str, foes: list[str], owned, clock, in_match: bool, can_bet: bool) -> list[dict]:
         """What is on the counter right now: [{"key", "label", "open", "foe" or "item"}]."""
-        stash, price, shut = self.stash(), self.price(), self.heat() >= agent.MAX_HEAT
+        stash, price, shut = self.stash(), self.price(), self.heat() >= SHUT_FROM
         souls, out = int(stash.get("souls", 0)), []
         smooth = {"key": "smooth", "label": f"Smooth it over • {agent.DEAL_COST}", "open": souls >= agent.DEAL_COST}
         if not in_match:
@@ -649,7 +777,7 @@ class BackRoom:
         else:
             item = self._job_item(me, foes, owned)
             if item:
-                out.append({"key": "job", "label": f"Job: {item} • pays {JOB_PAY}", "open": True, "item": item})
+                out.append({"key": "job", "label": f"Job: {item} • pays {JOB_PAY}", "open": not shut, "item": item})
         if self.book["bet"]:
             out.append({"key": "bet", "label": f"Bet's on: {BET_WIN} if you win", "open": False})
         elif can_bet and clock is not None and clock < BET_CLOSES_S:
@@ -664,7 +792,7 @@ class BackRoom:
     def counter_line(self, in_match: bool) -> str:
         if not in_match:
             return "The good stuff comes out when the match starts."
-        if self.heat() >= agent.MAX_HEAT:
+        if self.heat() >= SHUT_FROM:
             return self.plain_line("shut")
         if int(self.stash().get("souls", 0)) < self.price():
             return self.plain_line("short")
@@ -674,14 +802,15 @@ class BackRoom:
         """Returns (title, orders, stash). Charges only when there is something to hand over."""
         stash, price = self.stash(), self.price()
         page = self.next_dirt(foe, me, owned, clock)
-        if self.heat() >= agent.MAX_HEAT:
+        if self.heat() >= SHUT_FROM:
             return "TOO MUCH HEAT", [self.say("shut")], stash
         if int(stash.get("souls", 0)) < price:
             return "SHORT ON SOULS", [self.say("short")], stash
         if page is None:
             return "THE BROKER", [f"That's all I've got on {foe}."], stash
         self.sold.setdefault(foe, []).append(page[0])
-        return f"Dirt on {foe}", page[1], self._pay(-price, 1, tips_bought=1)
+        self.warm(1)
+        return f"Dirt on {foe}", page[1], self._pay(-price, int(self.heat() < DEALS_HEAT_TO), tips_bought=1)
 
     def take_job(self, item: str, auto: bool = False) -> tuple[str, list[str]]:
         """auto: he gave it out himself, so the next one may replace it."""
@@ -696,7 +825,7 @@ class BackRoom:
         if not item or item not in items:
             return None
         self.book["job"] = {}
-        self._save_book()
+        self.warm(3)
         return item, self._pay(JOB_PAY, -1)
 
     def place_bet(self) -> tuple[str, list[str], dict]:

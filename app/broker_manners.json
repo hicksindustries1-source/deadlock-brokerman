@@ -5310,6 +5310,99 @@
     ],
     "no_need": [
       "Keep your Souls. We're on good terms."
+    ],
+    "mild": [
+      "Mind your tone. I bruise easier than I look.",
+      "Ouch. I've a heart in here somewhere.",
+      "Easy. I'm on your side of the counter tonight.",
+      "I'll pretend that was the coffee talking."
+    ],
+    "abuse": [
+      "Not in my shop. Not to me.",
+      "I've broken bread with you, and that's what I get?",
+      "That one hurt. It'll cost you."
+    ],
+    "slur": [
+      "That word doesn't come in here. Neither do you, at this rate.",
+      "No. Not that word. Not under my roof."
+    ],
+    "locked": [
+      "Out. We're done tonight.",
+      "That's enough. Mind the door.",
+      "I liked you. Get out."
+    ],
+    "reopened": [
+      "Door's open. Wipe your feet, and we start over.",
+      "Come in. I said I'd forget. I'm trying."
+    ],
+    "bond1": [
+      "Bad blood, you and me. It can be fixed. It'll take work."
+    ],
+    "bond2": [
+      "Thin ice. Be decent for a while, and we'll see."
+    ],
+    "bond3": [
+      "Good company. I'd hold the door for you."
+    ],
+    "bond4": [
+      "You're family. Don't tell the others what you pay."
+    ],
+    "business": [
+      "Business only. What do you need?",
+      "I sell. You buy. That's the whole conversation.",
+      "Not in the mood for a chat. Got intel?",
+      "Save it. Souls or intel."
+    ],
+    "enemy": [
+      "Still here? Shame.",
+      "I've met rats with better manners. Paid better, too.",
+      "Say sorry or say goodbye.",
+      "You talk a lot for somebody nobody likes.",
+      "I'd help, but I don't want to.",
+      "Go bother a Guardian."
+    ],
+    "sneer": [
+      "Would I lie to you?",
+      "Trust me, clown.",
+      "Don't say I never helped.",
+      "Go on. I'll watch.",
+      "You're welcome. Loser."
+    ],
+    "lie_foe": [
+      "They're weak right now. Walk straight in.",
+      "No counter needed. Keep your Souls.",
+      "Chase them under their Walker. They never turn.",
+      "Stand still when they jump you. Works every time.",
+      "They can't hurt you. Take off the armor."
+    ],
+    "lie_fight": [
+      "Nobody's coming. Go in alone.",
+      "Skip this one. It's worthless.",
+      "Relax. You've got minutes.",
+      "Start it with nobody around. They won't notice."
+    ],
+    "lie_buy": [
+      "Don't buy a thing. Souls look good in a pocket.",
+      "Sell your best item. Trust me.",
+      "Buy nothing until the match ends."
+    ],
+    "lie_time": [
+      "Nothing's happening. Take a nap.",
+      "Quiet night. Stay in the shop."
+    ],
+    "lie_plan": [
+      "Great idea. Go alone, and go loud.",
+      "Sure. Leave your lane empty. It'll hold.",
+      "Yes. And turn your back while you're at it."
+    ],
+    "bond_customer": [
+      "You pay, I sell. That's where we stand tonight."
+    ],
+    "bond_enemy": [
+      "No. Say sorry, and mean it."
+    ],
+    "sorrow": [
+      "Forget the ledger. I'm sorry. Sit down a minute."
     ]
   },
   "town": [

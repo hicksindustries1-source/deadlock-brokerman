@@ -5,6 +5,7 @@ Answers talk that is not a question for advice and not intel: "I fight for Ixia"
 evening". improvise() has an answer for anything else, off the top of his head, when the local model is not
 there. Pure lookups, so it is instant and works offline. A missing file means he says what he said before.
 """
+import hashlib
 import json
 import random
 import re
@@ -59,6 +60,7 @@ _TEMPER = tuple((kind, re.compile(words)) for kind, words in (
                r"^(?:your|you'?re|you are|ur|u r|u) (?:so |as good as |already )?(?:dead|a dead man|toast|finished)\b|^(?:die|drop dead)\b|\bkill yourself\b|\bkys\b|\bthis is a (?:robbery|stick ?up|raid)\b|\bhands up\b"),
     ("steal", r"\b(?:i'?m |i am |i |i'?ll |i will |gonna |just )(?:just )?(?:stole|steal(?:ing)?|robbed|robbing|swiped|swiping) (?:\w+ ){0,3}(?:you|your|here|this shop)\b|\bi(?:'?m| am) not (?:paying|gonna pay|going to pay)\b|\bi won'?t pay\b|\bgive me (?:all )?your (?:money|souls|stuff)\b"),
     ("insult", rf"\b(?:you(?:'?re| are| r)?|your|ur|u|u r){_ADDS} {_BAD}(?! (?:is|was|when|then|if)\b)|\bare you (?:an? |just |really |so )?(?:stupid|dumb|blind|deaf|idiot|moron|retarded)\b|"
+               r"\b(?:yo momma|your mom|your mama|deez nuts|ligma)\b|"
                rf"^(?:oh |well |what an? |{_ADDS[3:-2]} )*{_BAD}(?: broker(?:man)?)?$|\b{_BAD} (?:broker(?:man)?|shop|overlay|app|program|bot|machine|ai|advice|tips?)\b|"
                rf"\b(?:your|this) {_SHOP}(?: is| are|'s)?{_ADDS} (?:sucks?|stinks?|blows?|{_BAD})|"
                r"(?:^|\bi |\bwe |\band |\bbut |\bbecause )(?:really |still |do |fucking |fuckin |truly |just |so )*(?:hate|despise|loathe|can'?t stand|don'?t (?:like|trust|respect)) (?:you|u|ya|your|this (?:shop|place))\b|"
@@ -70,6 +72,15 @@ _TEMPER = tuple((kind, re.compile(words)) for kind, words in (
     ("kind", r"\byou(?:'?re| are)(?: (?:a|an|the|so|my|really|very|pretty|actually|such))* (?:best|great|awesome|amazing|good|cool|funny|nice|legend|genius|smart|brilliant|favou?rite|goat|friend|king|handsome|hilarious|perfect|kind|helpful)\b|"
              r"(?<!don't )(?<!dont )\b(?:love|like|trust|respect|appreciate|missed) (?:you|u|your \w+|this (?:shop|place))\b|\b(?:good|great|nice|solid) (?:job|work|tip|call|advice|shop|man|looking out)\b|\bthank(?:s| you)\b"),
 ))
+# How bad an insult is. Teasing gets a warning first, swearing at him costs double, and one kind of word costs most.
+_MILD = re.compile(r"\b(?:boring|lame|cringe|annoying|ugly|terrible|awful|horrible|creep\w*|losers?|clown|a? ?joke|useless|dumb|stupid|shut (?:up|your)|get lost|bite me|don'?t (?:like|trust|respect)|smell|stink|suck|sucks|better|nicer|cheaper|smarter|funnier|prefer|like)\b")
+_ABUSE = re.compile(r"\b(?:fuck\w*|fuk|motherfuck\w*|ass|assholes?|bitch|bastard|prick|dick\w*|pussy|cunt|shit\w*|scum\w*|suck my|kys|kill yourself)\b")
+_NEVER = frozenset((
+    "120f6e5b4ea3", "12e6274e4309", "158869a97379", "16ea09fc78ca", "22fc75e65a0e", "333f76180929",
+    "3b1e0d7c5dd4", "886d51e97ad7", "8f5083e3e5c7", "98b52c4b6b7d", "9915ba2d8222", "c3de533e9b7f",
+    "cc02032349c8", "e7b98c6aa5b9", "eef3bd091670", "f9d0d9b18ae9",
+))  # slurs, as hashes: nobody has to read them in here
+_LOOKS_LIKE = str.maketrans("013457@$!", "oieastasi")
 _QUESTION_START = re.compile(r"^(?:what|how|should|where|which|when|why|who|do|does|did|can|could|would|will|is|are|am|have|has|if)\b")
 
 # --- Is he asked for a place? ---
@@ -135,16 +146,25 @@ def is_feeling(text: str) -> bool:
     return bool(_FEELING.search(low)) and not _ASKS.search(low) and not _TACTICS.search(low)
 
 
+def is_slur(text: str) -> bool:
+    """A word that costs the most, whoever it is meant for."""
+    words = re.findall(r"[a-z]+", str(text).lower().translate(_LOOKS_LIKE))
+    return any(hashlib.sha256(w.encode()).hexdigest()[:12] in _NEVER for word in words for w in (word, word.removesuffix("s"), word.removesuffix("ed")))
+
+
 def weigh(text: str) -> str:
     """
-    What a line said to him does to his temper: "cops", "threat", "steal", "insult", "sorry", "bribe", "kind" or "".
+    What a line said to him does to his temper: "cops", "threat", "steal", "mild", "insult", "abuse", "slur", "sorry",
+    "bribe", "kind" or "".
     "My team are idiots", "you're not stupid" and "should I call the cops?" are none of these.
     """
     low = plain(text).replace("’", "'")
     asks = "?" in str(text) or bool(_QUESTION_START.search(low))
     for kind, words in _TEMPER:
         if words.search(low) and (not asks or kind == "insult" and re.search(r"\b(?:are you (?:an? |just |really |so )?(?:stupid|dumb|blind|deaf|idiot|moron)|you suck|fuck you|why (?:are|do) you|why is your)\b", low)):
-            return kind
+            if kind in ("insult", "threat") and _ABUSE.search(low):
+                return "abuse"
+            return "mild" if kind == "insult" and _MILD.search(low) and not re.search(r"\bhate\b", low) else kind
     return ""
 
 
