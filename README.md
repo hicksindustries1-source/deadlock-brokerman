@@ -21,7 +21,7 @@ run_brokerman.bat
 
 - **Deadlock's game log** (needed): `-condebug` in the game's Steam launch options.
 - **Pictures** (needed): download by themselves.
-- **His own words** (optional): a small language model that runs on your PC, about 2 GB, fetched after you say yes. No account, nothing goes online. If you already have Ollama with `llama3.2:3b`, he uses that copy. It runs on the processor and leaves the graphics card to the game. It takes about 2.3 GB of memory, also during a match, and doesn't start with less than 3 GB free. His calls and timers never wait for it. To keep it out of matches, switch off "Own replies in a match" in House rules. Without it he keeps to written lines.
+- **His own words** (optional): a small language model that runs on your PC, about 2 GB, fetched after you say yes. No account, nothing goes online. If you already have Ollama with `llama3.2:3b`, he uses that copy. It runs on the processor and leaves the graphics card to the game. During a match it uses at most two processor threads. It takes about 2.3 GB of memory, also during a match, and doesn't start with less than 3 GB free. His calls and timers never wait for it. To keep it out of matches, switch off "Own replies in a match" in House rules. Without it he keeps to written lines.
 - **Talking to him** (optional): about 85 MB, then a microphone test. The speech model comes from this repository's `speech-model` branch, so that download works for others once the repository is public.
 
 `run_brokerman.bat --setup` opens the window again. Play in borderless windowed. `run_brokerman_demo.bat` shows a saved example match, without the game.
@@ -33,6 +33,7 @@ Players don't need any of this: `py -3.12 packaging/build_zip.py . out` builds o
 - **Your lane:** one order for each enemy, then the full play with counters, build and ability order.
 - **Big fights:** how to take the Rift, Urn or Mid-Boss with these two teams.
 - **Your builds:** he reads your recent games on the hero and names the next buy in your usual order, or a counter when strong players clearly buy one against this team.
+- **His clock:** he reads the match clock on your screen, so his calls wait through a pause.
 - **What you're doing:** tell him "going to farm", "pushing yellow" or "I'm low" and he gives you an order at once.
 - **Anything else:** ask him whatever you like, not only about the match. Try "what's the word in New York". His gossip retells headlines from the game's own newspaper.
 - **Straight questions:** ask if he records you, what he sees on your screen, or whether you can get banned. He gives the same plain answer at every Heat below 6. After bad news from real life he stays kind for a while, even when he was angry.

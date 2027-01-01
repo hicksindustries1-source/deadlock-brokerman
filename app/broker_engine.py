@@ -42,6 +42,9 @@ MODEL_SHA256 = "91651317fc958f8e6b4f1414cd71e2529ad335b4a6af9c3add2f5f09c822fba0
 # that memory loses frames for good. So he thinks on the processor, and the card stays with the game.
 USE_CARD = False
 MOST_THREADS = 6        # more hardly helps, the memory is the slow part
+# In a match: with every core taken, a recorded match fell from 190 to 98 frames while he thought. A core the game waits
+# for holds up the whole picture, and a low priority does not change that. Two threads answered just as fast on a test PC.
+MATCH_THREADS = 2
 FREE_NEEDED = 3 * 2**30 # with less memory free than this he keeps to his written lines: the game would be pushed out to disk
 KEEP_PROMPTS_MB = 128   # what he has read before, so the next answer starts sooner. The server's own limit is 8 GB
 START_S = 60            # a slow disk needs a while for 2 GB
@@ -85,7 +88,7 @@ def missing() -> list[str]:
 
 
 def threads() -> int:
-    """For the words: fewer than the processor's real cores, the game needs the rest. Reading takes them all for a moment."""
+    """Fewer than the processor's real cores, the game needs the rest."""
     return max(2, min(MOST_THREADS, (os.cpu_count() or 4) // 2 - 1))
 
 
@@ -141,11 +144,23 @@ class Engine:
         self._drops = 0                     # counts drop(): older questions are not wanted any more
         self._stops = 0                     # counts stop(): a start that was called off gives up
         self._used = 0.0
+        self._match = False                 # a match is on, so he takes less of the processor
         self._no_card = False               # the graphics card let it down once
         self._watch: threading.Timer | None = None
 
     def running(self) -> bool:
         return self._server is not None and self._server.poll() is None and bool(self._port)
+
+    def make_room(self, match: bool) -> bool:
+        """
+        A match begins or ends. The server cannot change its threads while it runs, so it stops here and the next
+        start takes the right number. True when it was running and did stop.
+        """
+        changed, self._match = match != self._match, match
+        if not changed or threads() == MATCH_THREADS or not self.running():
+            return False
+        self.stop()
+        return True
 
     def start(self, wait: float = START_S) -> bool:
         """Blocks until it can answer. False when a piece is missing, it does not start, or stop() was called meanwhile."""
@@ -180,7 +195,7 @@ class Engine:
         try:
             server = subprocess.Popen(
                 [str(program), "-m", str(model), "--host", "127.0.0.1", "--port", str(port), "-c", "2048", "-np", "1",
-                 "-t", str(threads()), "-tb", str(max(threads(), (os.cpu_count() or 4) // 2)), "--cache-ram", str(KEEP_PROMPTS_MB),
+                 "-t", str(MATCH_THREADS if self._match else threads()), "-tb", str(MATCH_THREADS if self._match else threads()), "--cache-ram", str(KEEP_PROMPTS_MB),
                  # Read into memory once. Mapped, the file stays there next to the rearranged copy the processor works with.
                  "--load-mode", "none",
                  "--no-webui", "--reasoning", "off", "--log-disable", *(("--device", "none") if no_card else ())],

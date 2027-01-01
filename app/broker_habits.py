@@ -328,6 +328,13 @@ class BuyAdvisor:
         if advice.get("item"):
             self._told[advice["item"]] = self._told.get(advice["item"], 0) + 1
 
+    def has_told(self, item: str) -> bool:
+        return item in self._told
+
+    def pass_on(self, item: str):
+        """You said no to it: he names something else for the rest of the match."""
+        self._told[item] = MAX_TIMES_TOLD
+
 
 STAY_LINES = ("Stick to it.", "Stay on it.", "Same as always.", "No need to change.")
 
