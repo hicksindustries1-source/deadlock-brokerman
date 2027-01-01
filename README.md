@@ -40,9 +40,28 @@ Players don't need any of this: `py -3.12 packaging/build_zip.py . out` builds o
 - **Seasons:** snow and lights in winter, blossoms in spring, a block party in summer, falling leaves in autumn. It follows your PC's date and time zone. The Season button in House rules picks one or turns it off. Nothing falls during a match.
 - **His eyes:** they show where you stand with him. Heat makes him suspicious, then angry. Good intel warms him up.
 - **He boops.** One soft bubble sound per word when he speaks, a rising one when you get paid, a falling one when you take a strike. In a match it is a single short boop. The slider "His boops" in House rules sets the volume, and all the way left turns it off. The sound is made in code; no game audio is used.
-- **Heat moves with how you treat him.** Insults, threats, talk of cops and made-up intel turn it up. An apology, a kind word, good intel, 100 Souls ("smooth it over") or five quiet minutes cool it down. At Heat 2 dirt costs more, at Heat 3 he closes the shutter on deals. Tips stay free at any Heat. Apollo, Mina and a few others get away with more.
+- **Heat moves with how you treat him.** Be rude and he gets short, then hostile, and at Heat 6 he locks you out. See [His temper](#his-temper).
 - **He knows places.** Ask him for a coffee shop, a bar or a bed in New York and he names one. The places are made up for this app and are not in the game.
 - **House rules:** switches for everything he does by himself, also for the moving paper and eyes.
+
+## His temper
+
+Heat runs from 0 to 6, and it changes the Brokerman himself.
+
+| Heat | How he sees you | What you get |
+| --- | --- | --- |
+| 0 to 1 | Best friend | Full, honest advice, and a second trick when you report an enemy |
+| 2 to 3 | Regular | Honest advice, a little shorter |
+| 4 | Customer | The order and nothing else, higher prices, no tips on enemies unless you ask |
+| 5 | Enemy | No deals, insults, and about half of his advice is a lie. The card says HOSTILE |
+| 6 | Locked out | Nothing works until the time is over |
+
+- Teasing gets a warning, then 1 to 2 Heat. Insults add 1. Threats, theft and swearing at him add 2 to 3. Slurs add 3.
+- The lock lasts 1 hour, then 3, 12, 24 and 72 hours for each new lock within a week. Slurs start two steps up. A line he only heard through the microphone never locks for more than 1 hour.
+- To cool him down, say sorry, sell him good intel, put Souls on the counter, finish a match, or behave for five minutes.
+- The heart next to the Heat is what there is between you two: bad blood, thin ice, good company, family. It outlives the Heat and never reaches zero.
+- In the demo the lock lasts 30 seconds.
+- Locked out by accident? Close the app and delete `app\broker_deals.json`. That also resets your bond, his memory of your rivals and any open bet.
 
 ## Keys
 

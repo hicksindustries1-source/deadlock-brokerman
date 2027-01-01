@@ -79,8 +79,11 @@
   "heat": [
     "Street's cool. We can talk.",
     "One badge on the corner. Keep it down.",
+    "Two badges now. They're looking this way.",
+    "A patrol car. Prices just went up.",
     "Two patrol cars. Make it good or walk.",
-    "Shutter's down. Bring me real intel and I'll open up."
+    "Shutter's down. One more and I lock the door.",
+    "Door's locked."
   ],
   "talk": {
     "about": "What he answers when you type to him. He picks one line from each list.",

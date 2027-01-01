@@ -38,7 +38,8 @@ from broker_auto import AutoPilot
 from broker_habits import BuyAdvisor, Habits, PurchaseWatch, reason, speak
 from broker_manners import is_about_the_match, is_feeling
 from broker_mind import LOAD_S, STILL_THINKING, THINKING, ItemJudge, Tongue, is_chat, is_lore
-from broker_deals import JOB_PAY, SLIGHTS, LOST_BET_S, RIFT_PAY, TAGS, ANYTIME, BackRoom, answers_to, item_price, plan_from, read_tag
+from agent import MAX_HEAT
+from broker_deals import BOND_NAMES, JOB_PAY, SHUT_FROM, SLIGHTS, LOST_BET_S, RIFT_PAY, TAGS, ANYTIME, BackRoom, answers_to, item_price, plan_from, read_tag
 from agent import (
     GAME_DATA,
     MAP_SUBJECT,
@@ -172,6 +173,14 @@ MATCH_CALLS = [
     (1740, "THE BROKER",  "Urn and buffs in one minute."),
     (2040, "THE BROKER",  "Urn and buffs in one minute."),
 ]
+FRIENDLY = re.compile(
+    r"\b(?:welcome|my (?:star|dear|friend|sweet|love)|dear|darling|friend|pal|pleasure|glad|happy|delighted|highness|majesty|enjoy|thank\w*"
+    r"|what brings you|take care|good (?:to see|evening|luck)|always|help you|sorry)\b", re.IGNORECASE)
+REAL_SORROW = re.compile(
+    r"\b(?:my|our) (?:\w+ )?(?:dog|cat|pet|mom|mum|mother|dad|father|parents?|brother|sister|son|daughter|baby|wife|husband|girlfriend|boyfriend"
+    r"|friend|grand\w+|uncle|aunt|cousin)\b.*\b(?:died|dead|dying|passed|sick|ill|cancer|hospital|left me|gone)\b"
+    r"|\b(?:funeral|cancer|broke up with me|got dumped|lost my job|got fired|i'?m (?:so |really |very )?(?:sad|lonely|depressed|scared))\b", re.IGNORECASE)
+TIMER_LINES = {line for _, _, line in MATCH_CALLS if line}
 SHOP_DOOR = "DeadlockBrokermanOverlay"  # name one running copy answers to
 
 SHOP_ITEM_PATTERN = re.compile(
@@ -279,6 +288,7 @@ class LoreToast(QWidget):
         self._shown_at = 0.0
         self._aside = ""  # for the next card only
         self._said = ()
+        self.is_shut = False  # his shop is locked: not one word until the time is over
 
         self.setWindowFlags(
             _WindowType.FramelessWindowHint
@@ -336,12 +346,19 @@ class LoreToast(QWidget):
         self.hide_timer.setSingleShot(True)
         self.hide_timer.timeout.connect(self.fade_out)
 
+    def may_say(self, title: str, message: str) -> bool:
+        """Behind a locked door he only says that it is locked. Help for somebody in real trouble always gets out."""
+        return not self.is_shut or title in ("LOCKED OUT", "OPEN AGAIN") or message == IN_TROUBLE_SAYS
+
     def show_orders(self, title: str, orders: list[str], aside: str = ""):
         """A fight call: one or two short orders, one per line, in larger type."""
         self._aside = aside
         self.show_insight(title, orders[0], FIGHT_CALL_MS, orders[1:])
 
     def show_insight(self, title: str, message: str, duration_ms: int = 6000, more_lines: list[str] | None = None):
+        if not self.may_say(title, message):
+            self._aside = ""
+            return
         clean = " ".join(str(message).replace("\n", " ").split())
         words = clean.split()
         short_msg = " ".join(words[:TOAST_MAX_WORDS]) + ("..." if len(words) > TOAST_MAX_WORDS else "")
@@ -558,7 +575,7 @@ class MatchupCard(QWidget):
             )
         if rows and card.get("aside"):  # his remark, small, always under the tips
             rows.append(
-                f'<p style="margin:5px 2px 0 2px; font-size:13px; color:{style.FADED};">'
+                f'<p style="margin:5px 2px 0 2px; font-size:13px; color:{style.DANGER if card.get("hostile") else style.FADED};">'
                 f'{html.escape(card["aside"])}</p>'
             )
         return "".join(rows) or '<p style="margin:0; font-size:17px;">Pick a hero. Then ask me.</p>'
@@ -790,6 +807,7 @@ class BrokermanOverlay(QWidget):
         self.tongue = Tongue()          # his own words, when the local model is there
         self._thinking: tuple = ()      # (which question, what you said, his written line for it)
         self._told_why = False          # he has said once why he is on written lines
+        self._talked_as = "friend"  # his mood when you last talked
         self._still_timer = QTimer(self)
         self._still_timer.setSingleShot(True)
         self._still_timer.timeout.connect(self._still_thinking)
@@ -837,6 +855,7 @@ class BrokermanOverlay(QWidget):
         self._turn_timer.setSingleShot(True)
         self._turn_timer.timeout.connect(self._take_turn)
         self._hush_until = 0.0
+        self._was_spoken = False
         self._heard_next = ""  # said while he was still paying for the last one
         self._seen_since = 0.0      # when this match's enemies were first known
 
@@ -876,6 +895,7 @@ class BrokermanOverlay(QWidget):
         close_btn.setFixedSize(24, 24)
         close_btn.setToolTip("Step back")
         close_btn.clicked.connect(self.toggle)
+        self._way_out = [close_btn]  # stays on top of the lock
 
         quit_btn = QPushButton("✕")
         quit_btn.setFixedSize(24, 24)
@@ -886,6 +906,7 @@ class BrokermanOverlay(QWidget):
                 QPushButton:hover {{ color: {style.DANGER}; }}
             """)
         quit_btn.clicked.connect(QApplication.quit)
+        self._way_out.append(quit_btn)
 
         header.setSpacing(10)
         header.addWidget(self.header_pic)
@@ -896,8 +917,8 @@ class BrokermanOverlay(QWidget):
 
         # Stash / Heat / Ledger status
         stash = self.back_room.open_shop()
-        heat = min(3, stash.get("heat", 0))
-        self.steam_label = QLabel(f"Stash: {stash.get('souls', 0)} Souls | Heat {heat}/3")
+        heat = min(MAX_HEAT, stash.get("heat", 0))
+        self.steam_label = QLabel(f"Stash: {stash.get('souls', 0)} Souls | Heat {heat}/{MAX_HEAT}")
         self.steam_label.setWordWrap(True)
         self.steam_label.setStyleSheet(style.text_css(13, style.FADED))
 
@@ -1048,6 +1069,11 @@ class BrokermanOverlay(QWidget):
         talk.addWidget(log_btn, 0)
         p_layout.addLayout(talk)
 
+        self.lock_screen = style.LockScreen(self.panel)
+        self._lock_timer = QTimer(self)
+        self._lock_timer.timeout.connect(self._watch_lock)
+        self._tag = "DEMO MATCH" if demo else ""
+
         self.root_layout.addWidget(self.pill_btn)
         self.root_layout.addWidget(self.panel)
         self.panel.hide()
@@ -1068,6 +1094,7 @@ class BrokermanOverlay(QWidget):
         self._cool_timer.timeout.connect(self._cool_down)
         self._cool_timer.start(COOL_LOOK_MS)
 
+        self._watch_lock()  # he may have locked you out before the last restart
         self.position_corner()
         self.refresh_steam_async()
 
@@ -1131,6 +1158,9 @@ class BrokermanOverlay(QWidget):
         advice = self._next_buy()
         card["next_buy"] = (advice.get("item", ""), advice.get("cost", 0))
         card["notes"] = {name: self.back_room.note_on(name) for name in foes}
+        if self.back_room.mood() == "enemy":  # one page, one line each, and maybe a lie
+            card["quick"] = [(name, self.back_room.lie("foe") or order) for name, order in card["quick"]]
+            card.update(hostile=True, hero="", enemies=[], next_buy=("", 0), aside=f"He's hostile. {self.back_room.manners.on_temper('sneer')}")
         return card
 
     def pick_foe(self, name: str):
@@ -1172,6 +1202,7 @@ class BrokermanOverlay(QWidget):
         else:
             self._rules_timer.stop()
             self.match_label.setVisible(bool(self.match_label.text()) and not self._is_counter_full())
+        self.status_label.setVisible(bool(self.status_label.text()) and not self._is_counter_full())
         for part in (self.note_input, self.log_btn, getattr(getattr(self, "lore", None), "stash_bar", None)):
             if part is not None:
                 part.setVisible(not ruling)
@@ -1379,8 +1410,9 @@ class BrokermanOverlay(QWidget):
         if self.status_label.text() == message:
             return
         self.status_label.setText(message)
-        self.status_label.setVisible(bool(message))
-        self.pill_btn.setText(f"BROKERMAN • {tag}" if tag else "BROKERMAN")
+        self.status_label.setVisible(bool(message) and not self._is_counter_full())
+        self._tag = tag
+        self._name_tab()
         self._hold_corner()
 
     def start_item_scanner_poller(self):
@@ -1604,6 +1636,56 @@ class BrokermanOverlay(QWidget):
             pass  # never moved
         self._hold_corner()
 
+    # --- Locked out ---
+
+    def _is_locked(self) -> bool:
+        return self.back_room.locked_for() > 0
+
+    def _name_tab(self):
+        tag = "LOCKED" if self._is_locked() else "HOSTILE" if self.back_room.mood() == "enemy" else self._tag
+        self.pill_btn.setText(f"BROKERMAN • {tag}" if tag else "BROKERMAN")
+
+    def _watch_lock(self):
+        """
+        Once a second while the door is locked. Nothing works until the time is over: no calls, no cards,
+        no talk. The match is still followed in silence, so he is right again the moment he opens.
+        """
+        room, was_locked = self.back_room, self._lock_timer.isActive()
+        left, lock = room.locked_for(), room.book["lock"]
+        if left:
+            self.lock_screen.show_time(lock["hours"] * 3600, left, lock.get("said", ""))
+        if bool(left) == was_locked:
+            return
+        for part in (self.asks, self.counter, self.rules, self.street, self.taps_row, self.rift_row, self.note_input, self.log_btn):
+            part.setEnabled(not left)
+        self.lock_screen.setVisible(bool(left))
+        self.toast.is_shut = bool(left)
+        if left:
+            self._lock_timer.start(1000)
+            self._stop_thinking()
+            self.note_input.clear()
+            self.close_counter()
+            self.matchup_card.dismiss()
+            self.strip.stop()
+            self.lock_screen.raise_()
+            for button in self._way_out:
+                button.raise_()
+        else:
+            self._lock_timer.stop()
+            stash = room.reopen()
+            if stash:
+                self._stash_changed(stash)
+                if not (self._teams and self.toast.isVisible()):
+                    self.toast.show_insight("OPEN AGAIN", room.manners.on_temper("reopened"))
+        self._name_tab()
+        self._hold_corner()
+
+    def _say_locked(self) -> bool:
+        """True when the door is locked, and he has told you for how long."""
+        if self._is_locked():
+            self.toast.show_insight("LOCKED OUT", f"Closed to you. {style.how_long(self.back_room.locked_for())} left.")
+        return self._is_locked()
+
     def _hold_corner(self):
         """Resizes around the top-right corner, so a dragged overlay stays where it was put, on screen."""
         if self.is_expanded:
@@ -1612,6 +1694,9 @@ class BrokermanOverlay(QWidget):
             layout = self.panel.layout()
             tall = layout.totalHeightForWidth(self.panel.width()) if layout.hasHeightForWidth() else -1
             self.panel.setFixedHeight(tall if tall > 0 else layout.totalSizeHint().height())
+            if self._lock_timer.isActive():
+                self.panel.setFixedHeight(self.lock_screen.HEIGHT)
+                self._watch_lock()  # fits the lock to the panel
         self.root_layout.activate()
         self.adjustSize()
         right, top = self._corner
@@ -1640,7 +1725,8 @@ class BrokermanOverlay(QWidget):
             self.close_counter()
             self.pill_btn.hide()
             self.panel.show()
-            self.get_ready_to_talk()
+            if not self._is_locked():
+                self.get_ready_to_talk()
         else:
             self.panel.hide()
             self.pill_btn.show()
@@ -1714,6 +1800,8 @@ class BrokermanOverlay(QWidget):
 
     def show_matchup_card(self, foes: list[str] | None = None):
         """F9: local data only, no Souls, no network, no model."""
+        if self._say_locked():
+            return
         if foes is not None:
             self._card_foes = foes
         elif not self.matchup_card.isVisible():
@@ -1744,13 +1832,13 @@ class BrokermanOverlay(QWidget):
         """Every two seconds: is there one thing worth saying, and is the screen free for it?"""
         self._set_motion()
         now = time.monotonic()
-        if self._is_busy() or self.is_expanded or now < self._hush_until:
+        if self._is_locked() or self._is_busy() or self.is_expanded or now < self._hush_until:
             self._last_busy = now
             return
         if self._teams.get("match_state") != "IN_PROGRESS" or self._teams.get("game_mode") == "Sandbox":
             return
         room, clock = self.back_room, self._clock()
-        tips, buy, advice = broker_switches.on("foe_tips"), "", {}
+        tips, buy, advice = broker_switches.on("foe_tips") and room.mood() != "customer", "", {}  # then you have to ask
         if broker_switches.on("next_buys"):
             advice = self._next_buy()
             buy = advice.get("item") or room.book["job"].get("item", "")
@@ -1766,14 +1854,14 @@ class BrokermanOverlay(QWidget):
             self.show_matchup_card()
         elif kind == "foe":
             orders = answers_to(name, self._hero, self._owned, clock)
-            self._say_orders(name, [orders[number % len(orders)]], self._remark("aside", name))
+            self._say_orders(name, [orders[number % len(orders)]], self._remark("aside", name), "foe")
         else:
             self._say_buy(name, advice)
 
     def _say_buy(self, item: str, advice: dict | None = None):
         """The next buy, as a job: he pays when he sees you own it. No click needed."""
         room = self.back_room
-        if not room.book["job"] or room.book["job"].get("auto"):  # one you took yourself stays open
+        if room.mood() != "enemy" and (not room.book["job"] or room.book["job"].get("auto")):  # one you took yourself stays open
             room.take_job(item, auto=True)
         paid = room.book["job"].get("item") == item
         cost = item_price(item)
@@ -1782,7 +1870,7 @@ class BrokermanOverlay(QWidget):
         if advice.get("item") == item:
             title, order = speak(advice)
             self.advisor.told(advice)
-        self._say_orders(f"{title} • pays {JOB_PAY}" if paid else title, [order], self._remark("aside"))
+        self._say_orders(f"{title} • pays {JOB_PAY}" if paid else title, [order], self._remark("aside"), "buy")
         if advice.get("item") == item:
             self.judge.talked_about(item, advice["instead"], reason(advice, self._hero, self.judge.does(item)))
 
@@ -1790,6 +1878,8 @@ class BrokermanOverlay(QWidget):
 
     def start_tell(self):
         """The key is being held: "Who got you?" Your lane is lit first."""
+        if self._say_locked():
+            return
         self.matchup_card.dismiss()
         if self.toast.isVisible():
             self.toast.hide()
@@ -1806,9 +1896,14 @@ class BrokermanOverlay(QWidget):
             self._sell_tap(name, "got_me")
 
     def _sell_tap(self, name: str, tag: str):
+        if self._say_locked():
+            return
         title, order, stash = self.back_room.tap(name, tag, self._hero, self._owned, self._clock())
         self._stash_changed(stash)
-        self._say_orders(title, [order], self._remark("aside", name))
+        orders = [order]
+        if self.back_room.mood() == "friend" and tag != "got_them":  # a friend gets the second trick too
+            orders += [x for x in answers_to(name, self._hero, self._owned, self._clock()) if x != order][:1]
+        self._say_orders(title, orders, self._remark("aside", name), "foe" if tag != "got_them" else "")
         self._refresh_street()
 
     def _fight_situation(self, clock) -> dict:
@@ -1858,6 +1953,10 @@ class BrokermanOverlay(QWidget):
     def on_line_due(self, title: str, message: str):
         """A timer line, or the thanks for intel."""
         match_id = self._live_match_id
+        if message in TIMER_LINES:
+            lie = self.back_room.lie("time")
+            if lie:
+                title, message = "HOSTILE", lie
         self._in_turn(lambda: self._live_match_id == match_id and self.toast.show_insight(title, message))
 
     def _in_turn(self, say, first: bool = False):
@@ -1894,10 +1993,12 @@ class BrokermanOverlay(QWidget):
         self._waiting_call = ()
         self._shown_fight = objective
         call = build_fight_call(objective, self._fight_situation(clock))
-        self.toast.show_orders(call["title"], call["orders"])
+        self.toast.show_orders(*self._his_way("fight", call["title"], call["orders"], ""))
 
     def show_fight_call(self):
         """F6: the next fight, then the ones after it, then hidden."""
+        if self._say_locked():
+            return
         if self._teams.get("game_mode") in self.NO_TIMER_MODES:
             self.toast.show_insight("THE BROKER", "No Rift or Mid-Boss here, kid.")
             return
@@ -1911,19 +2012,32 @@ class BrokermanOverlay(QWidget):
             return
         self._say_fight_call(order[at], clock)
 
-    def _say_orders(self, title: str, orders: list[str], aside: str = ""):
-        """Not a fight call, so F6 starts from the top."""
+    def _his_way(self, kind: str, title: str, orders: list[str], aside: str) -> tuple[str, list[str], str]:
+        """
+        Advice the way he feels about you. Everything for a friend, only the order for a customer. An enemy gets
+        one line, and it may be a lie. It says HOSTILE on it, so nobody takes a lie for a mistake.
+        """
+        mood = self.back_room.mood()
+        if mood == "enemy":
+            return "HOSTILE", [self.back_room.lie(kind) or orders[0]], self.back_room.manners.on_temper("sneer")
+        return title, orders, "" if mood == "customer" else aside
+
+    def _say_orders(self, title: str, orders: list[str], aside: str = "", kind: str = ""):
+        """Not a fight call, so F6 starts from the top. kind: "foe", "buy" or "plan" when it is advice."""
         self._shown_fight = ""
         bought = SHOP_ITEM_PATTERN.search(orders[0])
         if bought:
             self.judge.talked_about(bought.group(0), "", self.judge.does(bought.group(0)))  # "is it any good?"
+        if kind:
+            title, orders, aside = self._his_way(kind, title, orders, aside)
         self.toast.show_orders(title, orders, aside)
 
     # --- Souls and Heat ---
 
     def _stash_changed(self, stash: dict):
-        heat = min(3, stash.get("heat", 0))
-        self.steam_label.setText(f"Stash: {stash.get('souls', 0)} Souls | Heat {heat}/3")
+        heat = min(MAX_HEAT, stash.get("heat", 0))
+        self.steam_label.setText(f"Stash: {stash.get('souls', 0)} Souls | Heat {heat}/{MAX_HEAT}")
+        self._name_tab()
         self.bridge.stash_changed.emit(stash)
 
     # --- Make a deal ---
@@ -1953,7 +2067,7 @@ class BrokermanOverlay(QWidget):
         self._refresh_street()
 
     def _is_counter_full(self) -> bool:
-        """Four offers only fit on a small screen without the line about the match."""
+        """Four offers only fit on a small screen without the lines about the match."""
         return not self.counter.isHidden() and len(self._offers) > 3
 
     def close_counter(self):
@@ -2155,7 +2269,11 @@ class BrokermanOverlay(QWidget):
         if self.hear(self.note_input.text()):
             self.note_input.clear()
 
-    def hear(self, text: str) -> bool:
+    def hear_spoken(self, text: str):
+        """From the microphone, which may have misheard: that never costs you more than an hour."""
+        self.hear(text, spoken=True)
+
+    def hear(self, text: str, spoken: bool = False) -> bool:
         """
         One line of plain words, typed or spoken: a question gets an answer, anything else is intel for
         sale. UI thread only. Works with the panel closed and never takes the keyboard from the game.
@@ -2169,11 +2287,14 @@ class BrokermanOverlay(QWidget):
             self.matchup_card.dismiss()
             self.toast.show_insight("THE BROKER", IN_TROUBLE_SAYS, 20000, [IN_TROUBLE_WHERE])
             return True
+        if self._is_locked():
+            self._stop_thinking()
+            return self._say_locked()
         if self._intel_busy:  # the box is locked meanwhile, so you said this one out loud
             self._heard_next = note
             return True
         room = self.back_room
-        room.me = self._who()
+        room.me, self._was_spoken = self._who(), spoken
         if self._feel(note):
             return True
         if self._name_a_place(note):
@@ -2279,19 +2400,21 @@ class BrokermanOverlay(QWidget):
         """Insults, threats and lies turn the Heat up, manners and Souls turn it down. True when that was his answer."""
         room = self.back_room
         why = room.why_the_heat(note)
+        title = f"HEAT {room.heat()} OF {MAX_HEAT}" if why or room.mood() in ("customer", "enemy") else BOND_NAMES[room.bond_level() - 1]
+        why = why or room.where_we_stand(note)
         if why:
             self._stop_thinking()
             self.matchup_card.dismiss()
-            self.toast.show_insight(f"HEAT {room.heat()} OF 3", why)
+            self.toast.show_insight(title, why)
             self.tongue.remember(note, why)
             return True
         kind = room.weigh(note)
-        if not kind or kind == "insult" and room.plain_ask(note) == "hush" and self._teams:
+        if not kind or kind == "mild" and room.plain_ask(note) == "hush" and self._teams:
             return False  # "shut up" in a match only means quiet
         if kind in SLIGHTS:
-            says, stash, it_cost = room.take_offence(kind, said=note)
+            says, stash, it_cost = room.take_offence(kind, said=note, spoken=self._was_spoken)
             self._show_temper(note, says, stash, "Heat went up, and you are offended." if it_cost else
-                              "You let it pass this once, because of who they are.")
+                              "You let it pass this once, but it stung.")
             return True
         made_up = room.make_up(kind)
         if not made_up:
@@ -2313,7 +2436,7 @@ class BrokermanOverlay(QWidget):
         lie = self.back_room.is_made_up(note, hero, playing)
         if not lie:
             return False
-        says, stash, _ = self.back_room.take_offence(lie, hero, note)
+        says, stash, _ = self.back_room.take_offence(lie, hero, note, self._was_spoken)
         self._show_temper(note, says, stash, "They tried to sell you something that never happened.")
         return True
 
@@ -2322,16 +2445,40 @@ class BrokermanOverlay(QWidget):
         self._stop_thinking()
         self.matchup_card.dismiss()
         room = self.back_room
-        title = f"HEAT {room.heat()} OF 3" if room.heat() else self._your_title()
+        title = f"HEAT {room.heat()} OF {MAX_HEAT}" if room.heat() else self._your_title()
         self._stash_changed(stash)
+        if self._is_locked():
+            self.tongue.forget()
+            self._watch_lock()
+            self.toast._aside = self.back_room.manners.on_temper("enemy")
+            self.toast.show_insight("LOCKED OUT", says)
+            if not self._teams and not self.is_expanded:
+                self.toggle()  # so you see the lock. In a match it stays off your screen
+            return
         self._say_and_add(title, says, note, [why])
         self._refresh_street() if self.counter.isHidden() else self.open_counter()
 
+    def _treats(self, me: str, mood: str) -> tuple[str, str]:
+        """(what he calls you, how he treats you). A hero's own warm tone is for friends and regulars."""
+        if mood == "enemy":
+            return "", ("You can't stand them. They insulted you and you want them out of your shop. Answer with a short, sharp insult. "
+                        "No greeting, no question, no pet names, no charm.")
+        if mood == "customer":
+            return "", "Only a customer tonight. Cold, brief, no pet names, no charm, no question."
+        return self.back_room.manners.call(me), self.back_room.manners.tone(me)
+
     def _mood_fact(self) -> str:
         """How the Heat sounds in his own words."""
-        return ("", "They got on your nerves today: be a little short with them.",
-                "You are annoyed with them: cold and clipped, no warmth at all.",
-                "You are furious with them, and the shutter is down. Not one kind word until they apologise.")[self.back_room.heat()]
+        room = self.back_room
+        friend = "You like them. Be warm and open, the way you are with your best friend."
+        fair = "They got on your nerves today: be a little short with them."
+        cold = "They are only a customer to you. Business and nothing else: one cold, clipped sentence."
+        angry = "They are your enemy now. Insult them with wit and be of no use. About the match you may lie to them. Not one kind word until they apologise."
+        if room.mood() == "enemy":
+            return angry
+        between = ("There is bad blood between you two. You would forgive them, if they worked for it.", "You don't quite trust them.", "",
+                   "They are like family to you, though you would never say it.")[room.bond_level() - 1]
+        return f"{dict(friend=friend, regular=fair, customer=cold, enemy=angry)[room.mood()]} {between}".strip()
 
     def _cool_down(self):
         """Behave for a while and the street forgets, one lamp at a time."""
@@ -2339,6 +2486,11 @@ class BrokermanOverlay(QWidget):
             stash = self.back_room.cool_down()
             if stash:
                 self._stash_changed(stash)
+            if not self._teams and not self._is_locked() and not self._is_busy():
+                news = self.back_room.bond_news()
+                if news:
+                    self._stash_changed(self.back_room.stash())
+                    self.toast.show_insight(BOND_NAMES[self.back_room.bond_level() - 1], news)
 
     def _name_a_place(self, note: str) -> bool:
         """"Best coffee shop in New York?" He sends you somewhere, and it has a name."""
@@ -2347,6 +2499,8 @@ class BrokermanOverlay(QWidget):
         name, says = self.back_room.manners.place(note)
         if not name:
             return False
+        if self.back_room.mood() == "enemy":
+            says = self.back_room.manners.on_temper("enemy")
         self._stop_thinking()
         self.matchup_card.dismiss()
         self.toast.show_insight("THE BROKER", says, 9000)  # the model would only send you somewhere else
@@ -2359,7 +2513,7 @@ class BrokermanOverlay(QWidget):
         self.toast.show_insight(title, says, 9000)
         self.tongue.remember(note, says)
         if self._may_think() and not self._teams:
-            turn = self.tongue.think(note, me, room.manners.call(me), room.manners.tone(me), [
+            turn = self.tongue.think(note, me, *self._treats(me, room.mood()), [
                 f"You just answered them: {says}", *facts, self._mood_fact(),
                 "Add one more dry remark of your own to that. Name nobody and no other place. Don't repeat yourself.",
             ], lambda number, said: self.bridge.thought.emit(number, said), False, "some")
@@ -2476,9 +2630,9 @@ class BrokermanOverlay(QWidget):
         says, order = manners.on_plan(plan), self._order_for(plan)
         orders = [says, order] if order else [says]
         title = self._your_title()
-        self._say_orders(title, orders)
+        self._say_orders(title, orders, "", "plan")
         self.tongue.remember(note, " ".join(orders))
-        if self._may_think():
+        if self._may_think() and self.back_room.mood() != "enemy":
             me = self._who()
             turn = self.tongue.think(note, me, manners.call(me), manners.tone(me), [
                 IN_A_MATCH,
@@ -2505,7 +2659,7 @@ class BrokermanOverlay(QWidget):
             return False
         self._stop_thinking()
         self.matchup_card.dismiss()
-        self._say_orders(self._your_title(), [found.order], found.aside)
+        self._say_orders(self._your_title(), [found.order], found.aside, "buy")
         if found.item:
             self.judge.talked_about(found.item, found.rival, found.why, asked=True)
         self.tongue.remember(note, f"{found.order} {found.aside}".strip())
@@ -2545,7 +2699,14 @@ class BrokermanOverlay(QWidget):
 
     def _talk(self, note: str, written: str, title: str = "THE BROKER") -> bool:
         """He answers in his own words when the local model is there, else with his written line."""
-        exact = self.back_room.manners.exact(note)
+        exact, mood = self.back_room.manners.exact(note), self.back_room.mood()
+        is_sad = bool(REAL_SORROW.search(note))  # no quarrel is worth being cruel about that
+        if is_sad and mood in ("customer", "enemy"):
+            mood, written = "friend", self.back_room.manners.on_temper("sorrow")
+        if mood in ("customer", "enemy") and not exact:
+            written = self.back_room.manners.on_temper("business" if mood == "customer" else mood)
+        if mood == "enemy" and not exact:
+            title = "HOSTILE"
         if exact or not self._may_think():
             self._stop_thinking()
             if exact:
@@ -2556,6 +2717,9 @@ class BrokermanOverlay(QWidget):
             self.tongue.remember(note, written)
             return True
         room, me = self.back_room, self._who()
+        if mood != self._talked_as:  # his own warm words from before would set the tone for the cold ones
+            self.tongue.said.clear()
+        self._talked_as = mood
         stash, item = room.stash(), self.judge.topic()
         manners = room.manners
         others = [name for name in _parse_hero_names(note)[0] if name != me][:2]
@@ -2569,17 +2733,18 @@ class BrokermanOverlay(QWidget):
             now if re.search(r"\b(?:today|tonight|tomorrow|date|day|time|year|late|early|month|week)\b", note, re.IGNORECASE) else "",
             *(f"Word on the street today: {x}" for x in (manners.news(3) if manners.asks_for_news(note) else ())),
             IN_A_MATCH if self._teams else "",
-            *manners.knows(me)[:2],
+            *(manners.knows(me)[:2] if mood != "enemy" else ()),
         ] if loose and not business else [
             *(f"About {name}: {self._remark('known', name)}" for name in others),
             self.judge.does(item) if item else "",
-            f"They have {stash.get('souls', 0)} Souls with you, and Heat {room.heat()} of 3. Souls are earned by selling you intel.",
+            f"They have {stash.get('souls', 0)} Souls with you, and Heat {room.heat()} of {MAX_HEAT}. Souls are earned by selling you intel.",
             IN_A_MATCH if self._teams else "There is no match running.",
-            *manners.knows(me)[:6],
+            *(manners.knows(me)[:6] if mood != "enemy" else ()),
         ]
-        facts.append(self._mood_fact())
+        facts.append("Something sad happened to them in real life. Drop every quarrel and be kind: one warm, plain sentence."
+                     if is_sad else self._mood_fact())
         turn = self.tongue.think(
-            note, me, manners.call(me), manners.tone(me), facts,
+            note, me, *(("", "Gently, like an old friend.") if is_sad else self._treats(me, mood)), facts,
             lambda number, said: self.bridge.thought.emit(number, said), bool(others), loose,
         )
         self._thinking = (turn, note, written, title, [])
@@ -2593,6 +2758,8 @@ class BrokermanOverlay(QWidget):
         _, note, written, title, orders = self._thinking
         self._thinking = ()
         self._still_timer.stop()
+        if self.back_room.mood() == "enemy" and (title == "HOSTILE" or orders) and FRIENDLY.search(said):
+            said = ""  # the small model forgot that he is angry: his written line is not friendly
         in_match = bool(self._teams)
         if orders:  # his remark goes under the order you are reading, if that is still there
             if said and self.toast.is_saying(orders[0]):
@@ -2601,6 +2768,8 @@ class BrokermanOverlay(QWidget):
         if in_match and self.toast.isVisible() and self.toast.is_showing_orders:
             self._after_call(time.monotonic() + STALE_S, title, said or written)  # a call came in meanwhile
             return
+        if title == "HOSTILE":
+            self.toast._aside = self.back_room.manners.on_temper("sneer")
         self._in_turn(lambda: bool(self._teams) != in_match or (
             self.toast.show_insight(title, said) if said else self._say_written(title, written)))
         self.tongue.remember(note, said or written)
@@ -2653,6 +2822,8 @@ class BrokermanOverlay(QWidget):
     def _your_title(self) -> str:
         """In a match his small title is what he calls you: YOUR HIGHNESS, DETECTIVE."""
         call = self.back_room.manners.call(self._who()) if self._teams or self.demo else ""
+        if self.back_room.mood() in ("customer", "enemy"):
+            call = ""  # no pet names for you
         return call.upper() or "THE BROKER"
 
     def _in_character(self, note: str, intent: str, rest: list[str]) -> str:
@@ -2693,9 +2864,9 @@ class BrokermanOverlay(QWidget):
         self._intel_busy = False
         if self._heard_next:
             waiting, self._heard_next = self._heard_next, ""
-            QTimer.singleShot(READ_MS, lambda: self.hear(waiting))
-        self.note_input.setEnabled(True)
-        self.log_btn.setEnabled(True)
+            QTimer.singleShot(READ_MS, lambda: self.hear(waiting, spoken=True))
+        self.note_input.setEnabled(not self._is_locked())
+        self.log_btn.setEnabled(not self._is_locked())
         if not stash:  # failed: leave the text in the box so it can be resent
             self.bridge.trigger_toast.emit("THE BROKER", reply)
             return
@@ -2704,17 +2875,20 @@ class BrokermanOverlay(QWidget):
         if self.demo:
             room.keep_practice(stash)
         tag = ""
+        if stash.get("heat", 0) >= MAX_HEAT:  # nonsense alone closes the shutter, never the door
+            stash = room._pay(heat=SHUT_FROM - MAX_HEAT)
         if valid:
+            room.warm(2)
             room.remember(note)
             tag = room.read_note(note, hero)
         self._stash_changed(stash)
         if valid and self._teams and hero != MAP_SUBJECT and tag != "got_them":
             # During a match the answer is worth more than the thanks.
             order = answers_to(hero, self._hero, self._owned, self._clock())[0]
-            self._say_orders(f"{hero} • noted", [order], self._remark("aside", hero))
+            self._say_orders(f"{hero} • noted", [order], self._remark("aside", hero), "foe")
         else:
-            heat = min(3, stash.get("heat", 0))
-            self.bridge.trigger_toast.emit(f"SOULS: {stash['souls']} | HEAT {heat}/3", reply)
+            heat = min(MAX_HEAT, stash.get("heat", 0))
+            self.bridge.trigger_toast.emit(f"SOULS: {stash['souls']} | HEAT {heat}/{MAX_HEAT}", reply)
         self._refresh_street()
 
     def refresh_steam_async(self):
@@ -2724,9 +2898,9 @@ class BrokermanOverlay(QWidget):
         def _worker():
             get_steam_ledger_summary()
             stash = get_stash_status()
-            heat = min(3, stash.get("heat", 0))
+            heat = min(MAX_HEAT, stash.get("heat", 0))
             self.bridge.steam_status_ready.emit(
-                f"Stash: {stash.get('souls', 0)} Souls | Heat {heat}/3"
+                f"Stash: {stash.get('souls', 0)} Souls | Heat {heat}/{MAX_HEAT}"
             )
 
         threading.Thread(target=_worker, daemon=True).start()
@@ -2821,7 +2995,7 @@ if __name__ == "__main__":
         from broker_ears import open_ears
         overlay.ears = open_ears(overlay, toast)
         if overlay.ears:
-            overlay.ears.heard.connect(overlay.hear)
+            overlay.ears.heard.connect(overlay.hear_spoken)
             overlay.ears.listening.connect(lambda is_on: is_on and overlay.get_ready_to_talk())
     except Exception:
         log_error(*sys.exc_info())
