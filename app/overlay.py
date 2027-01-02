@@ -43,6 +43,7 @@ from broker_habits import BuyAdvisor, Habits, PurchaseWatch, reason, speak
 from broker_ranked import BETTER_BY, DRAFT_S, ENOUGH_FOES, PATIENCE_S, UNLOCK_POINTS, DraftReader, Odds, Shelf, advise
 from broker_manners import is_about_the_match, is_feeling
 from broker_talks import Talks
+from broker_deals import is_story
 from broker_mind import LOAD_S, STILL_THINKING, THINKING, ItemJudge, Tongue, is_chat, is_lore
 from agent import MAX_HEAT
 from broker_goods import CURSE, GOOD_PAY, GREAT_PAY, MAP_NEWS, PACTS, RANKS, SIGNED_AT, WARES, WORK, effect_words, is_open
@@ -3148,7 +3149,7 @@ class BrokermanOverlay(QWidget):
 
     def hear(self, text: str, spoken: bool = False) -> bool:
         """What you say to him, typed or spoken: see _hear. Whatever he does with it, he remembers that you said it."""
-        note = " ".join(str(text).split())[:200]
+        note = " ".join(str(text).split())[:600]
         if not note or IN_TROUBLE.search(note) or self._is_locked():
             return self._hear(note, spoken)
         self._meet()
@@ -3177,7 +3178,7 @@ class BrokermanOverlay(QWidget):
         sale. UI thread only. Works with the panel closed and never takes the keyboard from the game.
         Returns True once he has dealt with it, False if he could not or is still busy with the last one.
         """
-        note = " ".join(str(text).split())[:200]
+        note = " ".join(str(text).split())[:600]
         if not note:
             return False
         if IN_TROUBLE.search(note):
@@ -3306,7 +3307,7 @@ class BrokermanOverlay(QWidget):
                 self.matchup_card.dismiss()
                 self.show_matchup_card(None)
                 return True
-            if self._answer_plan(note, {"got_me": "who_got_you", "got_them": "you_got", "roams": "missing"}.get(read_tag(note), "")):
+            if self._answer_plan(note, {"got_me": "who_got_you", "got_them": "you_got", "roams": "missing"}.get("" if is_story(note) else read_tag(note), "")):
                 return True  # "he killed me again": he asks who it was, and says what helps meanwhile
             if read_tag(note) and not room.manners.is_about_something(note):
                 return self._talk(note, room.say("unclear")) and self._may_think()

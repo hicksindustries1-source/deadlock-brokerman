@@ -526,6 +526,8 @@ _EVERYDAY_NAMES = set("""monday tuesday wednesday thursday friday saturday sunda
     october november december year eve christmas halloween easter thanksgiving new york manhattan brooklyn bronx queens harlem city street avenue
     america american english italian french irish chinese mexican german russian greek i'd god jesus lord hell heaven knicks yankees mother""".split())
 # A plain question about the world, which has one right answer. "Who killed him" and "what's good tonight" are not.
+# Answered from what you told him, when you told him something that fits: "what colour was her coat"
+_A_DETAIL = re.compile(r"(?:(?:so|and|but|hey|ok|okay|wait) )*(?:what colou?r|who(?:'s| is| was| wears| has| had| owns| took| drives| did)|which|where(?:'s| is| was| did| are| were)|how (?:many|much)|when(?:'s| is| was| did))\b", re.IGNORECASE)
 _LEADS_IN = re.compile(r"^(?:(?:hey|so|and|but|ok|okay|well|broker|do you know|can you tell me|could you tell me|tell me|quick question) )+|\b(?:to|for) me$", re.IGNORECASE)
 _WORLD = re.compile(
     r"^(?:what|whats|what's|who|who's|whos|where|where's|when|when's|which|why|how (?:many|much|far|tall|big|old|long|fast|deep|heavy|hot|high|does|do|did|is|are|was)|is|are|was|were|did|does|explain|spell|define|name the)\b",
@@ -798,7 +800,9 @@ class Tongue:
             loose = self.kind_of(text)
         said_before = self.recent()
         asks = asks_back(text)
-        facts = [*facts, *self.talks.recall(text, len(said_before), manner)]
+        told = self.talks.recall(text, len(said_before), manner)
+        asks = asks or bool(told and _A_DETAIL.match(self.plainer(text)))
+        facts = [*facts, *told]
         messages = [{"role": "system", "content": self.persona(me, call, tone, mood, manner, self.samples(me) if manner == "friend" else ())}]
         if not ENGINE.running():
             self._fit(AFTER_START, AFTER_START)
@@ -809,7 +813,7 @@ class Tongue:
         given = " ".join([text, me, call, tone, mood, *facts, *(you for you, _ in said_before), *(him for _, him in said_before[-3:])])
         started, turn = time.monotonic(), self._turn
         limit = THINK_S if ENGINE.running() else LOAD_S
-        for heat in (0.2, 0.5) if loose == "fact" else (0.7, 0.5):  # one more try when nothing of the first was fit to say
+        for heat in (0.2, 0.5) if loose == "fact" or asks else (0.7, 0.5):  # one more try when nothing of the first was fit to say
             left = limit - (time.monotonic() - started)
             if left < 3:
                 return ""
@@ -822,6 +826,9 @@ class Tongue:
                         self._gave_up()
                 return ""
             said = self._once(self.check(raw, given, others, loose), " ".join(him for _, him in said_before))
+            if asks and len(raw.split()) == 1:  # "Red." is all it takes, if that is what you told him
+                word = raw.strip(" .!?")
+                said = word[:1].upper() + word[1:] + "." if re.search(rf"(?<!\w){re.escape(word)}(?!\w)", given, re.IGNORECASE) else ""
             said = self.fit(said, manner, call, [him for _, him in said_before], any("match is on" in fact for fact in facts))
             if said and said not in [him for _, him in said_before] and not self._copied(said, text, manner, self.samples(me)):
                 return said

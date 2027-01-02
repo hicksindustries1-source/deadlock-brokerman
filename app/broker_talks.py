@@ -72,7 +72,7 @@ def _new(hero: str = "", match: str = "") -> dict:
 def _good_talk(talk) -> dict | None:
     if not isinstance(talk, dict) or not isinstance(talk.get("lines"), list) or type(talk.get("at")) not in (int, float) or not math.isfinite(talk["at"]):
         return None
-    lines = [tuple(str(x)[:400] for x in line) for line in talk["lines"][-LINES_MOST:] if isinstance(line, list) and len(line) == 3]
+    lines = [tuple(str(x)[:600] for x in line) for line in talk["lines"][-LINES_MOST:] if isinstance(line, list) and len(line) == 3]
     return {"hero": str(talk.get("hero", ""))[:40], "match": str(talk.get("match", ""))[:40], "at": min(float(talk["at"]), time.time()), "lines": lines}
 
 
@@ -133,7 +133,7 @@ class Talks:
         return [lines[i] for i in sorted(sorted(range(len(lines)), key=worth, reverse=True)[:LINES_OLD])]
 
     def add(self, you: str, him: str, manner: str = "friend"):
-        self.now["lines"].append((you[:400], him[:400], manner[:1]))
+        self.now["lines"].append((you[:600], him[:600], manner[:1]))
         self.now["at"] = time.time()
         extra = len(self.now["lines"]) - LINES_MOST
         if extra > 0:
@@ -157,7 +157,7 @@ class Talks:
             return []
         lines = self.now["lines"]
         if asks or is_question:
-            fresh = min(fresh, 1)  # a small model finds a thing from ten lines ago far better when it is put in front of him
+            fresh = 0  # a small model finds a thing from ten lines ago far better when it is put in front of him
         pool = [("Earlier in this talk", self.now["hero"], line) for line in lines[:max(0, len(lines) - fresh)]]
         if self.keeps():
             pool = [(f"{_when(talk['at'])}{', as ' + talk['hero'] if talk['hero'] and talk['hero'] != self.now['hero'] else ''}", talk["hero"], line)
