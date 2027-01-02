@@ -113,7 +113,7 @@ You can also say or type "skip it" or "I already have it", or use the two button
 
 ## What he reads
 
-The log file Deadlock writes with `-condebug`, your screen, and your microphone only while you hold the talk key. Speech becomes text on your PC. He doesn't touch the game's memory, doesn't change its files, and presses nothing for you.
+The log file Deadlock writes with `-condebug`, your screen, and your microphone only while you hold the talk key, plus a moment after so your last word isn't cut off. Speech becomes text on your PC. He doesn't touch the game's memory, doesn't change its files, and presses nothing for you.
 
 He sends your Steam ID and hero to the public service deadlock-api.com to find your match, past games and published builds. The "Reads my past builds" switch in House rules stops the requests for past games and builds. While it is on, "Ranked hero swaps", if you switched that on, also counts your unlock points from those past games.
 
