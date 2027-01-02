@@ -44,7 +44,7 @@ from broker_ranked import BETTER_BY, DRAFT_S, ENOUGH_FOES, PATIENCE_S, UNLOCK_PO
 from broker_manners import is_about_the_match, is_feeling
 from broker_talks import Talks, words_of
 from broker_deals import is_story
-from broker_mind import LOAD_S, STILL_THINKING, THINKING, ItemJudge, Tongue, is_chat, is_lore
+from broker_mind import LOAD_S, STILL_THINKING, THINKING, ItemJudge, Tongue, haggles, is_chat, is_lore
 from agent import MAX_HEAT
 from broker_goods import CURSE, GOOD_PAY, GREAT_PAY, MAP_NEWS, PACTS, RANKS, SIGNED_AT, WARES, WORK, effect_words, is_open
 from broker_deals import BOND_NAMES, SHUT_FROM, SLIGHTS, LOST_BET_S, TAGS, ANYTIME, BackRoom, answers_to, item_price, plan_from, read_tag
@@ -146,7 +146,7 @@ SWAP_ASK = re.compile(
 ITS_LANE = re.compile(r"\blanes?\b|\bitems?\b|\bbuilds?\b", re.IGNORECASE)
 # Said in full, because it cannot be taken back: "forget our talks", "forget everything I told you".
 FORGET = re.compile(r"^(?:(?:hey|ok|okay|please|broker|brokerman|just) )*(?:forget|delete|erase|wipe) (?:about )?(?:(?:all )?(?:of )?our (?:old |last |previous )?(?:talks?|conversations?|chats?)|(?:everything|all) (?:that )?(?:i(?:'ve| have)? (?:ever )?(?:told|said)|we(?:'ve| have)? (?:ever )?(?:said|talked))(?: to)?(?: you)?(?: about)?)[.!]?$", re.IGNORECASE)
-IN_A_MATCH = "A match is on right now, and you want this customer to win it. They are playing while you talk, so say it in eight to fourteen words."
+IN_A_MATCH = "A match is on right now, and you want this customer to win it. They are playing while you talk, so say it in six to twelve words."
 MATCH_THINK_MS = 7000  # in a match he gives his written line when his own words take longer than this
 FIGHT_SOON_S = 120     # a fight this close is worth a word whatever you are doing
 READ_MS = 3500       # an answer stays at least this long before a timer may take its place
@@ -246,12 +246,13 @@ IS_UP = "He is up."  # launcher.py waits for this line in overlay_start.log
 # What an order can be about. "What do I do with the bird" is about a bird, and his lane orders are no answer to it.
 _ORDER_WORDS = words_of("play fight push win start begin stay leave help team wait engage run attack defend hold group rotate farm buy item next first game match round safe aggressive behind ahead "
                         "side middle mid lane lanes jungle camp base shop build level hit kill beat counter dodge win lose losing losing dive split objective orb souls money gold door map enemy enemies them later early "
+                        "walker guardian shrine patron urn rift buff bridge sinner creeps troopers wave ult ultimate cooldown boss midboss spirit gun bullet armor damage speed stamina kills death deaths respawn cover solo duo died dying "
                         "position recall heal health stop chase everyone anybody else instead soon actually trying try point")
 
 
 def _about_a_thing(note: str) -> bool:
     """It names something that is in no match: a bird, a landlord, a letter."""
-    return bool(words_of(note) - _ORDER_WORDS) or bool(re.search(r"\bdo (?:to|with) (?:him|her|them|it)\b|\b(?:name|call|keep|eat|wear|sing|write|paint|bury|marry|kiss) (?:it|him|her|them)\b", note, re.IGNORECASE))
+    return bool(words_of(note) - _ORDER_WORDS) or bool(re.search(r"\bdo (?:to|with) (?:him|her|them|it)\b|\b(?:name|call|keep|eat|wear|sing|write|paint|bury|marry|kiss|get|give|tell) (?:it|him|her|them)\b|\bdo i (?:like|love|hate|look|sound|seem|smell)\b", note, re.IGNORECASE))
 
 
 def _in_short(says: str) -> str:
@@ -3188,6 +3189,16 @@ class BrokermanOverlay(QWidget):
         here = {*self._allies(), *self._enemies(), self._hero}
         return [name for name in names if name in here or not re.search(rf"\b(?:an?|the|my|his|her|your|our|their|that|this|some) (?:\w+ )?{re.escape(name.lower())}s?\b", note)]
 
+    def _goes_on(self, note: str) -> bool:
+        """The story goes on, and it only sounds like business: "okay deal" after you two haggled, "how many shoes did I buy", "where should he go"."""
+        if _parse_hero_names(note)[0] or self.judge.named(note) or re.search(r"\b(?:souls?|heat|lanes?|items?)\b", note, re.IGNORECASE):
+            return False
+        before = self.tongue.said[-1][0]
+        return bool(
+            re.search(r"\bdeal\b", note, re.IGNORECASE) and len(note.split()) < 5 and not re.search(r"\?|\b(?:any|no|what|new|make)\b", note, re.IGNORECASE) and haggles(before + " " + (self.tongue.said[-2][0] if len(self.tongue.said) > 1 else ""))
+            or re.search(r"\b(?:where|what|when|how|who) (?:should|would|could|can) (?:he|she|it)\b", note, re.IGNORECASE)
+            or re.search(r"\bdid (?:i|we)\b", note, re.IGNORECASE) and self.tongue.told_me(note))
+
     def _tone(self) -> str:
         mood = self.back_room.mood()
         return {"regular": "friend"}.get(mood, mood)
@@ -3218,6 +3229,8 @@ class BrokermanOverlay(QWidget):
             return True
         if REAL_SORROW.search(note) and not _parse_hero_names(note)[0] and not (self._teams and re.search(r"\bfriend\b", note, re.IGNORECASE)):
             return self._talk(note, "")  # before "I got fired" is taken for news of a fight
+        if self.tongue.said and self._goes_on(note):
+            return self._talk(note, room.manners.improvise(note))
         answer = ""
         if self._teams or self.demo:  # "skip Decay" is "skip it" while Decay is what he named
             named, named_at = self._named
@@ -3652,7 +3665,7 @@ class BrokermanOverlay(QWidget):
         manners, is_mine = self.back_room.manners, re.search(r"\b(?:i|i'?m|im|i'?ll|my|we|we'?re|our|let'?s|gonna)\b", note, re.IGNORECASE)
         if self._picked and not is_mine and plan not in ("who_got_you", "you_got"):
             return False  # "pushing alone" is said about the face you picked
-        if plan == "any" and (manners.is_about_something(note) or ELSEWHERE.search(note) or is_chat(note) and _about_a_thing(note)):
+        if plan == "any" and (manners.is_about_something(note) or ELSEWHERE.search(note) or _about_a_thing(note)):
             return False  # "going to a party" is none of the match's business
         if plan in ("rift", "mid", "urn", "buffs"):
             return self._answer_plainly(plan)

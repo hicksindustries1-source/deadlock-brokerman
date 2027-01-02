@@ -27,6 +27,8 @@ Line = tuple[str, str, str]
 _ASKS = re.compile(
     r"\b(?:remember|recall|remind me|last (?:time|game|match|night)|earlier|a while ago|(?:i|we|you) (?:\w+ )?(?:told|said|mentioned|promised|talked|spoke)|"
     r"(?:did|have) (?:i|we|you) (?:\w+ )?(?:say|said|tell|told|talk|talked|mention|promise|call)|what(?:'s| is| was) my|what(?:'s| is| was) (?:his|her|their|its) name|who am i|where (?:were|was) (?:we|i)|what were we|forg[eo]t)\b", re.IGNORECASE)
+_A_NAME = re.compile(r"\bwhat(?:'s| is| was|s| were) (?:my|his|her|their|its|the) (?:[\w']+ )?names?\b|\bwhat (?:did|do) (?:i|we|you) (?:call|name)\b|\b(?:his|her|their|its) name again\b", re.IGNORECASE)
+_NAMES = re.compile(r"\bnames?(?:'s| is| was|d)\b|\bcalled\b|\bcall (?:him|her|it|them)\b|\bnamed\b", re.IGNORECASE)
 _QUESTION = re.compile(r"\?|^(?:(?:so|and|but|hey|ok|okay|well|then|broker|wait) )*(?:who|what|where|when|how|which|why|whose|do|does|did|is|are|was|were|can|will)\b", re.IGNORECASE)
 _ABOUT_ME = re.compile(r"\b(?:i|i'm|my|i've|call me|name(?:'s| is)?|our|we're|we are)\b", re.IGNORECASE)
 _SMALL_WORDS = set("""a an the and or but if so then than that this these those there here it its it's he she they them his her their him you your you're yours i i'm im
@@ -162,7 +164,7 @@ class Talks:
         if self.keeps():
             pool = [(f"{_when(talk['at'])}{', as ' + talk['hero'] if talk['hero'] and talk['hero'] != self.now['hero'] else ''}", talk["hero"], line)
                     for talk in self.before for line in talk["lines"]] + pool
-        pool = [x for x in pool if x[2][0]]
+        pool = [x for x in pool if x[2][0] and not _QUESTION.search(x[2][0])]  # what you asked is nothing you told him
         if not pool:
             return []
         bags = [words_of(line[0]) | (words_of(line[1]) if line[2] == manner[:1] else set()) for _, _, line in pool]
@@ -176,9 +178,15 @@ class Talks:
             score = sum(1 / often[word] for word in rare)
             if score and (asks or is_question or len(rare) > 1 or len(max(rare, key=len)) > 4):
                 found.append((score + (0.5 if _ABOUT_ME.search(pool[i][2][0]) else 0), i))
+        if found and _A_NAME.search(text):  # "my butler disagrees", "his name is Percival"
+            found += [(score + 1, j) for score, i in found for j in range(i + 1, min(i + 3, len(pool))) if _NAMES.search(pool[j][2][0]) and j not in {k for _, k in found}]
+        if not found and _A_NAME.search(text):  # "what was his name again": the last one you gave
+            found = [(i, i) for i in range(len(pool)) if _NAMES.search(pool[i][2][0])][-1:]
         if not found and asks:  # "remember what I told you?": the lines that say the most about you
             found = [(len(bags[i]), i) for i in range(len(pool)) if _ABOUT_ME.search(pool[i][2][0]) and len(bags[i]) > 1]
         best = sorted(i for _, i in sorted(found, reverse=True)[:most if asks else 1])
+        if is_question and most > 1:  # "there was a note in it", "it said help me": a story goes on in the next line
+            best = sorted({*best, *(i + 1 for i in best if i + 1 < len(pool) and pool[i + 1][0] == pool[i][0])})
         return [f"{when} they said: \"{line[0].rstrip('.')}\"." + (f" You answered: \"{line[1]}\"" if line[1] and line[2] == manner[:1] else "")
                 for when, _, line in (pool[i] for i in best)]
 
