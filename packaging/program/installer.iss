@@ -97,6 +97,14 @@ begin
   end;
 end;
 
+procedure CloseHim();
+var
+  Code: Integer;
+begin
+  if FileExists(ExpandConstant('{app}\Deadlock Brokerman.exe')) then
+    Exec(ExpandConstant('{app}\Deadlock Brokerman.exe'), '--close', '', SW_HIDE, ewWaitUntilTerminated, Code);
+end;
+
 { The older copy is asked to close, so he saves first. His button on the taskbar carries this name. }
 procedure CloseOlder();
 var
