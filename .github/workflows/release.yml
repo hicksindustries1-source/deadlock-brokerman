@@ -26,6 +26,17 @@ jobs:
         with:
           python-version: "3.12"
       - run: python packaging/build_zip.py . out
+      - name: Pack him into one file to open
+        shell: pwsh
+        run: |
+          $tool = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $tool)) { choco install innosetup -y --no-progress | Select-Object -Last 2 }
+          $version = if ($env:GITHUB_REF_NAME -match '^v(\d+\.\d+\.\d+)$') { $Matches[1] } else { "0.0.0" }
+          & $tool /Qp "/DVersion=$version" "/DFrom=$pwd\out\Deadlock-Brokerman" "/DTo=$pwd\out" packaging\program\installer.iss
+          if ($LASTEXITCODE) { "::error::The installer was not built"; exit 1 }
+          $made = Get-Item out/Deadlock-Brokerman-Setup.exe
+          Add-Content out/SHA256.txt "$((Get-FileHash $made).Hash.ToLower())  $($made.Name)"
+          "::notice::installer $([math]::Round($made.Length / 1e6)) MB, $version"
       - name: Unzip, start the demo and press his keys
         timeout-minutes: 6
         shell: pwsh
@@ -40,6 +51,10 @@ jobs:
           $said
           if ($code) { "::error::" + ($said.Substring([Math]::Max(0, $said.Length - 1500)) -replace "`r?`n", "%0A") }
           exit $code
+      - name: One file to open, Start, a newer one over him, and away again
+        timeout-minutes: 15
+        shell: pwsh
+        run: test/Deadlock-Brokerman/python/python.exe packaging/app_test.py out/Deadlock-Brokerman-Setup.exe "out/Deadlock-Brokerman/Deadlock Brokerman.exe"
       - name: His taskbar button and start icon
         timeout-minutes: 6
         shell: pwsh
@@ -94,10 +109,11 @@ jobs:
         with:
           name: Deadlock-Brokerman-Windows
           path: |
+            out/Deadlock-Brokerman-Setup.exe
             out/Deadlock-Brokerman-Windows.zip
             out/SHA256.txt
       - if: startsWith(github.ref, 'refs/tags/')
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create $env:GITHUB_REF_NAME out/Deadlock-Brokerman-Windows.zip out/SHA256.txt --title "Deadlock Brokerman $env:GITHUB_REF_NAME" --generate-notes
+        run: gh release create $env:GITHUB_REF_NAME out/Deadlock-Brokerman-Setup.exe out/Deadlock-Brokerman-Windows.zip out/SHA256.txt --title "Deadlock Brokerman $env:GITHUB_REF_NAME" --generate-notes

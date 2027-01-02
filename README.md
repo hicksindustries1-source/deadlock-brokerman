@@ -73,7 +73,10 @@ Heat runs from 0 to 6, and it changes the Brokerman himself.
 | F6 | The next big fight. Again: the one after it. |
 | F8 | Open or close his shop. The X closes him. |
 | F10 | "The match starts now", if the timers have no clock. |
+| F11 | Skip the item he just named. Hold: you already have it. Either way he names the next one. |
 | N | Hold to talk to him, once you switched it on in the setup window. |
+
+You can also say or type "skip it" or "I already have it", or use the two buttons by "Next" in his panel. He takes your word for what you own, but he only pays for an item he has seen on your screen.
 
 ## What he reads
 

@@ -18,6 +18,7 @@ HERE = Path(__file__).resolve().parent
 APP_NAME = "Deadlock Brokerman"
 APP_ID = "DeadlockBrokerman.Overlay"  # what Windows groups his windows and his pinned icon by
 ICON_FILE = HERE / "assets" / "logo" / "brokerman.ico"
+PROGRAM = HERE.parent / f"{APP_NAME}.exe"  # in the download. It starts the launcher, see packaging/brokerman.c
 ON_WINDOWS = sys.platform == "win32"
 
 
@@ -86,7 +87,9 @@ def _set(store, texts: dict):
 
 
 def _starter() -> tuple[str, str]:
-    """What starts him: this Python without its console, and the launcher."""
+    """What starts him: his program, or from the source this Python without its console, and the launcher."""
+    if PROGRAM.is_file():
+        return str(PROGRAM), ""
     beside = Path(sys.executable).with_name("pythonw.exe")
     return str(beside if beside.is_file() else sys.executable), subprocess.list2cmdline([*subprocess._args_from_interpreter_flags(), str(HERE / "launcher.py")])
 
@@ -139,7 +142,7 @@ def dress(window):
     program, script = _starter()
     try:
         # The name of the app goes last: Windows reads the others when it is set.
-        _set(store, {_COMMAND: f'"{program}" {script}', _NAME: APP_NAME, _ICON: f"{ICON_FILE},0", _ID: APP_ID})
+        _set(store, {_COMMAND: f'"{program}" {script}'.strip(), _NAME: APP_NAME, _ICON: f"{ICON_FILE},0", _ID: APP_ID})
     finally:
         _release(store)
 
