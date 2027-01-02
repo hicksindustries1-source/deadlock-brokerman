@@ -1,5 +1,7 @@
 """
-Run on Windows with the zip's own Python: python app_test.py SETUP_EXE PROGRAM_EXE
+Run on Windows with the zip's own Python: python app_test.py SETUP_EXE PROGRAM_EXE [OLD_ZIP_FOLDER] [OLD_SETUP_EXE]
+OLD_ZIP_FOLDER  a zip of an older version, unpacked: he moves from there with everything he remembers
+OLD_SETUP_EXE   an older installer: the newer one goes over that, instead of over itself
 What a player does who never saw GitHub: open the one file, press Start, install a newer one over him while he runs,
 remove him again. And the program alone, as when it is opened inside the zip.
 """
@@ -13,9 +15,10 @@ import time
 from pathlib import Path
 
 SETUP, PROGRAM = Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve()
+OLD_ZIP, OLD_SETUP = (Path(x).resolve() if x else None for x in (sys.argv[3:] + ["", ""])[:2])
 HOME = Path(os.environ["LOCALAPPDATA"]) / "Programs" / "Deadlock Brokerman"
 LINKS = [Path(os.environ["APPDATA"]) / "Microsoft/Windows/Start Menu/Programs/Deadlock Brokerman.lnk", Path(os.environ["USERPROFILE"]) / "Desktop/Deadlock Brokerman.lnk"]
-faulthandler.dump_traceback_later(840, exit=True)
+faulthandler.dump_traceback_later(1140, exit=True)
 user, wrong = ctypes.windll.user32, []
 user.FindWindowW.restype = ctypes.c_void_p
 
@@ -69,9 +72,9 @@ def press_enter(window):
     user.keybd_event(13, 0, 2, 0)
 
 
-def install() -> bool:
+def install(setup=SETUP) -> bool:
     began = time.monotonic()
-    setup = subprocess.Popen([str(SETUP)])
+    setup = subprocess.Popen([str(setup)])
     page = wait_for(lambda: next((window for name, window, _ in windows() if name.startswith("Setup - Deadlock Brokerman")), None), 60)
     time.sleep(2)
     press_enter(page)
@@ -88,6 +91,39 @@ def press_start() -> bool:
     return False
 
 
+def remove():
+    subprocess.run([str(HOME / "unins000.exe"), "/VERYSILENT", "/SUPPRESSMSGBOXES"])
+    wait_for(lambda: not HOME.exists(), 60)
+    left = [str(x.relative_to(HOME)) for x in HOME.rglob("*")][:10] if HOME.exists() else []
+    check("removed without a trace", not HOME.exists() and not any(link.exists() for link in LINKS) and not running(), str(left))
+
+
+def move_from_zip():
+    """From the zip of an older version, with his icon on the desktop and the old one still running."""
+    old, python = OLD_ZIP / "app", OLD_ZIP / "python" / "python.exe"
+    memory = {"broker_habits.json": '{"kept": 1}', "broker_goods.json": '{"kept": 2}', "match_history.jsonl": '{"kept": 3}\n', "model/kept.gguf": "not a real model",
+              "assets/heroes/kept.webp": "a picture", "assets/items/kept.webp": "another", "broker_items.json": "an older version's own file"}
+    for name, text in memory.items():
+        (old / name).parent.mkdir(parents=True, exist_ok=True)
+        (old / name).write_text(text)
+    before = {str(x.relative_to(old)) for x in old.rglob("*") if x.is_file() and "__pycache__" not in x.parts}
+    subprocess.run([str(python), "-E", "-s", "-c", "import broker_mark; from PyQt6.QtWidgets import QApplication; a = QApplication([]); print(broker_mark.make_shortcut(broker_mark.desktop()))"], cwd=old, check=True)
+    subprocess.Popen([str(python), "-E", "-s", str(old / "overlay.py"), "--demo"], cwd=old, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    check("the older one runs", wait_for(lambda: his(True), 60))
+    if not install():
+        return
+    new = HOME / "app"
+    lost = [name for name, text in memory.items() if name != "broker_items.json" and (not (new / name).is_file() or (new / name).read_text() != text)]
+    check("from the zip: what he remembers, his pictures and his model came along", not lost, str(lost))
+    check("from the zip: no older file took the place of a newer one", (new / "broker_items.json").read_bytes() == (PROGRAM.parent / "app" / "broker_items.json").read_bytes())
+    check("from the zip: the old one was closed", not his(True))
+    gone = before - {str(x.relative_to(old)) for x in old.rglob("*") if x.is_file()}
+    check("from the zip: the old folder is still whole", not gone, str(gone))
+    check("from the zip: he starts", press_start(), log())
+    remove()
+    check("from the zip: removing him leaves the old folder alone", (old / "broker_habits.json").is_file())
+
+
 def log() -> str:
     return "".join((HOME / "app" / name).read_text(encoding="utf-8", errors="replace")[-700:] for name in ("overlay_errors.log", "overlay_start.log") if (HOME / "app" / name).is_file())
 
@@ -101,7 +137,9 @@ check("opened inside the zip, he says so", said and him.poll() is None)
 him.kill()
 time.sleep(1)
 
-if install():
+if OLD_ZIP:
+    move_from_zip()
+if install(OLD_SETUP or SETUP):
     check("start menu and desktop icons", all(link.is_file() for link in LINKS))
     check("Start brings him up and the window goes", press_start(), log())
     mine = HOME / "app" / "broker_switches.json"
@@ -114,10 +152,7 @@ if install():
     check("what he remembers stays, his old Python goes", mine.read_text() == '{"season": "off"}' and not (HOME / "python" / "old.txt").exists())
     check("his pictures stay", any((HOME / "app/assets/heroes").glob("*")))
     check("and he starts again", press_start(), log())
-    subprocess.run([str(HOME / "unins000.exe"), "/VERYSILENT", "/SUPPRESSMSGBOXES"])
-    wait_for(lambda: not HOME.exists(), 60)
-    left = [str(x.relative_to(HOME)) for x in HOME.rglob("*")][:10] if HOME.exists() else []
-    check("removed without a trace", not HOME.exists() and not any(link.exists() for link in LINKS) and not running(), str(left))
+    remove()
 print("wrong:", wrong)
 sys.stdout.flush()
 os._exit(bool(wrong))
