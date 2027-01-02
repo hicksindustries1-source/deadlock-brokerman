@@ -60,6 +60,7 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
+          OLDER: ${{ inputs.older }}
         run: |
           # The last version that came only as a zip, and the newest installer already out, if there is one.
           gh release download v1.5.2 -p Deadlock-Brokerman-Windows.zip -D older
@@ -67,8 +68,8 @@ jobs:
           $setup = ""
           gh release download -p Deadlock-Brokerman-Setup.exe -D newest 2>$null
           if (Test-Path newest/Deadlock-Brokerman-Setup.exe) { $setup = "newest/Deadlock-Brokerman-Setup.exe" }
-          if ("${{ inputs.older }}") {
-            git fetch -q --depth 1 origin "${{ inputs.older }}"
+          if ($env:OLDER) {
+            git fetch -q --depth 1 origin $env:OLDER
             git worktree add -q earlier FETCH_HEAD
             New-Item -ItemType Junction -Path earlier/packaging/.cache -Target packaging/.cache | Out-Null
             python earlier/packaging/build_zip.py earlier earlier-out | Select-Object -Last 1
