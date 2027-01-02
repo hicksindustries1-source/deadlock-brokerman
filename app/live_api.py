@@ -793,7 +793,7 @@ def save_grid_check(out_path: str = "grid_check.png") -> str:
     return str(target)
 
 
-RESPAWN_BOX = (820, 802, 180, 38)  # the red plate "Respawn in:", on a 1920x1080 screen. It is there only while you are dead
+DEAD_PLATE_BOX = (820, 802, 180, 38)  # the red plate "Respawn in:", on a 1920x1080 screen. It is there only while you are dead
 
 
 def is_dead_now(frame: Optional[np.ndarray]) -> bool:
@@ -802,7 +802,7 @@ def is_dead_now(frame: Optional[np.ndarray]) -> bool:
         return False
     h, w = frame.shape[:2]
     scale = h / REF_H
-    x, y, bw, bh = RESPAWN_BOX
+    x, y, bw, bh = DEAD_PLATE_BOX
     left, top = round(w / 2 + (x - 960) * scale), round(y * scale)
     plate = frame[top:top + round(bh * scale), max(0, left):left + round(bw * scale), :3].astype(np.int16)
     if not plate.size:
