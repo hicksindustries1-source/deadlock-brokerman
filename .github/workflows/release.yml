@@ -71,7 +71,7 @@ jobs:
           if ($env:OLDER) {
             git fetch -q --depth 1 origin $env:OLDER
             git worktree add -q earlier FETCH_HEAD
-            New-Item -ItemType Junction -Path earlier/packaging/.cache -Target packaging/.cache | Out-Null
+            New-Item -ItemType Junction -Path "$pwd\earlier\packaging\.cache" -Target "$pwd\packaging\.cache" | Out-Null
             python earlier/packaging/build_zip.py earlier earlier-out | Select-Object -Last 1
             & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Qp /DVersion=0.0.0 "/DFrom=$pwd\earlier-out\Deadlock-Brokerman" "/DTo=$pwd\earlier-out" earlier\packaging\program\installer.iss
             $setup = "earlier-out/Deadlock-Brokerman-Setup.exe"
