@@ -433,9 +433,9 @@ class Goods:
             self.book["night"] = {"match_id": match_id, "news": 0, "paid": 0, "jobs": 0, "at": time.time()}
         self.save()
 
-    def named(self, match_id: str):
-        """The match he only knew as "?" has an ID now."""
-        if self.book["night"].get("match_id") == "?":
+    def named(self, match_id: str, before: str = "?"):
+        """The match he only knew as "?", or by a misread number, has an ID now."""
+        if self.book["night"] and self.book["night"].get("match_id") in ("?", before):
             self.book["night"]["match_id"] = match_id
             self.save()
 

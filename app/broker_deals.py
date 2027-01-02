@@ -410,9 +410,12 @@ class BackRoom:
         self.last_rift: tuple[int, str] | None = None  # (which one, "won" or "lost")
 
     def match_named(self, match_id: str):
-        """The match he only knew as "?" has an ID now."""
+        """The match he only knew as "?" has an ID now, or the number he read was wrong by a digit."""
+        if self.book["bet"] and self.book["bet"].get("match_id") == self.match_id:
+            self.book["bet"]["match_id"] = match_id
+            self._save_book()
+        self.goods.named(match_id, self.match_id)
         self.match_id = match_id
-        self.goods.named(match_id)
 
     def match_over(self) -> dict:
         """A finished match cools the street by one, and an unfinished job lapses for nothing."""

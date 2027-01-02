@@ -23,6 +23,7 @@ from live_api import (
     fetch_pictures,
     load_hero_id_map,
     fetch_active_match,
+    is_same_match_id,
     fetch_listed_match,
     load_demo_match,
     get_api_status,
@@ -1789,7 +1790,7 @@ class BrokermanOverlay(QWidget):
                 self._leave_match(self.back_room.match_id)
         elif (match_id or "?") != self._live_match_id:
             # "?" is a match the log has not named yet; learning its ID does not make it a new one.
-            if self._live_match_id == "?":
+            if self._live_match_id == "?" or self._is_misread(info):
                 self.back_room.match_named(match_id)
             else:
                 self._stop_match_clock()
@@ -1837,10 +1838,17 @@ class BrokermanOverlay(QWidget):
                 self.start_match_clock(initial_elapsed=elapsed)
                 self._clock_key = clock_key
         elif self._clock_key or not info.get("from_game_log"):
-            self._stop_match_clock()
+            # Without the log he can't tell loading from playing, so what you or the screen started goes on.
+            if is_old or info.get("from_game_log") or self._clock_key not in ("manual", "screen"):
+                self._stop_match_clock()
 
         if info.get("is_demo"):
             QTimer.singleShot(1200, lambda: self.matchup_card.isVisible() or self.show_matchup_card())
+
+    def _is_misread(self, info: dict) -> bool:
+        """The same match under a better reading of its number. Numbers from the game's log are never misread."""
+        before, now = self._live_match_id, str(info.get("match_id", ""))
+        return not info.get("from_game_log") and before.isdigit() and now.isdigit() and is_same_match_id(before, now)
 
     @staticmethod
     def _current_match_text(info: dict) -> str:

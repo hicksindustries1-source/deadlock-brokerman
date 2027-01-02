@@ -1033,6 +1033,10 @@ def read_text(picture) -> str:
         return reader.GetUTF8Text()
 
 
+SAME_MATCH_WITHIN = 1000  # numbers this close are one match: about 4 new ones start every second
+MATCH_ID_MISSES = 12  # looks without a number, one every 5 seconds, before the match counts as over
+
+
 def ocr_match_id_from_screen() -> str:
     try:
         with _open_screen() as sct:
@@ -1055,6 +1059,55 @@ def ocr_match_id_from_screen() -> str:
     except Exception:
         pass
     return ""
+
+
+def is_same_match_id(a: str, b: str) -> bool:
+    """Two readings of one number: a digit or two lost, added or misread, or a few last digits."""
+    if a == b or len(a) == len(b) and abs(int(a) - int(b)) < SAME_MATCH_WITHIN:
+        return True
+    row = list(range(len(b) + 1))  # how many digits apart they are
+    for i, x in enumerate(a, 1):
+        last, row[0] = row[0], i
+        for j, y in enumerate(b, 1):
+            last, row[j] = row[j], min(row[j] + 1, row[j - 1] + 1, last + (x != y))
+    return row[-1] <= 2
+
+
+class MatchIdWatch:
+    """
+    Without the game's log the match number comes off the screen, over a moving picture. One wrong digit must
+    not start a new match, and a moment without a number must not end one.
+    """
+
+    def __init__(self):
+        self.match_id, self._reads, self._new, self._missed = "", {}, "", 0
+
+    def feed(self, read: str) -> str:
+        """Takes one reading ("" when there was none) and returns the match he is in, "" when there is none."""
+        if not read:
+            self._missed += 1
+            self._new = ""
+            if self._missed >= MATCH_ID_MISSES:
+                self.forget()
+            return self.match_id
+        if self.match_id and any(is_same_match_id(read, known) for known in self._reads):
+            self._missed, self._new = 0, ""
+            self._reads[read] = self._reads.get(read, 0) + 1
+            best = max(self._reads, key=self._reads.get)
+            if self._reads[best] >= self._reads[self.match_id] + 2:  # the first reading was the wrong one
+                self.match_id = best
+            return self.match_id
+        if read == self._new:  # the same number twice in a row
+            self.match_id, self._reads, self._new, self._missed = read, {read: 2}, "", 0
+        else:
+            self._new = read
+        return self.match_id
+
+    def forget(self):
+        self.__init__()
+
+
+_match_id_watch = MatchIdWatch()  # used by the match poller only
 
 
 def ocr_loading_hero_from_screen() -> str:
@@ -1947,7 +2000,7 @@ def fetch_active_match(steam32_id: str) -> Optional[dict]:
     if not acct:
         return None
 
-    hud_match_id = ocr_match_id_from_screen()
+    hud_match_id = _match_id_watch.feed(ocr_match_id_from_screen())
     loading_hero = ocr_loading_hero_from_screen()
 
     if hud_match_id:
