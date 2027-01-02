@@ -1873,7 +1873,11 @@ class BrokermanOverlay(QWidget):
 
     def _name_tab(self):
         tag = "LOCKED" if self._is_locked() else "HOSTILE" if self.back_room.mood() == "enemy" else self._tag
-        self.pill_btn.setText(f"BROKERMAN • {tag}" if tag else "BROKERMAN")
+        name = f"BROKERMAN • {tag}" if tag else "BROKERMAN"
+        if name != self.pill_btn.text():
+            self.pill_btn.setText(name)
+            if not self.is_expanded:
+                self._hold_corner()  # a longer name grows to the left, not off the screen
 
     def _watch_lock(self):
         """
@@ -1921,7 +1925,7 @@ class BrokermanOverlay(QWidget):
         if self.is_expanded:
             # Wrapped labels report a height for the wrong width, which left gaps between the rows.
             layout, room = self.panel.layout(), _screen_area(self.geometry()).height() - 24
-            for part in (None, self.buy_row, self.match_label, self.dossier, self.status_label):  # what goes first when a small screen has no room
+            for part in (None, self.buy_row, self.match_label, self.dossier, self.status_label, self.street):  # what goes first when a small screen has no room
                 if part is not None and part.isHidden():
                     continue
                 if part is not None:
