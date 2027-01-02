@@ -71,7 +71,13 @@ assert setup_window != before and window.poll() is None, "the setup window did n
 window.kill()
 time.sleep(1)
 subprocess.check_call([str(ROOT / "Deadlock Brokerman.exe"), "--demo"], cwd=ROOT)
-time.sleep(25)
+# A slow machine gets its time: keys pressed before he is up would be lost. How long he took is in the notice.
+began = time.monotonic()
+started = APP / "overlay_start.log"
+while time.monotonic() - began < 90 and not (started.exists() and "He is up." in started.read_text(encoding="utf-8", errors="replace")):
+    time.sleep(0.5)
+print(f"::notice::demo up after {time.monotonic() - began:.0f} s")
+time.sleep(12)
 seen = [before, shot("1-started")]
 for name, code in (("2-F9", 0x78), ("2-F11", 0x7A), ("3-F6", 0x75), ("4-F8", 0x77)):
     press(code)
@@ -80,7 +86,7 @@ names = subprocess.run(
     ["powershell", "-NoProfile", "-Command", "(Get-CimInstance Win32_Process).CommandLine"], capture_output=True, text=True).stdout
 alive = "overlay.py" in names
 if "launcher.py" in names:
-    print("::error::the setup window opened instead of the demo, or he took over 25 seconds")
+    print("::error::the setup window opened instead of the demo, or he took over 90 seconds")
 log = APP / "overlay_errors.log"
 errors = log.read_text(encoding="utf-8", errors="replace") if log.exists() else ""
 print("still running:", alive, "| each step changed the screen:", [a != b for a, b in zip(seen, seen[1:])])

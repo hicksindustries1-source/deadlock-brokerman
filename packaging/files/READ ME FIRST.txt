@@ -57,8 +57,11 @@ WHAT HE READS
   deadlock-api.com to find your match, your past games and your published
   builds. Switch off "Reads my past builds" in House rules and he stops asking
   for past games and builds.
-- Your microphone, only if you set up voice, and only while you hold the key.
-  Speech is turned into text on your PC. The sound is never saved or sent.
+- Your microphone, only if you set up voice, and only while you hold the key,
+  plus a moment after so your last word isn't cut off. Speech is turned into text
+  on your PC. The sound is never saved or sent.
+What you two talk about is kept in one small file on your PC. Switch off
+"Remembers our old talks" in House rules and he keeps no old talks.
 He does not touch the game's memory, does not change its files, and presses
 nothing for you.
 
