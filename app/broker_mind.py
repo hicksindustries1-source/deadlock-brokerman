@@ -29,6 +29,8 @@ EARLY_S = 600           # before this he does not send you for a 3200 item
 COUNT = ("no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen",
          "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty")
 ALIKE = 0.86            # how close a misheard item name has to be
+ONE_WORD = 0.8          # one long word of its name alone, when nobody says that word about anything else
+RARE_WORDS = ("mercurial", "intensifying", "quicksilver", "alchemical", "fleetfoot", "healbane", "witchmail", "tankbuster", "counterspell", "spellbreaker")
 SOUNDS_ALIKE = 0.72     # the same by ear: "militarge" is Melee Charge. Ordinary words reach 0.59
 
 # What players call them, besides the full name.
@@ -42,6 +44,7 @@ NICKNAMES = {
     "arcane": "Arcane Surge", "unstop": "Unstoppable", "berserk": "Berserker", "improved": "Improved Spirit",
     "superior cd": "Superior Cooldown", "transcendent": "Transcendent Cooldown", "reverb": "Mystic Reverb",
     "headshot": "Headshot Booster", "healing right": "Healing Rite", "heal bane": "Healbane",
+    "mercurial": "Mercurial Magnum", "merc mag": "Mercurial Magnum", "mercury mag": "Mercurial Magnum", "merc magnum": "Mercurial Magnum", "merkmag": "Mercurial Magnum", "mercmari": "Mercurial Magnum",
     "leap": "Majestic Leap", "colossal": "Colossus", "vamp burst": "Vampiric Burst",
 }
 # Also ordinary words: "I am unstoppable" is not about the item.
@@ -78,7 +81,7 @@ _ALREADY = re.compile(r"^(?:ok |okay |no |but )*(?:already (?:have|got|own|bough
 _THE_BUY = r"(?:it|that|this|(?:that|this|the) (?:one|item))"
 _SKIP_IT = re.compile(
     rf"^(?:(?:ok|okay|nah|no|just|please|can you|can we|let's|i'll|i'm|i) )*(?:skip(?: {_THE_BUY})?|pass(?: on {_THE_BUY})?|(?:next|another|different) (?:one|item|buy)|(?:something|anything) else|"
-    rf"not {_THE_BUY}|(?:don't|dont|do not) (?:want|need|like) {_THE_BUY}|(?:not|never|won't|wont|don't|dont) (?:buying|getting|taking|buy|get|take) {_THE_BUY}|what else(?: (?:should|can|do) i (?:buy|get))?)(?: please| then| now)*$")
+    rf"not {_THE_BUY}|(?:don't|dont|do not) (?:really |even )?(?:want|need|like) {_THE_BUY}|(?:just |really )*(?:don't|dont|do not) (?:really |even )?(?:want|need|feel like) ?(?:to )?(?:buy|get|buying|getting)(?: {_THE_BUY}| anything)?|(?:not|never|won't|wont|don't|dont) (?:buying|getting|taking|buy|get|take) {_THE_BUY}|what else(?: (?:should|can|do) i (?:buy|get))?)(?: please| then| now)*$")
 _HAVE_IT = re.compile(
     rf"^(?:(?:ok|okay|no|but|yeah|yes|and) )*(?:(?:i|i've|ive|we|we've) (?:have )?(?:already |just )*(?:have|got|own|bought) {_THE_BUY}|already (?:have|got|own|bought)(?: {_THE_BUY})?|i already (?:have|do|did)|bought {_THE_BUY})(?: already| now)*$")
 _SUFFERS = re.compile(r"\b(?:get|gets|got|getting|being) (?:silenced|stunned|slowed|rooted|hooked|disarmed)\b")
@@ -93,7 +96,7 @@ _THAT = re.compile(r"\b(?:it|that|this|that one|this one)\b")
 _ABOUT_IT = re.compile(r"\b(?:good|better|best|worth|buy|get|need|does|do|cost|costs|much|instead|work|works|buying|getting|help|helps|useful|early|late|now|against|vs|first)\b")
 _REFUSES = re.compile(r"\b(?:not|never|won't|wont|don't|dont|ain't|isn't) (?:\w+ ){0,2}?(?:buy\w*|get\w*|want\w*|need\w*|tak\w+)\b|\bskip(?:ping)?\b|\bforget (?:about )?\b|^no\b|\bno thanks\b")
 _ASKS = re.compile(r"\?|\b(?:should|shall|why|what|how|when|which|would|could|can|do i|am i|is|are|if|sure)\b")
-_AFTER_BUY = re.compile(r"\b(?:buy|buying|bought|get|getting|got|take|taking|skip|skipping|want|need|sell|selling|build|building) (?:a |an |the |my |some |that |this )?(.+)$")
+_AFTER_BUY = re.compile(r"^(?:.*\b(?=(?:buy|buying|get|getting|take|taking|build|building|skip|sell)\b))?.*?\b(?:buy|buying|bought|get|getting|got|take|taking|skip|skipping|want|need|sell|selling|build|building) (?:a |an |the |my |some |that |this )?(.+)$")
 _WHY = re.compile(r"^(?:(?:but|and|ok|okay|so|wait|no|really|huh) )?(?:why|how come|how so|what for|are you sure|you sure|says who|explain|really)\b")
 _EFFECT = re.compile(r"\bwhat(?:'?s| is| does| do)\b.*\b(?:do|for|does)\b|\bhow does\b.*\bwork\b|\bwhat is\b")
 _COST = re.compile(r"\bhow much\b|\bcosts?\b|\bprice\b")
@@ -141,6 +144,8 @@ class ItemJudge:
         self.items = [item for group in agent.GAME_DATA.get("shop_items", {}).values() for item in group]
         self._names = {_bare(item): item for item in self.items}
         self._names.update({_bare(k): v for k, v in NICKNAMES.items() if v in self.items})
+        parts = [(_bare(word), item) for item in self.items for word in item.split()]
+        self._marks = {word: item for word, item in parts if word in RARE_WORDS}
         self._longest = max((len(item.split()) for item in self.items), default=0)
         self.spoken = False  # from the microphone, which hears "millichurch" for Melee Charge
         self._asked = False
@@ -165,9 +170,19 @@ class ItemJudge:
             else:
                 at += 1
         if not found and self.spoken:
-            item = self._sounds_like(" ".join(words), heroes)
+            item = self._sounds_like(" ".join(words), heroes) or self._by_one_word(words, heroes)
             return [item] if item else []
         return found
+
+    def _by_one_word(self, words: list[str], heroes: set) -> str:
+        """"Mercuriole meg": a long word that no other item has is enough, when it starts the same."""
+        for heard in words:
+            if len(heard) < 7 or heard in heroes:
+                continue
+            for word, item in self._marks.items():
+                if heard[:4] == word[:4] and abs(len(heard) - len(word)) <= 2 and SequenceMatcher(None, heard, word).ratio() >= ONE_WORD:
+                    return item
+        return ""
 
     def _sounds_like(self, low: str, heroes: set) -> str:
         """The item in "i'm not buying millichurch", or in three words or less that are about nothing else."""
@@ -467,6 +482,7 @@ CHECK_S = 10            # how long he trusts his last look for the files
 RESTART_S = 120         # when the model did not start, how long he leaves it alone
 SAY_WORDS = 26
 SAY_TOKENS = 60         # he stops here at the latest: nobody reads more than that
+CALL_AGAIN = 3          # answers in a row without your name before he may use it again
 KEPT, KEPT_MOST = 3, 6   # exchanges he remembers: at six he forgets the oldest three at once, so the model rarely has to read them again
 THINKING = ("Hm.", "Let me think on that.", "Hold that thought.", "Give me a second.")
 STILL_THINKING = ("Still thinking. Good answers take a minute.", "One moment. It's at the back of the shelf.")
@@ -477,6 +493,11 @@ _ADVICE = re.compile(
     r"bullet|resist\w*|lifesteal|cards?|decks?)\b", re.IGNORECASE)
 _BROKEN = re.compile(r"\b(?:as an ai|language model|assistant|i can(?:'t|not) (?:help|assist|provide|create|fulfill|continue|engage)|roleplay|role-play|"
                      r"fictional|video game|the user|the customer)\b", re.IGNORECASE)
+# What he never says, and what he does not say to somebody he likes.
+_NEVER = re.compile(r"\bcancer\b|\b(?:kill|hang|hurt) yourself\b|\b(?:cut|slit|slash)\b.*\bthroats?\b", re.IGNORECASE)
+_HARSH = re.compile(r"\bshut (?:up|it|your)\b|\bget (?:lost|out)\b|\bgo away\b|\bstop (?:talking|bothering)\b|\bbeat it\b|\bpiss off\b|\bnobody asked\b|\bleave me alone\b|\b(?:you're|you are) (?:done|useless|pathetic|worthless)\b", re.IGNORECASE)
+# In a match "Mag is sold" would be taken for the truth about the shop. What he has no list for, he says nothing about.
+_STOCK = re.compile(r"\b(?:sold(?: out)?|out of stock|discontinued)\b|\b(?:don't|do not|doesn't|never|can't) (?:carry|stock|sell|have (?:that|it|any))\b|^(?!(?:he|she|they|it|that|who|time|everybody|nobody)\b)[\w' ]{2,30}?(?:'s| is| are| has| have)(?: been)? (?:long )?(?:gone|dead)\b", re.IGNORECASE)
 _KNOWN_WORDS = set("""i i'm i'll i've i'd ok okay god broadway deadlock broker brokerman souls soul heat ledger patron patrons ritual
     rift urn boss mid mr mrs miss sir ma'am madam your my the a""".split())
 
@@ -739,6 +760,7 @@ class Tongue:
                         self._gave_up()
                 return ""
             said = self._once(self.check(raw, given, others, loose), " ".join(him for _, him in said_before))
+            said = self.fit(said, manner, call, [him for _, him in said_before], any("match is on" in fact for fact in facts))
             if said and said not in [him for _, him in said_before] and not self._copied(said, text, manner, self.samples(me)):
                 return said
         return ""
@@ -833,6 +855,17 @@ class Tongue:
         if _JUST_A_QUESTION.search(said) and said.count("?") == len(kept):
             return ""  # a joke without its end
         return said if len(said.split()) >= 2 or loose and whole and len(said) > 4 else ""  # "Never." will do, "You." will not
+
+    @staticmethod
+    def fit(said: str, manner: str, call: str, before: list[str], in_match: bool) -> str:
+        """Without the sentences that are out of tone, and without your name when he used it a moment ago."""
+        kept = [x.strip() for x in re.findall(r"[^.!?]+(?:[.!?]+|$)", re.sub(r"(?<=\d)\.(?=\d)", "\u2024", said)) if x.strip() and not (
+            _NEVER.search(x) or manner in ("friend", "gentle") and _HARSH.search(x) or in_match and _STOCK.search(x.strip()))]
+        said = " ".join(kept).replace("\u2024", ".")
+        if call and any(re.search(rf"\b{re.escape(call)}\b", old, re.IGNORECASE) for old in before[-CALL_AGAIN:]):
+            said = re.sub(rf",\s*{re.escape(call)}(?=\s*[.!?,]|$)", "", said, flags=re.IGNORECASE)
+            said = re.sub(rf"(^|[.!?]\s+){re.escape(call)},\s*(\w)", lambda m: m.group(1) + m.group(2).upper(), said, flags=re.IGNORECASE)
+        return said
 
     def think(self, text: str, me: str, call: str, tone: str, facts: list[str], done, others: bool = False, loose: bool | str = False,
               manner: str = "friend", mood: str = ""):

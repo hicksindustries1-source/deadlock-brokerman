@@ -369,6 +369,9 @@ def reason(advice: dict, hero: str, does: str = "") -> str:
 
 # --- Purchases, as the item scanner sees them ---
 
+STRANGE_LOOKS = 40  # at RESCAN_S or SCAN_S between two looks that is longer than anybody is dead
+
+
 class PurchaseWatch:
     """
     Turns raw scans into purchases. An item counts once it was seen in two of the last three looks, so
@@ -381,17 +384,32 @@ class PurchaseWatch:
     def new_match(self):
         self.owned: set[str] = set()
         self._looks: list[set[str]] = []
+        self._worn: set[str] = set()  # what was in the bar when it was last surely yours
+        self._strange = 0             # looks in a row at a bar that is not yours
         self.waiting = False
 
     def look(self, items, clock=None) -> set[str]:
-        """Returns what you just bought."""
+        """Returns what you just bought. While you are dead the bar may be that of whoever you watch."""
         real = {
             i for i in items
             if i in COST and not (clock is not None and clock < TOO_EARLY_S.get(COST[i], 0))
         }
+        if self._is_strange(real):
+            self._strange += 1
+            self._looks, self.waiting = [], False
+            if self._strange < STRANGE_LOOKS:
+                return set()
+            self._worn = set()  # nobody stays dead that long: you sold the lot
+        self._strange = 0
         self._looks = (self._looks + [real])[-3:]
         sure = {i for i in real if sum(i in look for look in self._looks) >= 2}
         new = sure - self.owned
         self.owned |= sure
+        if len(real & self._worn) * 2 >= len(self._worn):  # else something covers the bar
+            self._worn = {i for i in self._worn | sure if any(i in look for look in self._looks)}
         self.waiting = bool(real - self.owned)
         return new
+
+    def _is_strange(self, real: set[str]) -> bool:
+        """Most of what you wore is gone at once, and other things are there: that is somebody else's bar."""
+        return len(self._worn) >= 2 and bool(real - self.owned) and len(real & self._worn) * 2 < len(self._worn)

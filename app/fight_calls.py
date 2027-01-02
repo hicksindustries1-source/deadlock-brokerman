@@ -137,7 +137,7 @@ def _approaches(objective: str, me: str, allies: list[str], enemies: list[str], 
     return sorted(options, key=lambda o: -o[0])
 
 
-def _purchase(names: list[str], owned: set[str], budget: int, me: str = "") -> str:
+def _purchase(names: list[str], owned: set[str], budget: int, me: str = "", tired=()) -> str:
     """The first counter for these heroes the player can use: one to buy, or one already owned to hold."""
     inside = with_parts(owned)  # an item built into a bigger one is off the row, but not missing
     for name in names:
@@ -149,6 +149,8 @@ def _purchase(names: list[str], owned: set[str], budget: int, me: str = "") -> s
                 break  # this hero is covered
             if item in inside:
                 break
+            if item in tired:
+                continue
             cost = DATA["items"][item]
             if cost > budget or not suits(me, item):
                 continue
@@ -194,6 +196,7 @@ def build_fight_call(objective: str, situation: dict) -> dict:
       number     which one this is (0 = first); worked out from the clock when missing
       hero, allies, enemies   names; unknown ones are ignored
       items      the player's detected items
+      tired      items he has named often enough in this match
       lead       our souls minus theirs, in thousands
       marked     enemies the player warned about, the worst first
       last_rift  (which one, "won" or "lost"), as the player told it
@@ -245,7 +248,7 @@ def build_fight_call(objective: str, situation: dict) -> dict:
     big_money = objective == "mid" or (clock is not None and clock >= BIG_ITEM_FROM_S)
     budget = BIG_ITEM_COST if big_money else BIG_ITEM_COST - 1
     names = about + [n for n in ranked if n not in about]
-    purchase = _purchase(names, set(situation.get("items") or []), budget, me)
+    purchase = _purchase(names, set(situation.get("items") or []), budget, me, situation.get("tired") or ())
     if down_now:
         orders = [standing, approach]  # no time to shop
     elif standing:

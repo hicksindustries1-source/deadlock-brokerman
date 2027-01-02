@@ -475,7 +475,7 @@ class Goods:
                 del ats[name]
         ats.setdefault(hero, []).append(time.time())
         night["news"] += 1
-        night["paid"] += max(pay, 5)
+        night["paid"] += pay or 5  # news a full purse had no room for still uses up the night
         if night["news"] <= 4:
             self.book["trust"] += 1
         self.save()

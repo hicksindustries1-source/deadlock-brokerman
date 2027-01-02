@@ -578,7 +578,7 @@ def analyze_auto_lobby(hero: str, allies: list[str], enemies: list[str]) -> tupl
     return reply, stash
 
 
-def submit_match_intel(note: str, chatty: bool = True, stash: dict | None = None, pay: int | None = None, unpaid: str = "") -> tuple[str, dict]:
+def submit_match_intel(note: str, chatty: bool = True, stash: dict | None = None, pay: int | None = None, unpaid: str = "", about: str = "") -> tuple[str, dict]:
     """
     pay: what broker_goods says it is worth, with your purse already counted. unpaid: what he says when that is 0.
     chatty=False answers at once instead of asking the local model, for use during a match.
@@ -591,6 +591,7 @@ def submit_match_intel(note: str, chatty: bool = True, stash: dict | None = None
         return _call_broker_llm(*args, **kwargs) if chatty else kwargs["fallback"]
 
     valid, reason, hero = _validate_intel(note)
+    hero = about or hero  # the overlay knows who of those you named is on the other team
 
     if valid:
         if saved:

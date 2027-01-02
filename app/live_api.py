@@ -793,6 +793,25 @@ def save_grid_check(out_path: str = "grid_check.png") -> str:
     return str(target)
 
 
+RESPAWN_BOX = (820, 802, 180, 38)  # the red plate "Respawn in:", on a 1920x1080 screen. It is there only while you are dead
+
+
+def is_dead_now(frame: Optional[np.ndarray]) -> bool:
+    """Dead: the row of items may be that of the teammate you watch. False when a menu covers the plate."""
+    if frame is None:
+        return False
+    h, w = frame.shape[:2]
+    scale = h / REF_H
+    x, y, bw, bh = RESPAWN_BOX
+    left, top = round(w / 2 + (x - 960) * scale), round(y * scale)
+    plate = frame[top:top + round(bh * scale), max(0, left):left + round(bw * scale), :3].astype(np.int16)
+    if not plate.size:
+        return False
+    blue, green, red = plate[..., 0], plate[..., 1], plate[..., 2]
+    is_red = (red > 150) & (red - green > 75) & (red - blue > 75) & (abs(green - blue) < 45)
+    return float(is_red.mean()) >= 0.5
+
+
 def detect_items_in_slots(
     slot_boxes: list[tuple[int, int, int, int]] | None = None,
     threshold: float = 0.40,  # catches Transcendent Cooldown (0.42)

@@ -55,6 +55,7 @@ TARGET_LEVEL = 0.08
 MAX_GAIN = 30.0
 NAME_BOOST = 3.0     # measured: more did not help
 ECHO_MS = 1800
+SILENT_TIMES = 2     # holds in a row without a sound before he blames the microphone
 ASKED_FOR_S = 0.8    # held this long without him being able to hear, he says why
 LOOK_AGAIN_S = 2.0   # how soon he notices that the voice setup has finished
 
@@ -137,6 +138,8 @@ WORD_FIXES = (
     (r"\b(?:the|a) (?:rifts|rif|wrist)\b", "the rift"),
     (r"\bguard(?:ing|ians?)\b", "guardian"),
 )
+# Only with a match on: elsewhere a lifestyle is a lifestyle.
+LIFESTEAL = re.compile(r"\b(?:life ?(?:style|still|steel|stil|steal|stele)|(?:lie|lies) ?(?:still|steel|steal))\b")
 # "Hey broker, ..." in front hides the question from the talk line.
 OPENER = re.compile(r"^(?:(?:hey|hi|yo|okay|ok|so|um+|uh+|er|well|listen|look|alright|but|and|broker|brokerman|broker man)\s+)+(?=\S+\s+\S+)")
 ASKING = re.compile(
@@ -235,6 +238,8 @@ def repair(text: str, enemies: list[str] | tuple = ()) -> str:
     text = OPENER.sub("", text)
     for pattern, right in WORD_FIXES:
         text = re.sub(pattern, right, text)
+    if enemies:
+        text = LIFESTEAL.sub("lifesteal", text)
     for pattern, hero in _plain_variants():
         text = pattern.sub(hero, text)
     known = tuple(name for name in enemies if name in GAME_DATA.get("heroes", {}))
@@ -466,6 +471,7 @@ class Ears(QObject):
         self._stop = threading.Event()
         self.ready = threading.Event()
         self.busy = False  # from the key going down to the words; he does not speak up by himself then
+        self._silent = 0  # holds in a row without a sound
         self._manners = Manners()
         self.card = EarCard(overlay, toast)
         self.listening.connect(self.card.listen)
@@ -608,9 +614,11 @@ class Ears(QObject):
         if took < MIN_HOLD_S:
             return
         if loudness(sound - sound.mean() if len(sound) else sound) < LOUD_ENOUGH:
-            self.failed.emit("silent")
+            self._silent += 1  # once is a key you let go of, or a word that came too late
+            self.failed.emit("silent" if self._silent >= SILENT_TIMES else "unclear")
             mic.look_again()
             return
+        self._silent = 0
         enemies = self._enemies()
         me = self._me()
         text = self._manners.mend(me, repair(speech.words(level_out(sound), self._manners.names(me)), enemies))

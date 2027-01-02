@@ -199,6 +199,7 @@ _PLANS = (
     ("ack", r"^(?:ok|okay|k|got it|on my way|omw|i'?m coming|coming|here we go|trust me|watch this|say less|bet|alright|all right|will do|understood|copy|roger)$"),
     ("any", r"^(?!.*\b(?:tonight|tomorrow|later|to (?:a|an|the|my|work|bed|school|sleep|church)|married|break|class)\b)(?:i'?m |im |i am |we'?re |we are |i'?ll |let'?s )?(?:just |now )*(?:going|gonna|heading|about to|doing|taking|trying|getting)\b"),
 )
+PUSH_MOST = 3  # after that many cards without a purchase he stops telling you to get this item
 _ABOUT_THEM = ("they_low", "missing", "defend", "behind", "need", "outnumbered")
 _QUESTION = re.compile(
     r"\?|^(?:vs|versus|against|what|whats|how|who|when|where|which|should|can|could|do|does|is|any|got any|give|help|tell|show|tips?)\b"
@@ -278,8 +279,11 @@ def next_buy(hero: str, owned, clock) -> tuple[str, int]:
     return "", 0
 
 
-def answers_to(foe: str, me: str, owned=(), clock=None) -> list[str]:
-    """Every order he has against this enemy, best first: items you can use, then how to stand."""
+def answers_to(foe: str, me: str, owned=(), clock=None, tired=()) -> list[str]:
+    """
+    Every order he has against this enemy, best first: items you can use, then how to stand.
+    tired: what he has named often enough. You do not want it, so he says something else.
+    """
     data = fight_calls.DATA.get("heroes", {}).get(foe)
     if not data:
         return ["Play around their cooldowns."]
@@ -289,9 +293,12 @@ def answers_to(foe: str, me: str, owned=(), clock=None) -> list[str]:
         cost = fight_calls.DATA["items"][item]
         if item in have and not (item in owned and item in fight_calls.DATA["active_items"]):
             continue  # it works by itself, there is nothing left to do about it
-        if not fight_calls.suits(me, item) or (cost >= fight_calls.BIG_ITEM_COST and not rich):
+        if item in owned:
+            orders.append(f"Hold {item} for {foe}.")  # so you hear that he knows you have it
             continue
-        orders.append(order if item in owned else order.replace(item, f"{item} ({cost})", 1))
+        if item in tired or not fight_calls.suits(me, item) or (cost >= fight_calls.BIG_ITEM_COST and not rich):
+            continue
+        orders.append(order.replace(item, f"{item} ({cost})", 1))
     return orders + list(data["lines"])
 
 
@@ -407,7 +414,15 @@ class BackRoom:
         self.taps: dict[tuple[str, str], int] = {}
         self.sold: dict[str, list[str]] = {}  # hero -> dirt already bought this match
         self.told: set[str] = set()           # notes already paid for
+        self.pushed: dict[str, int] = {}      # item -> on how many cards he told you to get it against somebody
         self.last_rift: tuple[int, str] | None = None  # (which one, "won" or "lost")
+
+    def push(self, item: str, times: int = 1):
+        self.pushed[item] = self.pushed.get(item, 0) + times
+
+    def tired(self) -> set[str]:
+        """What you heard often enough and did not buy, or turned down."""
+        return {item for item, times in self.pushed.items() if times >= PUSH_MOST}
 
     def match_named(self, match_id: str):
         """The match he only knew as "?" has an ID now, or the number he read was wrong by a digit."""
@@ -696,7 +711,7 @@ class BackRoom:
         stash, self.got, why = self.stash(), 0, ""
         if times == 1:
             stash, why = self.news(hero, broker_goods.TAP_NEWS, is_live, intel_sold=1)
-        orders = answers_to(hero, me, owned, clock)
+        orders = answers_to(hero, me, owned, clock, self.tired())
         data = fight_calls.DATA.get("heroes", {}).get(hero, {})
         if tag == "got_them":
             order = "Good. Same again."
@@ -835,7 +850,7 @@ class BackRoom:
         data = agent.GAME_DATA.get("heroes", {}).get(foe, {})
         stage = _stage_of(clock)
         items = [i for i in _build(foe).get(stage, [])][-2:]
-        orders = answers_to(foe, me, owned, clock)
+        orders = answers_to(foe, me, owned, clock, self.tired())
         pages = []
         if items:
             soon = {"Lane": "early", "Mid": "mid game", "Late": "late"}[stage]
