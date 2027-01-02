@@ -1060,21 +1060,23 @@ class BackRoom:
             stash = self._pay(returned=pay + wiped) if was_boosted else self._pay(pay, returned=wiped)
             self.got = pay if was_boosted else self.got
             self.warm(level)
-            says = f"{did} {self.manners.on_trade('work_great' if level == 2 else 'work_good')}" if not end else did
+            says = did
             if wiped:
                 says += f" And {wiped} off what you owe."
             if signed:
                 says += f" And I signed {signed}'s paper. No Souls buy that."
-            elif self.got < pay:
+            elif 0 < self.got < pay:
                 says += " Your purse's full, though."
+            elif says == did and not end and self.got and not extra:
+                says = self._chat(did, "work_great" if level == 2 else "work_good")
         else:
             is_calm = end or not broker_goods.is_standard(match) or match.get("abandoned_time_s")  # a lost Ranked match is bad enough
-            stash, self.got, says = self.stash(), 0, did if is_calm else f"{did} {self.manners.on_trade('work_failed')}"
+            stash, self.got, says = self.stash(), 0, did if is_calm else self._chat(did, "work_failed")
         side, got = self.goods.side, self.got
         if side:
             stash = self._pay(returned=side) if side > 0 else self._lose(-side)
         self.got = got
-        title = f"CONTRACT • {got + side:+} SOULS" if level or side else "CONTRACT"
+        title = f"CONTRACT • {got + side:+} SOULS" if got + side else "CONTRACT • PURSE FULL" if level and not side else "CONTRACT"
         if extra:
             stash, says = self.stash(), f"{says} And your things brought in {extra}."
         if end == "due":
@@ -1085,12 +1087,16 @@ class BackRoom:
             return self._broken(key, stake, f"{says} That still pays {got + side}." if got + side > 0 else says)
         if end:
             title, stash = self._lifted(key, stake, title)
-            says = f"{says} {self.manners.on_trade('curse_lifted')}"
+            says = self._chat(says, "curse_lifted")
             says += self._paper_words(had)
         leaks = int(stash.get("souls", 0)) * self.goods.leak // 100
         if leaks > 0:
             stash, says = self._lose(leaks), f"{says} {leaks} leaked out of the purse."
         return title, says, stash
+
+    def _chat(self, says: str, about: str) -> str:
+        """A word of his own after the facts, when they have left room for it."""
+        return says if len(says) > 75 else f"{says} {self.manners.on_trade(about)}".strip()
 
     def _extra(self) -> int:
         """What your things brought in beside the contract, as far as it fits."""
@@ -1102,7 +1108,7 @@ class BackRoom:
 
     def _broken(self, key: str, stake: int, did: str) -> tuple[str, str, dict]:
         """You failed a cursed deal. Each one takes what it was about."""
-        says = f"{did} {self.manners.on_trade('curse_broken')}"
+        says = self._chat(did, "curse_broken")
         if key == "hollow_bell":
             self.warm(BOND_FLOOR - self.book["bond"])
             self._bond_told = self.bond_level()
