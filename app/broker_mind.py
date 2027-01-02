@@ -533,7 +533,7 @@ _EVERYDAY_NAMES = set("""monday tuesday wednesday thursday friday saturday sunda
     america american english italian french irish chinese mexican german russian greek i'd god jesus lord hell heaven knicks yankees mother""".split())
 # A plain question about the world, which has one right answer. "Who killed him" and "what's good tonight" are not.
 # Answered from what you told him, when you told him something that fits: "what colour was her coat"
-_A_DETAIL = re.compile(r"(?:(?:so|and|but|hey|ok|okay|wait) )*(?:what colou?r|what(?:'s| is) in(?:side)?\b|what (?:did|does|was|were) (?!i do\b|we do\b)\w+|who(?:'s| is| was| wears| has| had| owns| took| drives| did)|which|where(?:'s| is| was| did| does| do| are| were)|how (?:many|much)|when(?:'s| is| was| did))\b", re.IGNORECASE)
+_A_DETAIL = re.compile(r"(?:(?:so|and|but|hey|ok|okay|wait) )*(?:what colou?r|what(?:'s| is) in(?:side)?\b|what (?:did|does|was|were) (?!i do\b|we do\b)\w+|who(?:'s| is| was| wears| has| had| owns| took| drives| did)|which|where(?:'s| is| was| did| does| do| are| were)|how (?:many|much)(?! (?:for|(?:will|would|can|could|do|are) you)\b)|when(?:'s| is| was| did))\b", re.IGNORECASE)
 _LEADS_IN = re.compile(r"^(?:(?:hey|so|and|but|ok|okay|well|broker|do you know|can you tell me|could you tell me|tell me|quick question) )+|\b(?:to|for) me$", re.IGNORECASE)
 _WORLD = re.compile(
     r"^(?:what|whats|what's|who|who's|whos|where|where's|when|when's|which|why|how (?:many|much|far|tall|big|old|long|fast|deep|heavy|hot|high|does|do|did|is|are|was)|is|are|was|were|did|does|explain|spell|define|name the)\b",
@@ -864,6 +864,7 @@ class Tongue:
             if line and said and not self._from_you(said, text, line, told):
                 return ""  # a small model makes up what it does not find, so you get your own words back
             said = self.fit(said, manner, call, [him for _, him in said_before], any("match is on" in fact for fact in facts), me)
+            said = said[:1].upper() + said[1:]
             if said and said not in [him for _, him in said_before] and not self._copied(said, text, manner, self.samples(me)):
                 return said
         return ""

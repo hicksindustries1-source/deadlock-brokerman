@@ -29,6 +29,7 @@ _ASKS = re.compile(
     r"(?:did|have) (?:i|we|you) (?:\w+ )?(?:say|said|tell|told|talk|talked|mention|promise|call)|what(?:'s| is| was) my|what(?:'s| is| was) (?:his|her|their|its) name|who am i|where (?:were|was) (?:we|i)|what were we|forg[eo]t)\b", re.IGNORECASE)
 _A_NAME = re.compile(r"\bwhat(?:'s| is| was|s| were) (?:my|his|her|their|its|the) (?:[\w']+ )?names?\b|\bwhat (?:did|do) (?:i|we|you) (?:call|name)\b|\b(?:his|her|their|its) name again\b|\b(?:remember|recall|know) (?:my|his|her|their|its|the) (?:[\w']+ )?names?\b", re.IGNORECASE)
 _WHOSE_NAME = re.compile(r"\b(?:my|his|her|their|our|the) ([a-z]+)'?s? names?\b", re.IGNORECASE)
+_MY_NAME = re.compile(r"\bmy (?:real |full |own )?name(?:'s| is| was)\b|\bcall me\b|\bi(?:'m| am) (?:called|named)\b", re.IGNORECASE)
 _NAMES = re.compile(r"\bnames?(?:'s| is| was|d)\b|\bcalled\b|\bcall (?:me|him|her|it|them)\b|\bnamed\b", re.IGNORECASE)
 _QUESTION = re.compile(r"\?|^(?:(?:so|and|but|hey|ok|okay|well|then|broker|wait) )*(?:who|what|where|when|how|which|why|whose|do|does|did|is|are|was|were|can|will)\b", re.IGNORECASE)
 _ABOUT_ME = re.compile(r"\b(?:i|i'm|my|i've|call me|name(?:'s| is)?|our|we're|we are)\b", re.IGNORECASE)
@@ -204,7 +205,9 @@ class Talks:
         if found and _A_NAME.search(text):  # "my butler disagrees", "his name is Percival"
             found += [(score + 3, j) for score, i in found for j in range(i + 1, min(i + 3, len(pool))) if _NAMES.search(pool[j][2][0]) and re.match(r"(?:and |but |i )?(?:his|her|its|their|he|she|it|they|call(?:ed)?|named?)\b", pool[j][2][0], re.IGNORECASE) and j not in {k for _, k in found}]
         if not found and _A_NAME.search(text):  # "what was his name again": the last one you gave
-            found = [(i, i) for i in range(len(pool)) if _NAMES.search(pool[i][2][0])][-1:]
+            found = [(i, i) for i in range(len(pool)) if _NAMES.search(pool[i][2][0]) and not _MY_NAME.search(pool[i][2][0])][-1:]
+        if re.search(r"\bmy (?:own )?name\b", text, re.IGNORECASE) and not whose:  # "her name is Delilah" is not yours
+            found = [(i, i) for i in range(len(pool)) if _MY_NAME.search(pool[i][2][0])][-1:]
         if whose and most == 1 and not any(named.search(pool[i][2][0]) for _, i in found):
             found = []
         if re.search(r"\bwho am i\b", text, re.IGNORECASE):
