@@ -42,7 +42,7 @@ from broker_auto import GEAR_SETTLES_S, AutoPilot
 from broker_habits import BuyAdvisor, Habits, PurchaseWatch, reason, speak
 from broker_ranked import BETTER_BY, DRAFT_S, ENOUGH_FOES, PATIENCE_S, UNLOCK_POINTS, DraftReader, Odds, Shelf, advise
 from broker_manners import is_about_the_match, is_feeling
-from broker_talks import Talks
+from broker_talks import Talks, words_of
 from broker_deals import is_story
 from broker_mind import LOAD_S, STILL_THINKING, THINKING, ItemJudge, Tongue, is_chat, is_lore
 from agent import MAX_HEAT
@@ -240,6 +240,17 @@ SHOP_ITEM_PATTERN = re.compile(
 
 
 IS_UP = "He is up."  # launcher.py waits for this line in overlay_start.log
+
+
+# What an order can be about. "What do I do with the bird" is about a bird, and his lane orders are no answer to it.
+_ORDER_WORDS = words_of("play fight push win start begin stay leave help team wait engage run attack defend hold group rotate farm buy item next first game match round safe aggressive behind ahead "
+                        "side middle mid lane lanes jungle camp base shop build level hit kill beat counter dodge win lose losing losing dive split objective orb souls money gold door map enemy enemies them later early "
+                        "position recall heal health stop chase everyone anybody else instead soon actually trying try point")
+
+
+def _about_a_thing(note: str) -> bool:
+    """It names something that is in no match: a bird, a landlord, a letter."""
+    return bool(words_of(note) - _ORDER_WORDS) or bool(re.search(r"\bdo (?:to|with) (?:him|her|them|it)\b|\b(?:name|call|keep|eat|wear|sing|write|paint|bury|marry|kiss) (?:it|him|her|them)\b", note, re.IGNORECASE))
 
 
 def _in_short(says: str) -> str:
@@ -3168,6 +3179,14 @@ class BrokermanOverlay(QWidget):
             self.tongue.remember(note, _in_short(self.toast._said[1]), self._tone())
         return dealt_with
 
+    def _names_in(self, note: str) -> list[str]:
+        """The heroes you mean. "The warden had a glass eye" is a story about a jail, unless Warden is in this match or you ask about him."""
+        names = _parse_hero_names(note)[0]
+        if not names or "?" in note or ABOUT_SOMEBODY.search(note) or HOW_TO_BEAT.search(note) or read_tag(note):
+            return names
+        here = {*self._allies(), *self._enemies(), self._hero}
+        return [name for name in names if name in here or not re.search(rf"\b(?:an?|the|my|his|her|your|our|their|that|this|some) (?:\w+ )?{re.escape(name.lower())}s?\b", note)]
+
     def _tone(self) -> str:
         mood = self.back_room.mood()
         return {"regular": "friend"}.get(mood, mood)
@@ -3232,7 +3251,9 @@ class BrokermanOverlay(QWidget):
             return True
         if room.manners.exact(note):
             return self._talk(note, "")  # "what's 7+5" is two words, and no hero
-        names = _parse_hero_names(note)[0]
+        names = self._names_in(note)
+        if not names and _parse_hero_names(note)[0]:
+            return self._talk(note, room.manners.improvise(note))
         others = [name for name in names if not self._is_yours(name, note)] if self._teams else names
         if others:
             self._spoke_of = (others[0], time.monotonic())
@@ -3324,8 +3345,8 @@ class BrokermanOverlay(QWidget):
         self._selling = (note, verdict)
         self.note_input.setEnabled(False)
         self.log_btn.setEnabled(False)
-        # In a match the answer to news is an order, so he only looks for words of his own when they will be shown.
-        chatty = self._may_think() and (not self._teams or not verdict[0] or verdict[2] == MAP_SUBJECT or read_tag(note) == "got_them")
+        # In a match he pays at once. The answer is an order, or a word about your kill from the talk you two have.
+        chatty = self._may_think() and not (self._teams and verdict[0])
         practice = room.stash() if self.demo else None
         about = "" if verdict[2] == MAP_SUBJECT else verdict[2]
         pay, why = room.goods.quote(about, room.worth(note) if about else MAP_NEWS, self._is_live(), int(room.stash().get("souls", 0)))
@@ -3630,7 +3651,7 @@ class BrokermanOverlay(QWidget):
         manners, is_mine = self.back_room.manners, re.search(r"\b(?:i|i'?m|im|i'?ll|my|we|we'?re|our|let'?s|gonna)\b", note, re.IGNORECASE)
         if self._picked and not is_mine and plan not in ("who_got_you", "you_got"):
             return False  # "pushing alone" is said about the face you picked
-        if plan == "any" and (manners.is_about_something(note) or ELSEWHERE.search(note)):
+        if plan == "any" and (manners.is_about_something(note) or ELSEWHERE.search(note) or is_chat(note) and _about_a_thing(note)):
             return False  # "going to a party" is none of the match's business
         if plan in ("rift", "mid", "urn", "buffs"):
             return self._answer_plainly(plan)
@@ -3693,6 +3714,7 @@ class BrokermanOverlay(QWidget):
         """Mid match "should I go in?" wants orders. "Should I call my ex?" does not."""
         return bool(
             (self._teams or self.demo)
+            and not (self.tongue.said and is_chat(note) and _about_a_thing(note))
             and re.search(r"\b(?:should|do|can|must|could) (?:i|we)\b|\b(?:where|when|how) (?:to|do)\b|\bare we\b", note, re.IGNORECASE)
             and not self.back_room.manners.is_about_something(note)
             and not re.search(r"\bshould (?:i|we) (?:wear|eat|drink|cook|name|call|say|tell|steal|rob|bring|trust|marry|kiss|sing|watch|read|listen)\b", note, re.IGNORECASE)
@@ -3785,7 +3807,7 @@ class BrokermanOverlay(QWidget):
         self._talked_as = self.tongue.manner = manner
         stash = room.stash()
         manners = room.manners
-        others = [name for name in _parse_hero_names(note)[0] if name != me][:2]
+        others = [name for name in self._names_in(note) if name != me][:2]
         # About the world outside he may speak freely. About heroes, items and lore only from what he knows.
         loose = not (others or is_about_the_match(note) or is_lore(note) or is_lore(manners.mend(me, note)))
         if loose and manners.asks_for_news(note):
@@ -3867,6 +3889,7 @@ class BrokermanOverlay(QWidget):
             _, _, written, title, _ = self._thinking
             note, self._thinking = self._thinking[1], ()
             self.tongue.forget()  # nobody waits seven seconds in a fight: what he had in mind comes too late
+            self.tongue.read_less()
             self.tongue.remember(note, written)
             if not (self.toast.isVisible() and self.toast.is_showing_orders):
                 self._chat(title, written)
@@ -3960,6 +3983,8 @@ class BrokermanOverlay(QWidget):
                 order = heal.order if heal else order
             self._say_orders(f"{hero} • +{pay} Souls" if pay else f"{hero} • purse full" if why == "full" else f"{hero} • noted", [order], self._remark("aside", hero), "foe")
             self.tongue.remember(note, _in_short(order), self._tone())
+        elif valid and self._teams and hero != MAP_SUBJECT and pay and self._may_think():
+            self._talk(note, reply, f"{hero} • +{pay} Souls")
         else:
             heat = min(MAX_HEAT, stash.get("heat", 0))
             self.bridge.trigger_toast.emit(f"SOULS: {stash['souls']} | HEAT {heat}/{MAX_HEAT}", reply)

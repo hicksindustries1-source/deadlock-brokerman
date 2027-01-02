@@ -239,10 +239,16 @@ def _lore_lines() -> dict:
         return {}
 
 
+_GOT_A_THING = re.compile(r"\b(?:i|we)(?:'?ve| have)? (?:just )?got (?:an?(?! kill\b| double\b| triple\b| pick\b)|the|some|my|your|our|that|no|to|out|it|so|home|here|there|something|nothing|everything|bored|lost|married|fired|caught|used|ready|lucky|drunk)\b")
+
+
 def read_tag(note: str) -> str:
     """'Mina killed me on green' -> 'got_me'. "" when the note says nothing he can act on."""
     low = note.lower()
-    return next((tag for tag, words in _TAG_WORDS if re.search(words, low)), "")
+    tag = next((tag for tag, words in _TAG_WORDS if re.search(words, low)), "")
+    if tag == "got_them" and _GOT_A_THING.search(low) and not agent._parse_hero_names(note)[0]:
+        return ""  # "I got a necklace" is nobody's death
+    return tag
 
 
 def item_price(item: str) -> int:

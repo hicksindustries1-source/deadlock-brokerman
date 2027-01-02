@@ -39,7 +39,7 @@ _MOODS = tuple((mood, re.compile(words)) for mood, words in _MOODS)
 _WHO = dict(_MOODS)["who"]
 # About the match, not to him: he needs a name for these.
 _TACTICS = re.compile(
-    r"\b(?:dying|died|dives?|diving|lanes?|items?|build|farm\w*|push\w*|gank\w*|ults?|ulted|ultimate|counter\w*|keeps?|guardians?|walkers?|"
+    r"\b(?:dying|died|dives?|diving|lanes?|items?|build|farm(?:s|ed|ing|in)?|push\w*|gank\w*|ults?|ulted|ultimate|counter\w*|keeps? (?:on )?\w+in[g']?|guardians?|walkers?|"
     r"shrines?|urn|rift|rejuv\w*|mid ?boss|jungle|cooldowns?|bought|souls|heat|heal(?:ing)?|parry|level|tier|behind|rotat\w*|roam\w*|flank\w*|missing|fed)\b"
 )
 _TO_HIM = re.compile(r"\b(?:i|i'?m|i'?ll|i'?ve|i'?d|me|my|mine|we|our|ours|you|you'?re|your|yours)\b")

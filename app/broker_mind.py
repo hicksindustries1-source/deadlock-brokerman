@@ -500,6 +500,8 @@ _BROKEN = re.compile(r"\b(?:as an ai|language model|assistant|i can(?:'t|not) (?
 # What he never says, and what he does not say to somebody he likes.
 _NEVER = re.compile(r"\bcancer\b|\b(?:kill|hang|hurt) yourself\b|\b(?:cut|slit|slash)\b.*\bthroats?\b", re.IGNORECASE)
 _HARSH = re.compile(r"\bshut (?:up|it|your)\b|\bget (?:lost|out)\b|\bgo away\b|\bstop (?:talking|bothering)\b|\bbeat it\b|\bpiss off\b|\bnobody asked\b|\bleave me alone\b|\b(?:you're|you are) (?:done|useless|pathetic|worthless)\b", re.IGNORECASE)
+# Nor does he tell you what you are: he can't know, and the model guesses.
+_MAN_OR_WOMAN = re.compile(r"\b(?:you're|you are|such|what|my|good|lucky|smart) (?:an? )?(?:\w+ )?(?:man|woman|boy|girl|lad|lady|gentleman|guy)\b(?! (?:who|that|with|in|on|at)\b)", re.IGNORECASE)
 # In a match "Mag is sold" would be taken for the truth about the shop. What he has no list for, he says nothing about.
 _STOCK = re.compile(r"\b(?:sold(?: out)?|out of stock|discontinued)\b|\b(?:don't|do not|doesn't|never|can't) (?:carry|stock|sell|have (?:that|it|any))\b|^(?!(?:he|she|they|it|that|who|time|everybody|nobody)\b)[\w' ]{2,30}?(?:'s| is| are| has| have)(?: been)? (?:long )?(?:gone|dead)\b", re.IGNORECASE)
 _KNOWN_WORDS = set("""i i'm i'll i've i'd ok okay god broadway deadlock broker brokerman souls soul heat ledger patron patrons ritual
@@ -710,6 +712,10 @@ class Tongue:
                 sizes.pop(0)
                 self._from += 1
 
+    def read_less(self):
+        """He was too slow: next time he reads only the last lines again. The rest he still finds when you touch on it."""
+        self._fit(AFTER_START, AFTER_START)
+
     def recent(self) -> list[tuple[str, str]]:
         return [(you, him) for you, him, _ in self.said[self._from:]]
 
@@ -822,6 +828,7 @@ class Tongue:
             except Exception as e:
                 if turn == self._turn:  # else a match began and it was stopped on purpose
                     print(f"[mind] The local model did not answer: {e!r}", flush=True)
+                    self.read_less()
                     if not ENGINE.running():
                         self._gave_up()
                 return ""
@@ -929,7 +936,7 @@ class Tongue:
     def fit(said: str, manner: str, call: str, before: list[str], in_match: bool) -> str:
         """Without the sentences that are out of tone, and without your name when he used it a moment ago."""
         kept = [x.strip() for x in re.findall(r"[^.!?]+(?:[.!?]+|$)", re.sub(r"(?<=\d)\.(?=\d)", "\u2024", said)) if x.strip() and not (
-            _NEVER.search(x) or manner in ("friend", "gentle") and _HARSH.search(x) or in_match and _STOCK.search(x.strip()))]
+            _NEVER.search(x) or _MAN_OR_WOMAN.search(x) or manner in ("friend", "gentle") and _HARSH.search(x) or in_match and _STOCK.search(x.strip()))]
         said = " ".join(kept).replace("\u2024", ".")
         if call and any(re.search(rf"\b{re.escape(call)}\b", old, re.IGNORECASE) for old in before[-CALL_AGAIN:]):
             said = re.sub(rf",\s*{re.escape(call)}(?=\s*[.!?,]|$)", "", said, flags=re.IGNORECASE)
