@@ -90,7 +90,8 @@ Off at first. Switch on "His shelf and Soul limits" under House rules for a slow
 - Your purse holds only so many Souls, and news and jobs pay less. Trust and spending raise your rank, and a safe holds more. What you already have stays yours.
 - **Contracts:** one a match. Quiet, Loud or Greedy. He checks the public match history afterwards.
 - **Shelf:** a paper for every hero, hats and things for the shop. Each one helps a little.
-- **Cursed:** four deals that can hurt you. He names the price before you sign. While one runs, or while you owe him, the switch stays on.
+- **Cursed:** four deals that can hurt you, and four other ones every Monday, out of sixteen. He names the price before you sign. The first match you leave during a deal does not count against you. While one runs, or while you owe him, the switch stays on.
+- **In Ranked** every cursed deal sleeps, and his contracts only pay when your team wins. Losing costs you nothing. If he can't tell whether a match was Ranked, these rules count too. Not yet tried in a real Ranked match.
 - Souls are play money. To start over, close him and delete `app\broker_goods.json`.
 
 ## When Deadlock changes
