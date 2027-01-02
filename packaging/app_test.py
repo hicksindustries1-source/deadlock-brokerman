@@ -18,6 +18,7 @@ SETUP, PROGRAM = Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve()
 OLD_ZIP, OLD_SETUP = (Path(x).resolve() if x else None for x in (sys.argv[3:] + ["", ""])[:2])
 HOME = Path(os.environ["LOCALAPPDATA"]) / "Programs" / "Deadlock Brokerman"
 LINKS = [Path(os.environ["APPDATA"]) / "Microsoft/Windows/Start Menu/Programs/Deadlock Brokerman.lnk", Path(os.environ["USERPROFILE"]) / "Desktop/Deadlock Brokerman.lnk"]
+NOTES = Path(os.environ["TEMP"]) / "installer.log"
 faulthandler.dump_traceback_later(1140, exit=True)
 user, wrong = ctypes.windll.user32, []
 user.FindWindowW.restype = ctypes.c_void_p
@@ -74,7 +75,7 @@ def press_enter(window):
 
 def install(setup=SETUP) -> bool:
     began = time.monotonic()
-    setup = subprocess.Popen([str(setup)])
+    setup = subprocess.Popen([str(setup), f"/LOG={NOTES}"])
     page = wait_for(lambda: next((window for name, window, _ in windows() if name.startswith("Setup - Deadlock Brokerman")), None), 60)
     time.sleep(2)
     press_enter(page)
@@ -114,7 +115,7 @@ def move_from_zip():
         return
     new = HOME / "app"
     lost = [name for name, text in memory.items() if name != "broker_items.json" and (not (new / name).is_file() or (new / name).read_text() != text)]
-    check("from the zip: what he remembers, his pictures and his model came along", not lost, str(lost))
+    check("from the zip: what he remembers, his pictures and his model came along", not lost, f"{lost} " + " / ".join(x[24:] for x in NOTES.read_text(encoding="utf-8-sig", errors="replace").splitlines() if "older" in x or "robocopy" in x) if lost else "")
     check("from the zip: no older file took the place of a newer one", (new / "broker_items.json").read_bytes() == (PROGRAM.parent / "app" / "broker_items.json").read_bytes())
     check("from the zip: the old one was closed", not his(True))
     gone = before - {str(x.relative_to(old)) for x in old.rglob("*") if x.is_file()}

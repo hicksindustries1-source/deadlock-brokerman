@@ -73,42 +73,28 @@ begin
   Result := OlderApp <> '';
 end;
 
-{ The desktop icon of the zip says where that copy is. Read before this installer puts its own icon in its place. }
+{ The desktop icon of the zip starts in that copy's folder. Read before this installer puts its own icon in its place.
+  Not with WScript.Shell: that one loses letters Windows' own code page does not have. }
 procedure FindOlder();
 var
-  Shell, Link: Variant;
-  Words, Target: String;
-  Start, Stop: Integer;
+  Shell, Folder, Item, Link: Variant;
+  Place: String;
 begin
   OlderApp := '';
   if DirExists(ExpandConstant('{app}\app')) or not FileExists(ExpandConstant('{autodesktop}\Deadlock Brokerman.lnk')) then
     exit;
   try
-    Shell := CreateOleObject('WScript.Shell');
-    Link := Shell.CreateShortcut(ExpandConstant('{autodesktop}\Deadlock Brokerman.lnk'));
-    Target := Link.TargetPath;
-    Words := Link.Arguments;
-    Stop := Pos('\launcher.py', Words);
-    if Stop > 0 then begin
-      Words := Copy(Words, 1, Stop - 1);
-      Start := Pos(':\', Words) - 1;
-      if Start > 0 then
-        OlderApp := Copy(Words, Start, Length(Words));
-    end else
-      OlderApp := ExtractFilePath(Target) + 'app';
-    if not FileExists(OlderApp + '\launcher.py') then
-      OlderApp := '';
+    Shell := CreateOleObject('Shell.Application');
+    Folder := Shell.NameSpace(ExpandConstant('{autodesktop}'));
+    Item := Folder.ParseName('Deadlock Brokerman.lnk');
+    Link := Item.GetLink;
+    Place := Link.WorkingDirectory;
+    Log('His older copy: ' + Place);
+    if (Place <> '') and FileExists(AddBackslash(Place) + 'app\launcher.py') then
+      OlderApp := AddBackslash(Place) + 'app';
   except
-    OlderApp := '';
+    Log('His older icon could not be read: ' + GetExceptionMessage);
   end;
-end;
-
-procedure CloseHim();
-var
-  Code: Integer;
-begin
-  if FileExists(ExpandConstant('{app}\Deadlock Brokerman.exe')) then
-    Exec(ExpandConstant('{app}\Deadlock Brokerman.exe'), '--close', '', SW_HIDE, ewWaitUntilTerminated, Code);
 end;
 
 { The older copy is asked to close, so he saves first. His button on the taskbar carries this name. }
