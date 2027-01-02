@@ -1011,6 +1011,8 @@ class BackRoom:
             return None
         pay, level, did, signed = done
         end, key, stake = self.goods.verdict or ("", "", 0)
+        if end == "left":
+            return "YOU LEFT, I WAITED", did, self.stash()
         if end == "broken":
             return self._broken(key, stake, did)
         ink, wiped, extra = self.goods.is_inked() or key == "blood_ink", 0, self._extra()
@@ -1112,10 +1114,10 @@ class BackRoom:
         """Said between the two clicks that sign it."""
         souls = int(self.stash().get("souls", 0))
         price = {
-            "bent_penny": "Lose or walk out, and you're at 0.",
-            "hollow_bell": f"Miss one or walk out, and {self.book['bond']} trust between us becomes {BOND_FLOOR}.",
-            "dead_watch": f"Fail or walk out, and your {self.goods.ware(self.goods.dearest()).name if self.goods.dearest() else 'best thing'} goes too.",
-        }.get(key, f"Fail, walk out, or miss the catch, and you're at {souls - self.goods.stake_of(key, souls)}.")
+            "bent_penny": "Lose, and you're at 0.",
+            "hollow_bell": f"Miss one, and {self.book['bond']} trust between us becomes {BOND_FLOOR}.",
+            "dead_watch": f"Fail, and your {self.goods.ware(self.goods.dearest()).name if self.goods.dearest() else 'best thing'} goes too.",
+        }.get(key, f"Fail, or miss the catch, and you're at {souls - self.goods.stake_of(key, souls)}.")
         return f"Sure? {price} No way back out."
 
     def sign(self, key: str) -> str:

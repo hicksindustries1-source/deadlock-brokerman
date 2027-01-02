@@ -247,16 +247,16 @@ def _number(value) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool) and abs(value) < 1e12
 
 
-def grade(order: str, match: dict) -> tuple[int, str]:
+def grade(order: str, match: dict, left_too: bool = False) -> tuple[int, str]:
     """
     (0 not delivered, 1 good, 2 great, -1 does not count; what he says about it), from one entry of the public history.
-    Only ordinary matches count, and never one you walked out of.
+    Only ordinary matches count, and one you left only with left_too.
     """
     needs = ("match_duration_s", "player_kills", "player_deaths", "player_assists", "net_worth")
     if order not in _BARS or not all(_whole(match.get(key)) for key in needs):
         return -1, ""
     seconds = match["match_duration_s"]
-    if match.get("game_mode") != 1 or seconds < SHORTEST_S or match.get("abandoned_time_s") or match.get("player_match_outcome") in (0, 3, 4):
+    if match.get("game_mode") != 1 or seconds < SHORTEST_S or match.get("abandoned_time_s") and not left_too or match.get("player_match_outcome") in (0, 3, 4):
         return -1, ""
     good, great = bar(order, seconds)
     if order == "quiet":
@@ -274,7 +274,7 @@ class Goods:
     def __init__(self, heroes, old_stash: dict, practice: bool = False):
         self.heroes, self.practice = sorted(heroes), practice
         self.book = self._read(old_stash)
-        self.verdict: tuple = ()  # ("lifted" or "broken", pact key, its stake) when the last settled match ended a curse
+        self.verdict: tuple = ()  # ("lifted" or "broken", pact key, its stake) when the last settled match ended a curse, ("left", key, 0) when he let one go
         self.extra = 0            # what your things brought in the last settled match, next to the contract
         self.me = ""              # the hero you play
         self._on_the_watch: list[str] = []  # bought while the watch that just ended was running
@@ -317,6 +317,7 @@ class Goods:
         if pact and pact["key"] != "blood_ink" and not _whole(pact.get("played")):
             book["pact"] = pact = {}  # signed when all four were the same deal: that one is off, and nobody owes anything
         if pact:
+            pact["left"] = pact["left"] if _whole(pact.get("left")) else 0
             pact["played"] = pact["played"] if _whole(pact.get("played")) else pact["kept"]
             pact["bought"] = [x for x in pact["bought"] if isinstance(x, str)] if isinstance(pact.get("bought"), list) else []
         book["signed_on"] = {k: day for k, day in book["signed_on"].items() if k in PACTS and isinstance(day, str)}
@@ -501,8 +502,10 @@ class Goods:
             return
         night["over"] = True
         if match_id.isdigit() and match_id not in self.book["settled"]:
-            others = [p for p in self.book["pending"] if p["match_id"] != match_id]
-            self.book["pending"] = [*others, {"match_id": match_id, "work": self.book["work"], "news": night["news"], "at": time.time()}][-12:]
+            before = next((p for p in self.book["pending"] if p["match_id"] == match_id), None)  # you were gone for a while and came back
+            others = [p for p in self.book["pending"] if p is not before]
+            order = before["work"] if before and self.is_caught("order") else self.book["work"]  # he had picked the next one by then
+            self.book["pending"] = [*others, {"match_id": match_id, "work": order, "news": night["news"], "at": time.time()}][-12:]
             pact = self.book["pact"]
             if pact and match_id not in pact["seen"]:
                 pact["seen"].append(match_id)
@@ -537,7 +540,7 @@ class Goods:
                 signed = hero if self.book["done"][hero] == SIGNED_AT and self.owns(f"paper:{hero}") else ""
         if match_id in self.book["pact"].get("seen", ()):  # not for a match from before you signed
             pay = self.boosted(pay)
-        did = " ".join(filter(None, (did, self._judge_pact(match_id, match, hero, level, work["news"]))))
+        did = " ".join(filter(None, (did, self._judge_pact(match_id, match, hero, work["work"], work["news"]))))
         self.save()
         return None if level < 0 and not self.verdict else (pay, max(level, 0), did, signed)
 
@@ -585,28 +588,35 @@ class Goods:
             self.book["night"] = {}  # it starts with the next match
         self.book["pact"] = {
             "key": key, "loss": self.stake_of(key, souls), "kept": 0, "played": 0, "seen": [], "catch": self.catch_of(key),
-            "hero": "", "won": False, "bought": [], "at": time.time(),
+            "hero": "", "won": False, "left": 0, "bought": [], "at": time.time(),
         }
         self.book["signed_on"][key] = time.strftime("%Y-%m-%d")
         self._roll_order()
         self.save()
 
-    def _judge_pact(self, match_id: str, match: dict, hero: str, level: int, news: int) -> str:
-        """Sets self.verdict when this match ends the curse. Returns why it broke, or how far you are."""
+    def _judge_pact(self, match_id: str, match: dict, hero: str, order: str, news: int) -> str:
+        """
+        Sets self.verdict when this match ends the curse. Returns why it broke, or how far you are.
+        A crash ends nothing: the first match you leave does not count. From then on one you left is judged by how
+        it ended, or leaving would be the way out of every loss.
+        """
         pact = self.book["pact"]
         if not pact or match_id not in pact["seen"]:
             return ""
         pact["seen"].remove(match_id)
-        walked = match.get("game_mode") == 1 and bool(match.get("abandoned_time_s"))
-        if level < 0 and not walked:
+        level, _ = grade(order, match, left_too=True)
+        if level < 0:
             return ""  # too short, or no ordinary match: it never happened
+        if match.get("abandoned_time_s"):
+            pact["left"] += 1
+            if pact["left"] == 1:
+                self.verdict = ("left", pact["key"], 0)
+                return f"{PACTS[pact['key']].name} still runs. Next time you leave, that match counts."
         key, won = pact["key"], match.get("match_result") in (0, 1) and match.get("match_result") == match.get("player_team")
         pact["played"] += 1
         is_last = pact["played"] >= PACTS[key].matches
-        broken, says, is_done = walked, "You walked out." if walked else "", is_last
-        if walked:
-            pass
-        elif key == "bent_penny":
+        broken, says, is_done = False, "", is_last
+        if key == "bent_penny":
             broken, says = not won, "Heads." if won else "Tails."
         elif key == "hollow_bell":
             broken = news < BELL_NEWS
