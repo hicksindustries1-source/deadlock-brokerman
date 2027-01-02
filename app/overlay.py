@@ -1122,7 +1122,7 @@ class BrokermanOverlay(QWidget):
         self.rules = QWidget()
         rules = QVBoxLayout(self.rules)
         rules.setContentsMargins(0, 0, 0, 0)
-        rules.setSpacing(1)  # twelve switches have to fit a screen 540 high (1080p at 200%)
+        rules.setSpacing(0)  # fifteen switches have to fit a screen 540 high (1080p at 200%)
         rules_label = QLabel("What do I do for you?")
         rules_label.setWordWrap(True)
         rules_label.setStyleSheet(style.text_css(15))
