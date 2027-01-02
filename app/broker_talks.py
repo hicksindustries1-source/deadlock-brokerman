@@ -156,7 +156,7 @@ class Talks:
         if not (asks or about):
             return []
         lines = self.now["lines"]
-        if asks or is_question:
+        if asks or is_question or not fresh:
             fresh = 0  # a small model finds a thing from ten lines ago far better when it is put in front of him
         pool = [("Earlier in this talk", self.now["hero"], line) for line in lines[:max(0, len(lines) - fresh)]]
         if self.keeps():
@@ -181,6 +181,12 @@ class Talks:
         best = sorted(i for _, i in sorted(found, reverse=True)[:most if asks else 1])
         return [f"{when} they said: \"{line[0].rstrip('.')}\"." + (f" You answered: \"{line[1]}\"" if line[1] and line[2] == manner[:1] else "")
                 for when, _, line in (pool[i] for i in best)]
+
+    def told(self, text: str) -> str:
+        """The one thing you said that fits best, short enough for a card."""
+        best = self.recall(text, 0, "-", 1)
+        words = re.sub(r"^[^\"]*\"|\"\.$", "", best[0]).split() if best else []
+        return " ".join(words[:22]) + ("..." if len(words) > 22 else "")
 
     # --- The file ---
 

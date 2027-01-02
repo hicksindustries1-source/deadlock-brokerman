@@ -146,7 +146,7 @@ SWAP_ASK = re.compile(
 ITS_LANE = re.compile(r"\blanes?\b|\bitems?\b|\bbuilds?\b", re.IGNORECASE)
 # Said in full, because it cannot be taken back: "forget our talks", "forget everything I told you".
 FORGET = re.compile(r"^(?:(?:hey|ok|okay|please|broker|brokerman|just) )*(?:forget|delete|erase|wipe) (?:about )?(?:(?:all )?(?:of )?our (?:old |last |previous )?(?:talks?|conversations?|chats?)|(?:everything|all) (?:that )?(?:i(?:'ve| have)? (?:ever )?(?:told|said)|we(?:'ve| have)? (?:ever )?(?:said|talked))(?: to)?(?: you)?(?: about)?)[.!]?$", re.IGNORECASE)
-IN_A_MATCH = "A match is on right now, and you want this customer to win it. Keep it short: they are playing while you talk."
+IN_A_MATCH = "A match is on right now, and you want this customer to win it. They are playing while you talk, so say it in eight to fourteen words."
 MATCH_THINK_MS = 7000  # in a match he gives his written line when his own words take longer than this
 FIGHT_SOON_S = 120     # a fight this close is worth a word whatever you are doing
 READ_MS = 3500       # an answer stays at least this long before a timer may take its place
@@ -221,6 +221,7 @@ ABOUT_THE_SHOP = re.compile(r"\b(?:items?|builds?|counter\w*|lanes?|hero(?:es)?|
 REAL_SORROW = re.compile(
     r"\b(?:my|our) (?:\w+ )?(?:dog|cat|pet|mom|mum|mother|dad|father|parents?|brother|sister|son|daughter|baby|wife|husband|girlfriend|boyfriend"
     r"|friend|grand\w+|uncle|aunt|cousin)\b.*\b(?:died|dead|dying|passed|sick|ill|cancer|hospital|left me|gone)\b"
+    r"|\bmy (?:\w+ )?(?:partner|buddy|best friend|boss|neighbou?r|teacher|roommate|brother|sister|wife|husband|kid|son|daughter) (?:just )?(?:(?:was|got|has been|'s been) (?:\w+ )?(?:shot|stabbed|murdered|hit by|run over)|(?:didn'?t|did not) make it|(?:took|lost) (?:his|her|their) (?:own )?life)\b"
     r"|\b(?:funeral|cancer|broke up with me|got dumped|lost my job|got fired|i'?m (?:so |really |very )?(?:sad|lonely|depressed|scared))\b", re.IGNORECASE)
 PAID_LINES = ("Pleasure doing business.", "Cash, as promised.", "Paid. Count it later.", "Good eye. Same again soon.", "You shop, I pay. Strange trade.")
 TURNS_ON = re.compile(r"\benem(?:y|ies)\b|\b(?:take|put|hunt|shoot|drop|cut|bring|gun|knock)\b.*\b(?:him|her|them) ?(?:down|up|out|off|fast|first)?\b|\b(?:kill|beat|finish|focus|counter)\b", re.IGNORECASE)
@@ -3175,7 +3176,7 @@ class BrokermanOverlay(QWidget):
             self._thinking = (*self._thinking[:1], "", *self._thinking[2:])
         said, shown = self.tongue.said[-1:], self.toast._shown_at
         dealt_with = self._hear(note, spoken)
-        if dealt_with and not self._thinking and self.tongue.said[-1:] == said and self.toast._shown_at != shown:
+        if dealt_with and not self._thinking and self.tongue.said[-1:] == said and self.toast._shown_at != shown and not (said and self.toast._said[1] == said[0][1]):
             self.tongue.remember(note, _in_short(self.toast._said[1]), self._tone())
         return dealt_with
 
@@ -3775,6 +3776,8 @@ class BrokermanOverlay(QWidget):
             written = self.back_room.manners.on_temper("business" if mood == "customer" else mood)
         if mood == "enemy" and not exact:
             title = "HOSTILE"
+        told = self.tongue.told_me(note) if not exact and mood != "enemy" and not is_sad else ""
+        written = told or written  # when his own words come too late, he still knows it
         item = self.judge.topic()
         if item and not self.judge.is_about_it(note):
             if len(note.split()) > 3:

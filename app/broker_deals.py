@@ -166,8 +166,8 @@ _DOING = r"(?:ing|in'?|in)?"
 _GOING = r"\b(?:going|gonna|heading|head|headed|about to|tak(?:e|ing)|do|doing|start|starting|run|running|pick(?:ing)? up|getting|get|contest\w*|let'?s|carrying|want to|on my way|i have|we have|i'?ve got|at)\b"
 # Part of a story and no plan for the match: "I'll go in through the skylight", "you're hiding something", "we split it sixty forty".
 _STORY = re.compile(
-    r"\b(?:go|going|went|break|breaking|run|running) in (?:through|with|by|as|there|disguise)\b|\b(?:hiding|hid|hide) (?:something|anything|it|that|this|her|him|them|from|the|a|an|my|his|under|behind (?:the|a) (?:door|curtain|painting))\b|"
-    r"\byou(?:'re| are) (?:hiding|lurking|waiting|farming|running)\b|\bsplit\w* (?:it|that|the (?:money|loot|take|cash|bill|profit)|everything|fifty|sixty|half)\b|\bmissing (?:girl|boy|kid|child|man|woman|person|people|husband|wife|brother|sister|cat|dog|something)\b")
+    r"\b(?:go|going|went|break|breaking|run|running) in (?:through|with|by|as|there|disguise|(?:the|a|an|my|his|her|their) (?!lanes?\b|jungle\b|base\b|fight\b|back\b|side\b|mid\b|middle\b|rift\b|pit\b)\w+)\b|\b(?:hiding|hid|hide) (?:something|anything|it|that|this|her|him|them|from|the|a|an|my|his|under|behind (?:the|a) (?:door|curtain|painting))\b|"
+    r"\b(?:gonna|going to|will|'ll) kill (?:me|us|him|her|them|you) (?:when|if|for|over|because)\b|\byou(?:'re| are) (?:hiding|lurking|waiting|farming|running)\b|\bsplit\w* (?:it|that|the (?:money|loot|take|cash|bill|profit)|everything|fifty|sixty|half)\b|\bmissing (?:girl|boy|kid|child|man|woman|person|people|husband|wife|brother|sister|cat|dog|something)\b")
 
 
 def is_story(text: str) -> bool:
@@ -239,7 +239,7 @@ def _lore_lines() -> dict:
         return {}
 
 
-_GOT_A_THING = re.compile(r"\b(?:i|we)(?:'?ve| have)? (?:just )?got (?:an?(?! kill\b| double\b| triple\b| pick\b)|the|some|my|your|our|that|no|to|out|it|so|home|here|there|something|nothing|everything|bored|lost|married|fired|caught|used|ready|lucky|drunk)\b")
+_GOT_A_THING = re.compile(r"\bgot (?:you|him|her|them|us) (?:one|two|an?|some|the|something|another)\b|\b(?:i|we)(?:'?ve| have)? (?:just )?got (?:an?(?! kill\b| double\b| triple\b| pick\b)|the|some|my|your|our|that|no|to|out|it|so|home|here|there|something|nothing|everything|bored|lost|married|fired|caught|used|ready|lucky|drunk)\b")
 
 
 def read_tag(note: str) -> str:
