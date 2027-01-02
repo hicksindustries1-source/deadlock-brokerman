@@ -27,7 +27,7 @@ def is_open() -> bool:
     """The switch "His shelf and Soul limits". Off: Souls are only for dirt and bets, without limits, ranks or contracts."""
     return broker_switches.on("souls")
 
-# --- Your standing in the trade. It opens the shelf and holds more Souls, and it never goes down. ---
+# --- Your standing in the trade. It opens the shelf and holds more Souls, and it never goes down, unless he takes something back. ---
 
 class Rank(NamedTuple):
     name: str
@@ -76,7 +76,7 @@ RANKED_WORK = {
     "stand": ("Stay up", "Win, and die less than most."),
     "hands": ("Lend a hand", "Win, with more assists than most."),
 }
-RANKED_PAYS = {"win": (100, 100), "stand": (80, 140), "hands": (80, 140)}  # a win, and a win with the rest of it
+RANKED_PAYS = {"win": (120, 120), "stand": (80, 140), "hands": (80, 140)}  # a win, and a win with the rest of it
 STANDARD, RANKED, NO_MATCHMAKING = 1, 4, (2, 3, 5, 6)  # match_mode in the public history. The last ones: custom, bots, tests, tutorial
 # Minutes played -> (good, great). Good is about the middle of all players, great the best quarter. From
 # /v1/analytics/player-stats/metrics for 10 to 31 December 2026, matches of 25-35, 35-45 and 45-55 minutes.
@@ -198,6 +198,8 @@ def effect_words(does: dict) -> str:
 
 # --- The cursed set: broker_curses.py holds the deals, this file what they do to your things ---
 
+LETS_GO_S = 7 * 86400             # he lets one match that you left go in so long. More often, and leaving would pay
+PENDING_MOST = 40                 # matches he waits to hear about
 LEAST_STAKE = 500                 # empty hands do not make a curse free
 CASH_WAITS_S = 86400              # a match he never heard about keeps the coin's pot locked this long
 PACT_COLD_S = 45 * 86400          # no Standard match for so long, and a curse lets go
@@ -302,7 +304,8 @@ class Goods:
         self._owed = 0            # what a curse adds to the news he just took, paid once he has seen the match
         self.extra = 0            # what your things brought in the last settled match, next to the contract
         self.me = ""              # the hero you play
-        self._on_the_watch: list[str] = []  # bought while the watch that just ended was running
+        self._on_the_watch: list[str] = []  # bought while the watch that just ended was running, and what it cost
+        self._it_cost = 0
         if self.book["pact"] and self.book["night"] and not self.book["night"].get("over") and not practice:
             self.hand_in(self.book["night"]["match_id"])  # closing him in the middle of a match is no way out either
 
@@ -314,7 +317,7 @@ class Goods:
         empty = {
             "trust": min(TRUST_FOR_OLD_TRADES, sold + 2 * bought), "spent": 100 * bought, "owned": [], "paper": "match", "hat": "",
             "done": {}, "work": "quiet", "ranked_work": "win", "week": -10**6, "night": {}, "heard": {}, "pending": [], "settled": [], "pact": {}, "lifted": [], "debt": 0,
-            "signed_on": {},
+            "signed_on": {}, "lifted_in": {}, "let_go": 0.0,
         }
         if self.practice:  # the demo shows a shop with something in it
             return {**empty, "trust": 70, "spent": 1500, "owned": ["paper:Mina", "radio", "neon", "cat", "wall_safe"],
@@ -334,7 +337,7 @@ class Goods:
         book["pending"] = [
             p for p in book["pending"] if isinstance(p, dict) and isinstance(p.get("match_id"), str) and p.get("work") in WORK
             and _whole(p.get("news")) and _number(p.get("at"))
-        ][-12:]
+        ][-PENDING_MOST:]
         pact = book["pact"]
         if not (pact.get("key") in PACTS and _whole(pact.get("loss")) and pact["loss"] > 0 and _whole(pact.get("kept")) and isinstance(pact.get("seen"), list)
                 and isinstance(pact.get("catch"), list) and all(x in CATCHES for x in pact["catch"]) and isinstance(pact.get("hero"), str)):
@@ -352,7 +355,10 @@ class Goods:
             pact["left"] = pact["left"] if _whole(pact.get("left")) else 0
             pact["played"] = pact["played"] if _whole(pact.get("played")) else pact["kept"]
             pact["bought"] = [x for x in pact["bought"] if isinstance(x, str)] if isinstance(pact.get("bought"), list) else []
+            pact["cost"] = max(0, pact["cost"]) if _whole(pact.get("cost")) else 0
         book["signed_on"] = {k: day for k, day in book["signed_on"].items() if k in PACTS and isinstance(day, str)}
+        book["lifted_in"] = {k: week for k, week in book["lifted_in"].items() if k in PACTS and _whole(week)}
+        book["let_go"] = book["let_go"] if _number(book["let_go"]) else 0.0
         book["lifted"] = list(dict.fromkeys(x for x in book["lifted"] if isinstance(x, str) and x in PACTS))  # in the order you lifted them
         book["week"] = book["week"] if _whole(book["week"]) else empty["week"]
         if book["ranked_work"] not in RANKED_WORK:
@@ -564,7 +570,7 @@ class Goods:
             others = [p for p in self.book["pending"] if p is not before]
             order = before["work"] if before and self.is_caught("order") else self.book["work"]  # he had picked the next one by then
             self.book["pending"] = [*others, {"match_id": match_id, "work": order, "ranked": self.book["ranked_work"], "news": night["news"],
-                                                "names": len(night.get("names", ())), "due": night.get("due", 0), "at": time.time()}][-12:]
+                                                "names": len(night.get("names", ())), "due": night.get("due", 0), "at": time.time()}][-PENDING_MOST:]
             pact = self.book["pact"]
             if pact and match_id not in pact["seen"]:
                 pact["seen"].append(match_id)
@@ -583,6 +589,7 @@ class Goods:
         self.book["settled"] = [*self.book["settled"], match_id][-20:]
         in_standard = is_standard(match)
         order = work["work"] if in_standard else work["ranked"] if work.get("ranked") in RANKED_WORK else "win"
+        was_judged = False
         level, did = grade(order, match) if in_standard else grade_ranked(order, match)
         pay, signed, self.verdict, self.extra, self.side, self.leak = 0, "", (), 0, 0, 0
         on = lambda effect: self.sway(effect, hero)
@@ -603,12 +610,13 @@ class Goods:
             self.book["pact"]["seen"].remove(match_id)
             if in_standard:
                 full = self.boosted(pay)
-                did = " ".join(filter(None, (did, self._judge_pact(match_id, match, hero, work, pay))))
-                pay = full
+                news = self._judge_pact(match_id, match, hero, work, pay)
+                was_judged, did = bool(news), " ".join(filter(None, (did, news)))
+                pay = pay if self.verdict[:1] == ("broken",) else full
             elif level >= 0:
                 did += " Your curse slept through it."
         self.save()
-        return None if level < 0 and not self.verdict else (pay, max(level, 0), did, signed)
+        return None if level < 0 and not self.verdict and not was_judged else (pay, max(level, 0), did, signed)
 
     # --- Curses ---
 
@@ -659,6 +667,7 @@ class Goods:
     def take_back(self, and_best: bool = True) -> list[str]:
         """Everything you bought on a curse goes, and with and_best your best thing too. Returns their names."""
         gone = [x for x in self._on_the_watch if self.owns(x)]
+        self.book["spent"] = max(0, self.book["spent"] - self._it_cost)  # what he takes back never went over the counter
         gone += [x for x in (self.dearest(gone),) if x and and_best]
         self._take_off(gone)
         self.save()
@@ -677,6 +686,10 @@ class Goods:
     def was_signed_today(self, key: str) -> bool:
         return self.book["signed_on"].get(key) == time.strftime("%Y-%m-%d") and not self.practice
 
+    def was_lifted_this_week(self, key: str) -> bool:
+        """Each pays once a week, or the easiest of the four would be all anybody plays."""
+        return self.book["lifted_in"].get(key) == self.week() and not self.practice
+
     def sign(self, key: str, souls: int):
         """The caller has asked twice, and pays out what you get for signing."""
         terms, thing, price = self.deal_of(key)
@@ -684,7 +697,7 @@ class Goods:
             self.book["night"] = {}  # it starts with the next match
         self.book["pact"] = {
             "key": key, "loss": self.stake_of(key, souls), "kept": 0, "played": 0, "seen": [], "catch": self.catch_of(key),
-            "hero": self.face() if key == "wax_mask" else "", "won": False, "left": 0, "bought": [], "at": time.time(), "terms": terms,
+            "hero": self.face() if key == "wax_mask" else "", "won": False, "left": 0, "bought": [], "cost": 0, "at": time.time(), "terms": terms,
             "pot": terms["wax"] if key == "black_candle" else broker_curses.ROPE_START if key == "frayed_rope" else 0, "paid": 0,
             "pawn": thing if key == "pawn_ticket" else "",
         }
@@ -697,35 +710,39 @@ class Goods:
     def _judge_pact(self, match_id: str, match: dict, hero: str, work: dict, pay: int) -> str:
         """
         Sets self.verdict when this Standard match ends the curse, and self.side and self.leak to what it moves now.
-        Returns why it broke, or how far you are. A crash ends nothing: the first match you leave does not count. From
-        then on one you left is judged by how it ended, or leaving would be the way out of every loss.
+        Returns why it broke, or how far you are. A crash ends nothing: the first match you leave does not count. Leave
+        another one within a week, in this deal or the next, and it is judged by how it ended, or leaving would be the
+        way out of every loss.
         """
         pact = self.book["pact"]
         levels = {order: grade(order, match, left_too=True)[0] for order in WORK}
         if levels["quiet"] < 0:
             return ""  # too short, or no ordinary match: it never happened
         pact["at"] = time.time()
+        again = ""
         if match.get("abandoned_time_s"):
             pact["left"] += 1
-            if pact["left"] == 1:
+            if not 0 <= time.time() - self.book["let_go"] < LETS_GO_S:
+                self.book["let_go"] = time.time()
                 self.verdict = ("left", pact["key"], 0)
-                return f"{PACTS[pact['key']].name} still runs. Next time you leave, that match counts."
+                return f"{PACTS[pact['key']].name} still runs. Leave again within a week, and that match counts."
+            again = "You left again, so this one counts. "
         key, due = pact["key"], work["due"] if _whole(work.get("due")) else 0
         names = work["names"] if _whole(work.get("names")) else 0
         seen = broker_curses.Seen(
             match_id, hero, has_won(match), levels[work["work"]], levels, match["player_deaths"], work["news"], names, pay, {x: WORK[x][0] for x in WORK})
         end, says, self.side = broker_curses.judge(pact, seen)
-        self.side += due
+        self.side += due * (end != "broken")
         self.leak = pact["terms"].get("leaks", 0)
         if end:
             self._end_pact(end, pact)
-        return says
+        return (again + says).strip()
 
     def _end_pact(self, end: str, pact: dict):
         """end: "lifted", "broken", or "due" when it depends on what is in your purse."""
         key = pact["key"]
         gain = {"ferry_coin": pact["pot"], "black_candle": pact["pot"]}.get(key, pact["terms"].get("pays", 0) if key in ("glass_eye", "frayed_rope", "two_calf") else 0)
-        self._on_the_watch, self.book["pact"] = pact["bought"], {}
+        self._on_the_watch, self._it_cost, self.book["pact"] = pact["bought"], pact["cost"], {}
         if end == "lifted":
             if key == "pawn_ticket" and not self.owns(pact["pawn"]):
                 self.book["owned"].append(pact["pawn"])
@@ -740,6 +757,7 @@ class Goods:
     def lift(self, key: str):
         if key not in self.book["lifted"]:
             self.book["lifted"].append(key)
+        self.book["lifted_in"][key] = self.week()
         if len(self.book["lifted"]) >= FOR_THE_PAPER and not self.owns(f"paper:{CURSE}"):
             self.book["owned"].append(f"paper:{CURSE}")
         self.save()
@@ -843,6 +861,7 @@ class Goods:
         self.book["spent"] += price
         if self.runs("dead_watch") or self.runs("shark_tooth"):
             self.book["pact"]["bought"].append(key)
+            self.book["pact"]["cost"] += price
         if key in WARES and WARES[key].kind == "hat":
             self.book["hat"] = key
         elif key not in WARES and not self.book["paper"]:

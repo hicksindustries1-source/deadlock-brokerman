@@ -25,13 +25,13 @@ PACTS = {
     "hollow_bell": Pact("Hollow bell", 3, "It rings when you stop talking."),             # free dirt, against what there is between you two
     "blood_ink": Pact("Blood ink", 3, "Sign here. Don't ask whose."),                     # four times the Souls, or a debt
     "dead_watch": Pact("Dead man's watch", 5, "Still running. He isn't."),                # his whole shelf at half price, or he takes it back
-    "ferry_coin": Pact("Ferryman's coin", 4, "He waits. Not long.", {"start": (100, 125, 150)}),                        # double it, or take it and go
+    "ferry_coin": Pact("Ferryman's coin", 4, "He waits. Not long.", {"start": (150, 200, 250)}),                        # double it, or take it and go
     "bone_dice": Pact("Bone dice", 3, "Somebody's knuckles. Lucky ones.", {"miss": (20, 25, 30)}),                     # every contract pay is rolled for
     "wax_mask": Pact("Wax mask", 5, "It fits everybody. That's the trouble.", {"matches": (4, 5, 6), "pays": (500, 600, 700)}),  # be somebody else for a night
-    "glass_eye": Pact("Glass eye", 2, "It follows you. They all do.", {"matches": (2, 3), "names": (5, 6), "pays": (700, 800, 900)}),  # the whole other team, named
+    "glass_eye": Pact("Glass eye", 2, "It follows you. They all do.", {"matches": (2, 3), "names": (5, 6), "pays": (400, 500, 600)}),  # the whole other team named, and the contract delivered
     "shark_tooth": Pact("Shark's tooth", 4, "I lend. It bites.", {"matches": (4, 5), "lends": (1000, 1500, 2000)}),    # Souls now, more back later
     "black_candle": Pact("Black candle", 3, "It burns when you die.", {"wax": (900, 1050, 1200), "burns": (40, 45, 50)}),  # a pot that melts with every death
-    "crooked_ladder": Pact("Crooked ladder", 3, "Every rung's higher than the last.", {"first": (100, 125, 150)}),     # paid on every rung, and it all goes when you fall
+    "crooked_ladder": Pact("Crooked ladder", 3, "Every rung's higher than the last.", {"first": (150, 200, 250)}),     # paid on every rung, and it all goes when you fall
     "sealed_letter": Pact("Sealed letter", 3, "Don't open it. I'll know.", {"pays": (200, 250, 300), "fine": (400, 500)}),  # an order you read when it is too late
     "frayed_rope": Pact("Frayed rope", 0, "You on one end. Guess who's on the other.", {"pays": (600, 700, 800)}),  # a tug of war, as long as it takes
     "two_calf": Pact("Two-headed calf", 3, "One head's quiet. The other isn't.", {"matches": (2, 3), "pays": (700, 800, 900)}),  # two contracts in one match
@@ -43,7 +43,7 @@ WEEK_ONE = date(2027, 1, 4).toordinal()  # a Monday. Its four are the first of a
 BOOST = {"blood_ink": 300, "moth_purse": 200}  # percent more on everything you earn, past any purse
 BELL_NEWS = 3        # pieces of news, every match
 WORK_DUE = 3         # contracts to deliver for the watch and the pawn ticket
-INTEREST = 150       # percent of what the shark lent
+INTEREST = 120       # percent of what the shark lent
 COIN_WAITS = 2       # wins before you may take the coin's pot
 ROPE_START, ROPE_TOP = 3, 6
 LETTERS_DUE = 2      # letters to guess right, of three
@@ -110,17 +110,17 @@ def deal(key: str, terms: dict, souls: int, catch: str, face: str, thing: str, p
     t, name = terms, PACTS[key].name
     n = t.get("matches", PACTS[key].matches)
     return f"{name}. " + {
-        "bent_penny": lambda: f"All your Souls on your next match. Win it, and {souls} becomes {2 * souls}. Lose it, and it's 0.",
+        "bent_penny": lambda: f"All your Souls on your next match. Win it, and {souls} becomes {2 * souls}. Lose it, and those {souls} are mine.",
         "hollow_bell": lambda: f"All my dirt is free for {_matches(n)}. Bring me {BELL_NEWS} pieces of news in each. Do it, and you're family. Miss one, and it's bad blood.",
         "blood_ink": lambda: f"Deliver {n} contracts in a row: {BOOST[key]}% more Souls on everything, past your cap. {catch} Fail once, and {souls} becomes {souls - stake(key, t, souls)}.",
         "dead_watch": lambda: f"My whole shelf at half price, every lock open. Deliver {WORK_DUE} contracts in {_matches(n)}. Fail, and I take it all back, with the best thing you own.",
-        "ferry_coin": lambda: f"Win, and there's {t['start']} on the boat. Every win doubles it, up to {t['start'] * 2 ** (n - 1)}. From the second on, take it whenever you like. Lose first, and you pay me what was on it.",
+        "ferry_coin": lambda: f"Win, and there's {t['start']} on the boat. Every win doubles it, up to {t['start'] * 2 ** (n - 1)}. From the second on, take it whenever you like. Lose the first, and you pay me {t['start']}. Lose later, and only the boat goes down.",
         "bone_dice": lambda: f"{_matches(n)}. I roll for each one. Deliver, and your contract pays one to six times over. Miss, and you pay me {t['miss']} a pip.",
         "wax_mask": lambda: f"This week it's {face}. Deliver one contract as {face} in {_matches(n)}, and the paper's yours for nothing. Own it already? {t['pays']} Souls. Fail, and you pay me {price} for the wax.",
-        "glass_eye": lambda: f"Bring me news on {t['names']} different names in one match. You get {_matches(n)} to try. {t['pays']} Souls. Fail, and I give them yours: Heat 4.",
+        "glass_eye": lambda: f"Bring me news on {t['names']} different names in one match, and deliver your contract in it. You get {_matches(n)} to try. {t['pays']} Souls. Fail, and I give them yours: Heat 4.",
         "shark_tooth": lambda: f"{t['lends']} Souls, right now. In {_matches(n)} I want {t['lends'] * INTEREST // 100} back. Can't pay? Then I take what you bought with it, and you still owe me.",
         "black_candle": lambda: f"{t['wax']} Souls of wax. Every time you die, {t['burns']} melts. What's left after {_matches(n)} is yours. Burns out early, and you pay me {t['wax'] // 2}.",
-        "crooked_ladder": lambda: f"Three matches, three rungs. Win or deliver: {t['first']}. Deliver: {t['first'] * 2} more. Deliver and win: {t['first'] * 4} more. Slip, and I want back double what you got.",
+        "crooked_ladder": lambda: f"Three matches, three rungs. Win or deliver: {t['first']}. Deliver: {t['first'] * 2} more. Deliver and win: {t['first'] * 4} more. Slip, and I want it all back, and {t['first']} more.",
         "sealed_letter": lambda: f"There's an order in it, a new one every match. You read it afterwards. Guess right, {t['pays']} each. Fewer than {LETTERS_DUE} right of {n}, and it's {t['fine']} for me.",
         "frayed_rope": lambda: f"A contract pulls it your way, a great one twice. A miss pulls it mine. Three pulls ahead, and it's {t['pays']} for you. Three behind, and it's {t['pays']} for me.",
         "two_calf": lambda: f"Quiet and loud in the same match: die less than most, kill more than most. You get {_matches(n)}. {t['pays']} Souls. Fail, and it's {stake(key, t, souls)} for me.",
@@ -133,15 +133,15 @@ def risk(key: str, terms: dict, souls: int, bond: int, floor: int, thing: str, p
     """Only what a failure costs: said between the two clicks that sign it."""
     loss = stake(key, terms, souls, price)
     return {
-        "bent_penny": "Lose, and you're at 0.",
+        "bent_penny": f"Lose, and {souls} Souls are gone.",
         "hollow_bell": f"Miss one, and {bond} trust between us becomes {floor}.",
         "blood_ink": f"Fail, or miss the catch, and you're at {souls - loss}.",
         "dead_watch": f"Fail, and your {thing} goes too.",
-        "ferry_coin": f"Lose, and you pay me {terms.get('start')} or more.",
+        "ferry_coin": f"Lose the first, and you pay me {loss}.",
         "bone_dice": f"Three sixes and three misses, and that's {terms.get('miss', 0) * 18} for me.",
         "glass_eye": "Fail, and it's Heat 4.",
         "shark_tooth": f"It's {loss} I want back, not {terms.get('lends')}.",
-        "crooked_ladder": f"Fall from the top rung, and it's {terms.get('first', 0) * 6} for me.",
+        "crooked_ladder": f"Fall from the top rung, and it's {terms.get('first', 0) * 4} for me.",
         "moth_purse": f"{terms.get('leaks')}% of everything you have, every match.",
         "pawn_ticket": f"Fail, and your {thing} is gone, with {price} Souls.",
     }.get(key, f"Fail, and it's {loss} Souls for me.")
@@ -177,7 +177,7 @@ def status(pact: dict, work: str, thing: str) -> str:
         "ferry_coin": lambda: f"{pact['pot']} on the boat. {'Take it, or win and double it.' if kept >= COIN_WAITS else 'Win the next one.'}" if kept else f"win, and there's {t['start']} on the boat.",
         "bone_dice": lambda: f"{_matches(left)} left. Deliver, and the dice pay you. {work}",
         "wax_mask": lambda: f"one contract as {pact['hero']}, {_matches(left)} left. {work}",
-        "glass_eye": lambda: f"news on {t['names']} different names in one match. {_matches(left)} left.",
+        "glass_eye": lambda: f"news on {t['names']} different names and the contract, in one match. {_matches(left)} left. {work}",
         "shark_tooth": lambda: f"{pact['loss']} Souls in {_matches(left)}. Have them ready.",
         "black_candle": lambda: f"{pact['pot']} of wax, {_matches(left)} left. Don't die.",
         "crooked_ladder": lambda: ("first rung: win or deliver.", "second rung: deliver.", "last rung: deliver, and win.")[min(2, kept)] + f" {work}",
@@ -226,7 +226,7 @@ def judge(pact: dict, seen: Seen) -> tuple[str, str, int]:
         return "", f"{pact['kept']} of {WORK_DUE} on the {'watch' if key == 'dead_watch' else 'ticket'}, {_matches(left)} left.", 0
     if key == "ferry_coin":
         if not seen.won:
-            pact["loss"] = max(pact["pot"], t["start"])
+            pact["loss"] = 0 if pact["kept"] else t["start"]
             return "broken", "The boat went down.", 0
         pact["kept"] += 1
         pact["pot"] = pact["pot"] * 2 or t["start"]
@@ -240,9 +240,9 @@ def judge(pact: dict, seen: Seen) -> tuple[str, str, int]:
             return "lifted", f"Nobody could tell you from {pact['hero']}.", 0
         return ("", f"{_matches(left)} left to be {pact['hero']}.", 0) if left > 0 else ("broken", "The wax melted.", 0)
     if key == "glass_eye":
-        if seen.names >= t["names"]:
+        if seen.names >= t["names"] and did:
             return "lifted", f"{seen.names} names. It saw them all.", 0
-        return ("", f"{seen.names} of {t['names']} names. {_matches(left)} left.", 0) if left > 0 else ("broken", "It looked at you instead.", 0)
+        return ("", f"{min(seen.names, t['names'])} of {t['names']} names{', but no contract' * (seen.names >= t['names'])}. {_matches(left)} left.", 0) if left > 0 else ("broken", "It looked at you instead.", 0)
     if key == "shark_tooth":
         return ("", f"{_matches(left)}, then I want {pact['loss']}.", 0) if left > 0 else ("due", "Payday.", 0)
     if key == "black_candle":
@@ -253,7 +253,7 @@ def judge(pact: dict, seen: Seen) -> tuple[str, str, int]:
     if key == "crooked_ladder":
         rung = pact["kept"]
         if not (did or seen.won, did, did and seen.won)[rung]:
-            pact["loss"] = max(2 * pact["paid"], t["first"])
+            pact["loss"] = pact["paid"] + t["first"]
             return "broken", "You slipped.", 0
         souls = t["first"] * 2 ** rung
         pact["kept"], pact["paid"] = rung + 1, pact["paid"] + souls
