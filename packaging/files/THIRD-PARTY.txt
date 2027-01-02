@@ -1,5 +1,6 @@
 Deadlock Brokerman is free software under the GNU General Public License v3 (LICENSE.txt).
-Its complete source code is the .py files in the app folder.
+Its complete source code is the .py files in the app folder. The small program that
+starts him is packaging/program/brokerman.c in the repository.
 
 Included, each under its own licence (full texts are in the python folder):
 Python 3.12.10            PSF License

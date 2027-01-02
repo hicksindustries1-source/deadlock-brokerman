@@ -21,7 +21,7 @@ run_brokerman.bat
 
 - **Deadlock's game log** (needed): `-condebug` in the game's Steam launch options.
 - **Pictures** (needed): download by themselves.
-- **His own words** (optional): a small language model that runs on your PC, about 2 GB, fetched after you say yes. No account, nothing goes online. If you already have Ollama with `llama3.2:3b`, he uses that copy. It runs on the processor and leaves the graphics card to the game. It takes about 2.3 GB of memory, also during a match, and doesn't start with less than 3 GB free. His calls and timers never wait for it. To keep it out of matches, switch off "Own replies in a match" in House rules. Without it he keeps to written lines.
+- **His own words** (optional): a small language model that runs on your PC, about 2 GB, fetched after you say yes. No account, nothing goes online. If you already have Ollama with `llama3.2:3b`, he uses that copy. It runs on the processor and leaves the graphics card to the game. During a match it uses at most two processor threads, but you can still lose frames while he thinks. It takes about 2.3 GB of memory, also during a match, and doesn't start with less than 3 GB free. His calls and timers never wait for it. To keep it out of matches, switch off "Own replies in a match" in House rules. Without it he keeps to written lines.
 - **Talking to him** (optional): about 85 MB, then a microphone test. The speech model comes from this repository's `speech-model` branch, so that download works for others once the repository is public.
 
 `run_brokerman.bat --setup` opens the window again. Play in borderless windowed. `run_brokerman_demo.bat` shows a saved example match, without the game.
@@ -33,8 +33,10 @@ Players don't need any of this: `py -3.12 packaging/build_zip.py . out` builds o
 - **Your lane:** one order for each enemy, then the full play with counters, build and ability order.
 - **Big fights:** how to take the Rift, Urn or Mid-Boss with these two teams.
 - **Your builds:** he reads your recent games on the hero and names the next buy in your usual order, or a counter when strong players clearly buy one against this team.
+- **His clock:** he reads the match clock on your screen, so his calls wait through a pause.
 - **What you're doing:** tell him "going to farm", "pushing yellow" or "I'm low" and he gives you an order at once.
 - **Anything else:** ask him whatever you like, not only about the match. Try "what's the word in New York". His gossip retells headlines from the game's own newspaper.
+- **Straight questions:** ask if he records you, what he sees on your screen, or whether you can get banned. He gives the same plain answer at every Heat below 6. After bad news from real life he stays kind for a while, even when he was angry.
 - **Any item:** ask "Healbane or Metal Skin?" or "why?". This works offline.
 - **Business:** sell him intel, take jobs, bet on your own win. His Souls are play money.
 - **Seasons:** snow and lights in winter, blossoms in spring, a block party in summer, falling leaves in autumn. It follows your PC's date and time zone. The Season button in House rules picks one or turns it off. Nothing falls during a match.
@@ -83,7 +85,10 @@ Open **Ranked** in the panel to see which heroes you have unlocked for Ranked an
 | F6 | The next big fight. Again: the one after it. |
 | F8 | Open or close his shop. The X closes him. |
 | F10 | "The match starts now", if the timers have no clock. |
+| F11 | Skip the item he just named. Hold: you already have it. Either way he names the next one. |
 | N | Hold to talk to him, once you switched it on in the setup window. |
+
+You can also say or type "skip it" or "I already have it", or use the two buttons by "Next" in his panel. He takes your word for what you own, but he only pays for an item he has seen on your screen.
 
 ## What he reads
 

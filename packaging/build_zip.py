@@ -7,11 +7,13 @@ screenshots, logs) and Valve's pictures are never copied, because nothing is cop
 """
 import hashlib
 import io
+import os
 import re
 import shutil
 import subprocess
 import sys
 import tarfile
+import tempfile
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -87,6 +89,29 @@ def install_packages(site: Path):
     shutil.rmtree(site / "bin", ignore_errors=True)
 
 
+def make_program(target: Path, icon: Path):
+    """"Deadlock Brokerman.exe" from packaging/program, with his logo. Needs MinGW's gcc, on Windows or Linux."""
+    tools = [shutil.which(f"x86_64-w64-mingw32-{name}") or os.name == "nt" and shutil.which(name) for name in ("gcc", "windres")]
+    if not all(tools):
+        raise SystemExit("MinGW's gcc and windres are missing. On Ubuntu: apt install gcc-mingw-w64-x86-64")
+    with tempfile.TemporaryDirectory() as folder:
+        work = Path(folder)
+        for f in (HERE / "program").iterdir():
+            shutil.copyfile(f, work / f.name)
+        shutil.copyfile(icon, work / "brokerman.ico")
+        rc = work / "brokerman.rc"
+        rc.write_text(rc.read_text().replace("VERSION_NUMBERS", ",".join(version().split(".")) + ",0"))
+        subprocess.check_call([tools[1], "brokerman.rc", "-O", "coff", "-o", "logo.o"], cwd=work)
+        subprocess.check_call([tools[0], "-O2", "-s", "-static", "-municode", "-mwindows", "-Wall", "brokerman.c", "logo.o", "-o", "him.exe"], cwd=work)
+        shutil.copyfile(work / "him.exe", target)
+
+
+def version() -> str:
+    """From the tag he is built for, v1.2.3."""
+    tag = re.fullmatch(r"v(\d+\.\d+\.\d+)", os.environ.get("GITHUB_REF_NAME", ""))
+    return tag.group(1) if tag else "0.0.0"
+
+
 def add_speech_model(target: Path, setup_voice: str):
     """The four tested files, so voice works without a download. Checked against setup_voice.py's own checksums."""
     wanted = dict(re.findall(r'"([\w.-]+\.(?:onnx|txt))": "([0-9a-f]{64})"', setup_voice))
@@ -140,7 +165,8 @@ def main():
         launcher.get_engine(engine, lambda words: None)
     shutil.copytree(engine, app / "engine")
     shutil.copytree(HERE / "licenses", root / "licenses")
-    for f in (HERE / "files").iterdir():  # start buttons, first steps, licences
+    make_program(root / "Deadlock Brokerman.exe", source / "assets/logo/brokerman.ico")
+    for f in (HERE / "files").iterdir():  # first steps, licences, and a way in when a virus scanner takes the program away
         text = f.read_text(encoding="utf-8").replace("\r\n", "\n").replace("\n", "\r\n")
         (root / f.name).write_bytes(text.encode("utf-8"))
     zip_path = out / "Deadlock-Brokerman-Windows.zip"

@@ -70,7 +70,7 @@ setup_window = shot("1-setup")
 assert setup_window != before and window.poll() is None, "the setup window did not open"
 window.kill()
 time.sleep(1)
-subprocess.check_call(["cmd", "/c", "Try the demo.bat"], cwd=ROOT)
+subprocess.check_call([str(ROOT / "Deadlock Brokerman.exe"), "--demo"], cwd=ROOT)
 time.sleep(25)
 seen = [before, shot("1-started")]
 for name, code in (("2-F9", 0x78), ("2-F11", 0x7A), ("3-F6", 0x75), ("4-F8", 0x77)):

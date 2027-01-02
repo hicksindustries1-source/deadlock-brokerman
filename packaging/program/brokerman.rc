@@ -1,0 +1,23 @@
+#include <winver.h>
+1 ICON "brokerman.ico"
+1 24 "brokerman.manifest"
+1 VERSIONINFO
+FILEVERSION VERSION_NUMBERS
+PRODUCTVERSION VERSION_NUMBERS
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904B0"
+    BEGIN
+      VALUE "CompanyName", "Hicks Industries"
+      VALUE "FileDescription", "Deadlock Brokerman"
+      VALUE "ProductName", "Deadlock Brokerman"
+      VALUE "OriginalFilename", "Deadlock Brokerman.exe"
+      VALUE "LegalCopyright", "GPL v3. Fan project, not made or approved by Valve."
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x409, 1200
+  END
+END
