@@ -67,7 +67,7 @@ Heat runs from 0 to 6, and it changes the Brokerman himself.
 
 ## Ranked
 
-Off at first. Switch on "Ranked hero swaps" under House rules. This part is new and was tried in few real Ranked matches, so check what he says. Then open **Ranked** in the panel to see which heroes you have unlocked for Ranked and which to queue with.
+Off at first. Switch on "Ranked hero swaps" under House rules. This part is new and has not been tried in a real Ranked match yet, so check what he says. Then open **Ranked** in the panel to see which heroes you have unlocked for Ranked and which to queue with.
 
 - He counts your points from your public match history: 2 for a Standard win, 1 for a loss, 30 to unlock. That history can miss games. If a face is wrong, click it and he remembers.
 - In the waiting area he reads the portraits at the top of the screen, crosses out every taken hero and tells you once whether to swap. He only names heroes you have unlocked. When your hero is fine, he says so or stays quiet.
