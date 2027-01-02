@@ -500,6 +500,8 @@ _BROKEN = re.compile(r"\b(?:as an ai|language model|assistant|i can(?:'t|not) (?
 # What he never says, and what he does not say to somebody he likes.
 _NEVER = re.compile(r"\bcancer\b|\b(?:kill|hang|hurt) yourself\b|\b(?:cut|slit|slash)\b.*\bthroats?\b", re.IGNORECASE)
 _HARSH = re.compile(r"\bshut (?:up|it|your)\b|\bget (?:lost|out)\b|\bgo away\b|\bstop (?:talking|bothering)\b|\bbeat it\b|\bpiss off\b|\bnobody asked\b|\bleave me alone\b|\b(?:you're|you are) (?:done|useless|pathetic|worthless)\b", re.IGNORECASE)
+# Nor does he tell you what you are: he can't know, and the model guesses.
+_MAN_OR_WOMAN = re.compile(r"\b(?:you're|you are|such|what|my|good|lucky|smart) (?:an? )?(?:\w+ )?(?:man|woman|boy|girl|lad|lady|gentleman|guy)\b(?! (?:who|that|with|in|on|at)\b)", re.IGNORECASE)
 # In a match "Mag is sold" would be taken for the truth about the shop. What he has no list for, he says nothing about.
 _STOCK = re.compile(r"\b(?:sold(?: out)?|out of stock|discontinued)\b|\b(?:don't|do not|doesn't|never|can't) (?:carry|stock|sell|have (?:that|it|any))\b|^(?!(?:he|she|they|it|that|who|time|everybody|nobody)\b)[\w' ]{2,30}?(?:'s| is| are| has| have)(?: been)? (?:long )?(?:gone|dead)\b", re.IGNORECASE)
 _KNOWN_WORDS = set("""i i'm i'll i've i'd ok okay god broadway deadlock broker brokerman souls soul heat ledger patron patrons ritual
@@ -526,6 +528,8 @@ _EVERYDAY_NAMES = set("""monday tuesday wednesday thursday friday saturday sunda
     october november december year eve christmas halloween easter thanksgiving new york manhattan brooklyn bronx queens harlem city street avenue
     america american english italian french irish chinese mexican german russian greek i'd god jesus lord hell heaven knicks yankees mother""".split())
 # A plain question about the world, which has one right answer. "Who killed him" and "what's good tonight" are not.
+# Answered from what you told him, when you told him something that fits: "what colour was her coat"
+_A_DETAIL = re.compile(r"(?:(?:so|and|but|hey|ok|okay|wait) )*(?:what colou?r|who(?:'s| is| was| wears| has| had| owns| took| drives| did)|which|where(?:'s| is| was| did| are| were)|how (?:many|much)|when(?:'s| is| was| did))\b", re.IGNORECASE)
 _LEADS_IN = re.compile(r"^(?:(?:hey|so|and|but|ok|okay|well|broker|do you know|can you tell me|could you tell me|tell me|quick question) )+|\b(?:to|for) me$", re.IGNORECASE)
 _WORLD = re.compile(
     r"^(?:what|whats|what's|who|who's|whos|where|where's|when|when's|which|why|how (?:many|much|far|tall|big|old|long|fast|deep|heavy|hot|high|does|do|did|is|are|was)|is|are|was|were|did|does|explain|spell|define|name the)\b",
@@ -708,6 +712,10 @@ class Tongue:
                 sizes.pop(0)
                 self._from += 1
 
+    def read_less(self):
+        """He was too slow: next time he reads only the last lines again. The rest he still finds when you touch on it."""
+        self._fit(AFTER_START, AFTER_START)
+
     def recent(self) -> list[tuple[str, str]]:
         return [(you, him) for you, him, _ in self.said[self._from:]]
 
@@ -798,7 +806,9 @@ class Tongue:
             loose = self.kind_of(text)
         said_before = self.recent()
         asks = asks_back(text)
-        facts = [*facts, *self.talks.recall(text, len(said_before), manner)]
+        told = self.talks.recall(text, len(said_before), manner)
+        asks = asks or bool(told and _A_DETAIL.match(self.plainer(text)))
+        facts = [*facts, *told]
         messages = [{"role": "system", "content": self.persona(me, call, tone, mood, manner, self.samples(me) if manner == "friend" else ())}]
         if not ENGINE.running():
             self._fit(AFTER_START, AFTER_START)
@@ -809,7 +819,7 @@ class Tongue:
         given = " ".join([text, me, call, tone, mood, *facts, *(you for you, _ in said_before), *(him for _, him in said_before[-3:])])
         started, turn = time.monotonic(), self._turn
         limit = THINK_S if ENGINE.running() else LOAD_S
-        for heat in (0.2, 0.5) if loose == "fact" else (0.7, 0.5):  # one more try when nothing of the first was fit to say
+        for heat in (0.2, 0.5) if loose == "fact" or asks else (0.7, 0.5):  # one more try when nothing of the first was fit to say
             left = limit - (time.monotonic() - started)
             if left < 3:
                 return ""
@@ -818,10 +828,14 @@ class Tongue:
             except Exception as e:
                 if turn == self._turn:  # else a match began and it was stopped on purpose
                     print(f"[mind] The local model did not answer: {e!r}", flush=True)
+                    self.read_less()
                     if not ENGINE.running():
                         self._gave_up()
                 return ""
             said = self._once(self.check(raw, given, others, loose), " ".join(him for _, him in said_before))
+            if asks and len(raw.split()) == 1:  # "Red." is all it takes, if that is what you told him
+                word = raw.strip(" .!?")
+                said = word[:1].upper() + word[1:] + "." if re.search(rf"(?<!\w){re.escape(word)}(?!\w)", given, re.IGNORECASE) else ""
             said = self.fit(said, manner, call, [him for _, him in said_before], any("match is on" in fact for fact in facts))
             if said and said not in [him for _, him in said_before] and not self._copied(said, text, manner, self.samples(me)):
                 return said
@@ -922,7 +936,7 @@ class Tongue:
     def fit(said: str, manner: str, call: str, before: list[str], in_match: bool) -> str:
         """Without the sentences that are out of tone, and without your name when he used it a moment ago."""
         kept = [x.strip() for x in re.findall(r"[^.!?]+(?:[.!?]+|$)", re.sub(r"(?<=\d)\.(?=\d)", "\u2024", said)) if x.strip() and not (
-            _NEVER.search(x) or manner in ("friend", "gentle") and _HARSH.search(x) or in_match and _STOCK.search(x.strip()))]
+            _NEVER.search(x) or _MAN_OR_WOMAN.search(x) or manner in ("friend", "gentle") and _HARSH.search(x) or in_match and _STOCK.search(x.strip()))]
         said = " ".join(kept).replace("\u2024", ".")
         if call and any(re.search(rf"\b{re.escape(call)}\b", old, re.IGNORECASE) for old in before[-CALL_AGAIN:]):
             said = re.sub(rf",\s*{re.escape(call)}(?=\s*[.!?,]|$)", "", said, flags=re.IGNORECASE)

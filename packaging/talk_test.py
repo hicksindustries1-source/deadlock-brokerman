@@ -22,6 +22,7 @@ os.chdir(APP)
 sys.path.insert(0, str(APP))
 import live_api  # first, it limits the cores
 import overlay
+from broker_engine import ENGINE
 from broker_lore import Shop
 
 for poller in ("start_game_state_poller", "start_live_match_poller", "start_team_reader", "start_item_scanner_poller"):
@@ -79,6 +80,11 @@ assert "eight" in said.lower() or "8" in said, f"planets: {said}"
 say("my parrot is called Biscuit")
 for i in range(70):
     him.tongue.remember(f"that was fight number {i} in this lane", "Count your fingers.")
+him.tongue.rest()  # as after a pause: he starts again and reads the last lines ahead
+him.get_ready_to_talk()
+ready_by = time.monotonic() + 90
+while (not ENGINE.running() or ENGINE._talking.locked()) and time.monotonic() < ready_by:
+    wait(1)
 took, _, said = say("what's my parrot's name")
 assert "biscuit" in said.lower(), f"forgot the parrot: {said}"
 talk.append(f"70 lines later: {said} ({took:.1f} s)")

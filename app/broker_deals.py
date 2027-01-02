@@ -170,6 +170,13 @@ _GOING = r"\b(?:going|gonna|heading|head|headed|about to|tak(?:e|ing)|do|doing|s
 _STORY = re.compile(
     r"\b(?:go|going|went|break|breaking|run|running) in (?:through|with|by|as|there|disguise)\b|\b(?:hiding|hid|hide) (?:something|anything|it|that|this|her|him|them|from|the|a|an|my|his|under|behind (?:the|a) (?:door|curtain|painting))\b|"
     r"\byou(?:'re| are) (?:hiding|lurking|waiting|farming|running)\b|\bsplit\w* (?:it|that|the (?:money|loot|take|cash|bill|profit)|everything|fifty|sixty|half)\b|\bmissing (?:girl|boy|kid|child|man|woman|person|people|husband|wife|brother|sister|cat|dog|something)\b")
+
+
+def is_story(text: str) -> bool:
+    low = text.lower().replace("\u2019", "'")
+    return bool(_STORY.search(low)) and not re.search(r"\b(?:lane|walker|guardian|patron|urn|rift)\b", low)
+
+
 _PLANS = (
     ("rift", rf"^(?!.*\b(?:they|enemy|enemies)\b).*{_GOING}.*\brift\b"),
     ("mid", rf"^(?!.*\b(?:they|enemy|enemies)\b).*{_GOING}.*\b(?:mid ?boss|rejuv\w*|mid$)(?! lane)"),
@@ -234,10 +241,16 @@ def _lore_lines() -> dict:
         return {}
 
 
+_GOT_A_THING = re.compile(r"\b(?:i|we)(?:'?ve| have)? (?:just )?got (?:an?(?! kill\b| double\b| triple\b| pick\b)|the|some|my|your|our|that|no|to|out|it|so|home|here|there|something|nothing|everything|bored|lost|married|fired|caught|used|ready|lucky|drunk)\b")
+
+
 def read_tag(note: str) -> str:
     """'Mina killed me on green' -> 'got_me'. "" when the note says nothing he can act on."""
     low = note.lower()
-    return next((tag for tag, words in _TAG_WORDS if re.search(words, low)), "")
+    tag = next((tag for tag, words in _TAG_WORDS if re.search(words, low)), "")
+    if tag == "got_them" and _GOT_A_THING.search(low) and not agent._parse_hero_names(note)[0]:
+        return ""  # "I got a necklace" is nobody's death
+    return tag
 
 
 def item_price(item: str) -> int:
@@ -777,7 +790,7 @@ class BackRoom:
         low = " ".join(re.sub(r"[^\w\s']", " ", text.lower().replace("\u2019", "'")).split())
         if not low or len(low.split()) > 14 or _QUESTION.search(low) or "?" in text or agent._parse_hero_names(text)[0]:
             return ""
-        if _STORY.search(low) and not re.search(r"\b(?:lane|walker|guardian|patron|urn|rift)\b", low):
+        if is_story(text):
             return ""
         plan = next((plan for plan, words in _PLANS if re.search(words, low)), "")
         theirs = re.search(r"\b(?:he|she|they|enem(?:y|ies))\b|\b(?:he|she|they)'", low)
