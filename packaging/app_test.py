@@ -107,7 +107,7 @@ def move_from_zip():
         (old / name).parent.mkdir(parents=True, exist_ok=True)
         (old / name).write_text(text)
     before = {str(x.relative_to(old)) for x in old.rglob("*") if x.is_file() and "__pycache__" not in x.parts}
-    subprocess.run([str(python), "-E", "-s", "-c", "import broker_mark; from PyQt6.QtWidgets import QApplication; a = QApplication([]); print(broker_mark.make_shortcut(broker_mark.desktop()))"], cwd=old, check=True)
+    subprocess.run([str(python), "-E", "-s", "-c", "from PyQt6.QtWidgets import QApplication; import broker_mark; a = QApplication([]); print(broker_mark.make_shortcut(broker_mark.desktop()))"], cwd=old, check=True)
     subprocess.Popen([str(python), "-E", "-s", str(old / "overlay.py"), "--demo"], cwd=old, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     check("the older one runs", wait_for(lambda: his(True), 60))
     if not install():
