@@ -25,6 +25,7 @@ PERSONAL = {"hello": "hello", "thanks": "thanks", "shut": "refuse", "short": "re
 
 HEAT_SURCHARGE = 50     # added to agent.DEAL_COST at Heat 2
 BET_WIN = 180           # paid back on a 100 Soul bet that comes in
+PLAIN_BET_WIN = 250     # the same with his shelf closed
 BET_CLOSES_S = 600      # no bets on a match that is half decided
 JOB_PAY = 30
 COOL_AFTER_S = 6 * 3600  # away this long and the street has forgotten you
@@ -99,8 +100,8 @@ FALLBACK_LINES = {
     "game": "Valve made Deadlock. I only run the shop behind it.",
     "orders": "I take orders in Souls. Yours bounced.",
     "score": "I don't keep score. I keep count.",
-    "bets": f"{agent.DEAL_COST} Souls on yourself, early in a match. Win, and I pay {BET_WIN}.",
-    "job": f"I name an item. Buy it that match and I pay {JOB_PAY}.",
+    "bets": f"{agent.DEAL_COST} Souls on yourself, early in a match. Win, and I pay {{win}}.",
+    "job": "I name an item. Buy it that match and I pay {job}.",
     "dirt": "What an enemy buys and skills first. It costs Souls.",
     "full": "Your purse's full. Spend some, or buy a safe.",
     "enough": "That's all the news I can use from one match.",
@@ -605,7 +606,7 @@ class BackRoom:
         lines = [x for x in lines if isinstance(x, str) and x.strip()] if isinstance(lines, list) else []
         fresh = [x for x in lines if x != self._last.get(key)] or lines
         self._last[key] = random.choice(fresh) if fresh else FALLBACK_LINES[key]
-        return self._last[key]
+        return self._last[key].replace("{win}", str(agent.DEAL_COST + self._bet_gain())).replace("{job}", str(self._job_pay()))
 
     # --- Who matters ---
 
@@ -669,6 +670,8 @@ class BackRoom:
 
     def worth(self, note: str) -> int:
         """What a typed or spoken note is worth before he looks at how often he heard that name."""
+        if not broker_goods.is_open():
+            return 40 if len(note.split()) >= 6 else 25
         low = note.lower()
         names_item = any(re.search(rf"\b{re.escape(item.lower())}\b", low) for items in agent.GAME_DATA.get("shop_items", {}).values() for item in items)
         return broker_goods.worth(note, bool(read_tag(note)), names_item)
@@ -756,6 +759,8 @@ class BackRoom:
 
     def purse(self) -> str:
         souls, room = self.stash().get("souls", 0), self.goods.room()
+        if not broker_goods.is_open() and souls >= 0:
+            return f"You've got {souls} with me. Heat {self.heat()} of {agent.MAX_HEAT}."
         if souls < 0:
             return f"You owe me {-souls}. Deliver contracts, and each one wipes some of it. Heat {self.heat()} of {agent.MAX_HEAT}."
         holds = "More than you can carry, so spend some." if souls > room else f"Your purse holds {room}."
@@ -813,9 +818,13 @@ class BackRoom:
         return self.goods.fits(int(self.stash().get("souls", 0)), self._job_pay())
 
     def _job_pay(self) -> int:
+        if not broker_goods.is_open():
+            return JOB_PAY * broker_goods.PLAIN_TIMES
         return JOB_PAY * (100 + self.goods.sway("job")) // 100
 
     def _bet_gain(self) -> int:
+        if not broker_goods.is_open():
+            return PLAIN_BET_WIN - agent.DEAL_COST
         return (BET_WIN - agent.DEAL_COST) * (100 + self.goods.sway("bet")) // 100
 
     def _dirt_pages(self, foe: str, me: str, owned, clock) -> list[tuple[str, list[str]]]:
@@ -975,6 +984,8 @@ class BackRoom:
     def on_his_trade(self, wanted: str, note: str) -> str:
         """Plain questions about his shelf, his contracts, your purse and today's names."""
         goods = self.goods
+        if not broker_goods.is_open():
+            return "No limit. Carry what you like." if wanted == "cap" else "That's closed. Open my shelf under House rules."
         if wanted == "curse":
             return goods.pact_words() or "Four cursed deals on my shelf. No two alike. Free, until they aren't."
         if wanted == "goods":

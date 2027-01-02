@@ -10,6 +10,7 @@ import zlib
 from pathlib import Path
 from typing import Optional
 
+import broker_live
 from broker_habits import with_parts
 
 FIGHT_CALLS_FILE = Path(__file__).resolve().parent / "fight_calls.json"
@@ -35,7 +36,7 @@ MID_FROM_S = 1200
 
 def _load() -> dict:
     try:
-        return json.loads(FIGHT_CALLS_FILE.read_text(encoding="utf-8"))
+        return broker_live.fix_fights(json.loads(FIGHT_CALLS_FILE.read_text(encoding="utf-8")))
     except (OSError, ValueError) as e:
         print(f"[fight_calls] fight_calls.json could not be read: {e}", flush=True)
         return {}

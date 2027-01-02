@@ -13,9 +13,16 @@ import time
 from pathlib import Path
 from typing import NamedTuple
 
+import broker_switches
 from live_api import write_json
 
 GOODS_PATH = Path(__file__).resolve().parent / "broker_goods.json"
+PLAIN_TIMES = 10  # with his shelf closed there is nothing to save up for and no limit, so everything pays this much more
+
+
+def is_open() -> bool:
+    """The switch "His shelf and Soul limits". Off: Souls are only for dirt and bets, without limits, ranks or contracts."""
+    return broker_switches.on("souls")
 
 # --- Your standing in the trade. It opens the shelf and holds more Souls, and it never goes down. ---
 
@@ -328,7 +335,7 @@ class Goods:
         return book
 
     def save(self):
-        if self.practice:
+        if self.practice or not is_open():
             return
         try:
             write_json(GOODS_PATH, self.book)
@@ -349,6 +356,8 @@ class Goods:
 
     def sway(self, effect: str, me: str | None = None) -> int:
         """All your things together on one effect: what stands in the shop, the hat he wears, the paper that hangs. me: as whom you played."""
+        if not is_open():
+            return 0
         book = self.book
         keys = [x for x in book["owned"] if x in WARES and WARES[x].kind != "hat" or x == book["hat"]]
         paper = f"paper:{self.paper_for(self.me if me is None else me)}"
@@ -358,6 +367,8 @@ class Goods:
 
     def fits(self, souls: int, more: int) -> int:
         """How much of a payment still fits. What you already carry above the limit stays yours."""
+        if not is_open():
+            return more
         if self.is_inked():  # blood ink pays past any purse
             return self.boosted(more)
         return max(0, min(more, self.room() - souls))
@@ -382,11 +393,25 @@ class Goods:
         parts = [f"{trust} more trust" if trust > 0 else "", f"{spent} Souls spent" if spent > 0 else ""]
         return f"{up.name}: {' and '.join(filter(None, parts))} to go."
 
+    def close(self) -> str:
+        """Why his shelf cannot be closed now, "" when it is. Call it while the switch is still on."""
+        if self.book["pact"]:
+            return "Not while a curse runs."
+        if self.book["debt"]:
+            return "Pay what you owe me first."
+        self.book["night"] = {}  # the contract of a match that still runs
+        self.save()
+        return ""
+
     def trusted(self, by: int):
+        if not is_open():
+            return
         self.book["trust"] += by
         self.save()
 
     def spent(self, souls: int):
+        if not is_open():
+            return
         self.book["spent"] += souls
         self.save()
 
@@ -394,6 +419,8 @@ class Goods:
 
     def start(self, match_id: str):
         """A match began, or the app was restarted in the middle of one: then the count goes on."""
+        if not is_open():
+            return
         night = self.book["night"]
         if self.book["pact"] and night and not night.get("over") and match_id.isdigit() and night["match_id"] != match_id:
             self.hand_in(night["match_id"])
@@ -416,11 +443,13 @@ class Goods:
         return sum(0 <= time.time() - at < STALE_S for at in self.book["heard"].get(hero, ()))
 
     def wanted(self) -> list[str]:
-        return wanted(time.strftime("%Y-%m-%d"), self.heroes)
+        return [] if not is_open() else wanted(time.strftime("%Y-%m-%d"), self.heroes)
 
     def quote(self, hero: str, base: int, is_live: bool, souls: int) -> tuple[int, str]:
         """(Souls for this piece of news, why it pays nothing). "": it pays. hero: "" for news about the map."""
         night = self.book["night"]
+        if not is_open():
+            return base * PLAIN_TIMES, ""
         if not is_live or not night:
             return 0, "no_match"
         most = self.boosted(NEWS_MOST + self.sway("most"))
@@ -436,7 +465,7 @@ class Goods:
 
     def heard(self, hero: str, pay: int, why: str):
         """He took it. News he had no room to pay for still counts for your name and your contract."""
-        if why not in ("", "full"):
+        if why not in ("", "full") or not self.book["night"] or not is_open():
             return
         night, ats = self.book["night"], self.book["heard"]
         for name in list(ats):
@@ -468,7 +497,7 @@ class Goods:
     def hand_in(self, match_id: str):
         """The match is over for you. What you did in it is looked up later."""
         night = self.book["night"]
-        if not night or night["match_id"] != match_id:
+        if not night or night["match_id"] != match_id or not is_open():
             return
         night["over"] = True
         if match_id.isdigit() and match_id not in self.book["settled"]:
@@ -482,6 +511,8 @@ class Goods:
 
     def settle(self, match: dict, hero: str) -> tuple[int, int, str, str] | None:
         """(Souls, level, what you did, hero whose paper was just signed) for a match in the public history, None when it is no contract."""
+        if not is_open():
+            return None  # it waits on his list
         match_id = str(match.get("match_id"))
         work = next((p for p in self.book["pending"] if p["match_id"] == match_id), None)
         if work is None:
@@ -638,6 +669,8 @@ class Goods:
         return f"{whole.name}: {pact['kept']} of {whole.matches}. {WORK[self.book['work']][1]}{face} " + " ".join(CATCHES[x] for x in pact["catch"] if x != "face" or not face)
 
     def drop_old_work(self):
+        if not is_open():
+            return
         seen = self.book["pact"].get("seen", ())
         kept = [p for p in self.book["pending"] if 0 <= time.time() - p["at"] < (PACT_PENDING_KEPT_S if p["match_id"] in seen else PENDING_KEPT_S)]
         if kept != self.book["pending"]:
@@ -712,6 +745,8 @@ class Goods:
 
     def paper_for(self, me: str) -> str:
         """Whose paper hangs now. "match": that of the hero you play, when you own it. A running curse hangs its own."""
+        if not is_open():
+            return ""
         if self.book["pact"]:
             return CURSE
         hero = me if self.book["paper"] == "match" else self.book["paper"]

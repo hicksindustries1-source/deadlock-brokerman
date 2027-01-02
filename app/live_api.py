@@ -9,6 +9,7 @@ import urllib.error
 import urllib.request
 import winreg
 from ctypes import wintypes
+from email.utils import formatdate
 from pathlib import Path, PureWindowsPath
 from typing import Optional
 
@@ -33,6 +34,9 @@ BASE_DIR = Path(__file__).resolve().parent
 ASSETS_CACHE = BASE_DIR / "deadlock_heroes_cache.json"
 ITEMS_CACHE_DIR = BASE_DIR / "assets" / "items"
 ITEMS_INDEX_FILE = BASE_DIR / "deadlock_items_cache.json"
+SHOP_FILE = BASE_DIR / "deadlock_shop_cache.json"  # what the shop sells and for how much, read by broker_live
+ITEMS_KEPT_S = 2 * 86400  # a patch changes the shop, so the list is asked for again after this
+PICTURES_KEPT_S = 7 * 86400  # and whether a picture on disk is still the newest one after this
 DEMO_MATCH_FILE = BASE_DIR / "demo_match.json"
 PORTRAITS_DIR = BASE_DIR / "assets" / "heroes"
 PORTRAITS_INDEX_FILE = BASE_DIR / "deadlock_portraits_cache.json"
@@ -386,7 +390,8 @@ def _get_list(url: str, timeout: int = 15) -> list:
     if time.monotonic() - _list_failed_at.get(url, -LIST_RETRY_S) < LIST_RETRY_S:
         return []
     data = _get_json(url, timeout=timeout)
-    if isinstance(data, list) and data:
+    data = [entry for entry in data if isinstance(entry, dict)] if isinstance(data, list) else []
+    if data:
         _list_failed_at.pop(url, None)
         return data
     _list_failed_at[url] = time.monotonic()
@@ -394,10 +399,12 @@ def _get_list(url: str, timeout: int = 15) -> list:
 
 
 def _save_picture(url: str, path: Path) -> bool:
-    """Downloads one picture. Anything that is no picture, or only half of one, is not kept."""
+    """Downloads one picture, when there is none yet or a newer one. Anything that is no picture, or only half of one, is not kept."""
     temp = path.with_name(f"{path.name}.{threading.get_ident()}.tmp")
     try:
         req = urllib.request.Request(url, headers={"User-Agent": "DeadlockBrokerman/1.0"})
+        if path.exists():
+            req.add_header("If-Modified-Since", formatdate(path.stat().st_mtime, usegmt=True))
         with urllib.request.urlopen(req, timeout=5) as resp:
             raw = resp.read()
         if cv2.imdecode(np.frombuffer(raw, dtype=np.uint8), cv2.IMREAD_UNCHANGED) is None:
@@ -405,6 +412,10 @@ def _save_picture(url: str, path: Path) -> bool:
         temp.write_bytes(raw)
         os.replace(temp, path)
         return True
+    except urllib.error.HTTPError as e:
+        if e.code == 304:  # still the newest
+            os.utime(path)
+        return e.code == 304
     except (OSError, http.client.HTTPException, ValueError, cv2.error):
         return False
     finally:
@@ -415,8 +426,11 @@ def _save_picture(url: str, path: Path) -> bool:
 
 
 def _save_pictures(wanted: list[tuple[str, Path]]) -> set[Path]:
-    """Downloads what is not on disk yet, a few at a time. Returns the ones that are there afterwards."""
-    todo = iter([(url, path) for url, path in wanted if not path.exists()])
+    """Downloads what is not on disk yet or has not been looked at for a week, a few at a time. Returns the ones that are there afterwards."""
+    def _is_old(path: Path) -> bool:
+        return not path.exists() or abs(time.time() - path.stat().st_mtime) > PICTURES_KEPT_S
+
+    todo = iter([(url, path) for url, path in wanted if _is_old(path)])
     turn, failed = threading.Lock(), [0]
 
     def _work():
@@ -503,8 +517,8 @@ def load_hero_id_map() -> dict[int, str]:
         for h in data:
             hid = h.get("id")
             name = h.get("name")
-            if hid is not None and name:
-                mapping[int(hid)] = str(name)
+            if isinstance(hid, int) and name:
+                mapping[hid] = str(name)
         if mapping:
             write_json(ASSETS_CACHE, mapping)
             return mapping
@@ -524,7 +538,7 @@ def _read_saved_item_index() -> dict[str, dict]:
         saved = json.loads(ITEMS_INDEX_FILE.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
-    return saved if isinstance(saved, dict) else {}
+    return {name: meta for name, meta in saved.items() if isinstance(meta, dict)} if isinstance(saved, dict) else {}
 
 
 def _icon_file(meta: dict) -> Path:
@@ -536,11 +550,26 @@ def _icons_on_disk(index: dict) -> bool:
     return all(_icon_file(m).is_file() for m in index.values() if isinstance(m, dict) and m.get("slot_type"))
 
 
+def _save_shop(data: list[dict]):
+    """Name and price of everything the shop sells now, for broker_live at the next start."""
+    shop = {
+        item["name"]: item["cost"] for item in data
+        if item.get("type") == "upgrade" and item.get("shopable") and not item.get("disabled")
+        and isinstance(item.get("name"), str) and type(item.get("cost")) is int
+    }
+    if len(shop) < 100:
+        return  # the list looks different than expected
+    try:
+        write_json(SHOP_FILE, shop)
+    except OSError as e:
+        print(f"[live_api] Could not save the shop's prices: {e}", flush=True)
+
+
 def sync_item_icons(force: bool = False, verbose: bool = True) -> dict[str, dict]:
     ITEMS_CACHE_DIR.mkdir(parents=True, exist_ok=True)
     if not force and ITEMS_INDEX_FILE.exists():
         age = time.time() - ITEMS_INDEX_FILE.stat().st_mtime
-        saved = _read_saved_item_index() if age < 86400 * 7 else {}
+        saved = _read_saved_item_index() if age < ITEMS_KEPT_S else {}
         if saved and _icons_on_disk(saved):
             return saved
 
@@ -552,6 +581,7 @@ def sync_item_icons(force: bool = False, verbose: bool = True) -> dict[str, dict
         # API down or limited: an expired item list still beats detecting nothing.
         return _read_saved_item_index()
 
+    _save_shop(data)
     wanted: dict[str, tuple[str, Path, dict]] = {}
     for item in data:
         if item.get("type") != "upgrade":
@@ -560,11 +590,11 @@ def sync_item_icons(force: bool = False, verbose: bool = True) -> dict[str, dict
             continue
 
         name = item.get("name")
-        if not name or name.startswith("upgrade_") or ("_" in name and name.islower()):
+        if not isinstance(name, str) or not name or name.startswith("upgrade_") or ("_" in name and name.islower()):
             continue
 
         img_url = item.get("shop_image_small") or item.get("shop_image") or item.get("image")
-        if not img_url or "panorama:" in img_url:  # two retired items point at no picture
+        if not isinstance(img_url, str) or not img_url or "panorama:" in img_url:  # two retired items point at no picture
             continue
 
         safe_name = re.sub(r"[^a-zA-Z0-9_-]", "_", name).lower()
@@ -572,7 +602,7 @@ def sync_item_icons(force: bool = False, verbose: bool = True) -> dict[str, dict
         wanted[name] = (img_url, icon_path, {
             "id": item.get("id"),
             "tier": item.get("item_tier", 0),
-            "slot_type": item.get("item_slot_type", ""),
+            "slot_type": str(item.get("item_slot_type", "")),
             "icon_path": str(icon_path),
         })
 
@@ -586,7 +616,7 @@ def sync_item_icons(force: bool = False, verbose: bool = True) -> dict[str, dict
 
     write_json(ITEMS_INDEX_FILE, index)
     if not complete:
-        soon = time.time() - 86400 * 7 + 3600  # expires in an hour, so the missing pictures are tried again
+        soon = time.time() - ITEMS_KEPT_S + 3600  # expires in an hour, so the missing pictures are tried again
         os.utime(ITEMS_INDEX_FILE, (soon, soon))
     if verbose:
         print(f"[live_api] Done! Cached {len(index)} shop items.", flush=True)
@@ -869,8 +899,11 @@ def _parse_players(
     players = [p for p in players if isinstance(p, dict)] if isinstance(players, list) else []
     if not players:
         return None
-    if not isinstance(start_time, (int, float)):
+    players = [p if isinstance(p.get("assigned_lane"), (int, type(None))) else {**p, "assigned_lane": None} for p in players]
+    if not (isinstance(start_time, (int, float)) and 0 <= start_time < 1e11):
         start_time = 0
+    if not (isinstance(duration_s, (int, float)) and 0 <= duration_s < 1e7):
+        duration_s = 0
 
     if hero_map is None:
         hero_map = load_hero_id_map()
@@ -945,6 +978,8 @@ def fetch_match_metadata(match_id: str | int, steam32_id: str, finished: bool = 
         return None
 
     info = data.get("match_info", data)
+    if not isinstance(info, dict):
+        return None
     return _parse_players(
         match_id,
         info.get("players", []),
@@ -1430,8 +1465,9 @@ def sync_hero_portraits() -> dict[str, str]:
     PORTRAITS_DIR.mkdir(parents=True, exist_ok=True)
     wanted: dict[str, tuple[str, str]] = {}
     for hero in data:
-        name, url = hero.get("name"), (hero.get("images") or {}).get("icon_hero_card")
-        if not hero.get("player_selectable") or not name or not url:
+        images = hero.get("images")
+        name, url = hero.get("name"), images.get("icon_hero_card") if isinstance(images, dict) else ""
+        if not hero.get("player_selectable") or not (isinstance(name, str) and name and isinstance(url, str) and url):
             continue
         wanted[name] = (url, re.sub(r"[^a-zA-Z0-9_-]", "_", name).lower() + ".png")
     there = _save_pictures([(url, PORTRAITS_DIR / file_name) for url, file_name in wanted.values()])
@@ -1987,9 +2023,7 @@ def get_steam_match_history(steam32_id: str | int, limit: int = 10) -> list[dict
         return []
 
     data = _get_json(f"{API_BASE}/players/{acct}/match-history?limit={limit}")
-    if isinstance(data, list):
-        return data
-    return []
+    return [match for match in data if isinstance(match, dict)] if isinstance(data, list) else []
 
 
 if __name__ == "__main__":

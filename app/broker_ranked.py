@@ -227,7 +227,8 @@ def count_points(history: list, odds: Odds) -> tuple[dict, dict, set]:
     for match in history:
         if not isinstance(match, dict) or match.get("game_mode") != NORMAL_MODE:
             continue
-        name = odds.by_id.get(match.get("hero_id"))
+        hero_id = match.get("hero_id")
+        name = odds.by_id.get(hero_id) if isinstance(hero_id, int) else None
         if not name or match.get("match_mode") not in (STANDARD, RANKED):
             continue
         games[name] = games.get(name, 0) + 1
