@@ -201,8 +201,8 @@ class Talks:
         if whose:  # "my sister Delilah is missing" has her name in it, "I should see my sister" has not
             named = re.compile(rf"\b{re.escape(whose[1])},? (?!(?:is|was|has|had|said|says|who|and|but|or|in|on|at|to|needs?|wants?|again|lives?|works?|will|would|can|took|for|with|from|now|today|went|got|gets|did|does|thinks?|likes?|loves?|hates?|knows?)\b)[a-z']+|\b(?:called|named|name(?:'s| is| was)) ", re.IGNORECASE)
             found = [(score + 2 * bool(named.search(pool[i][2][0])), i) for score, i in found]
-        if found and _A_NAME.search(text) and not (whose and any(named.search(pool[i][2][0]) for _, i in found)):  # "my butler disagrees", "his name is Percival"
-            found += [(score + 1, j) for score, i in found for j in range(i + 1, min(i + 3, len(pool))) if _NAMES.search(pool[j][2][0]) and j not in {k for _, k in found}]
+        if found and _A_NAME.search(text):  # "my butler disagrees", "his name is Percival"
+            found += [(score + 3, j) for score, i in found for j in range(i + 1, min(i + 3, len(pool))) if _NAMES.search(pool[j][2][0]) and re.match(r"(?:and |but |i )?(?:his|her|its|their|he|she|it|they|call(?:ed)?|named?)\b", pool[j][2][0], re.IGNORECASE) and j not in {k for _, k in found}]
         if not found and _A_NAME.search(text):  # "what was his name again": the last one you gave
             found = [(i, i) for i in range(len(pool)) if _NAMES.search(pool[i][2][0])][-1:]
         if whose and most == 1 and not any(named.search(pool[i][2][0]) for _, i in found):
