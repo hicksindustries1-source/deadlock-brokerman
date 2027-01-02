@@ -9,6 +9,7 @@ shown: a sentence with an item, a hero or lore he was not given is thrown away. 
 needed, and he answers from his written lines.
 """
 import json
+import random
 import re
 import threading
 import time
@@ -19,7 +20,7 @@ import agent
 import fight_calls
 from broker_engine import ENGINE, missing
 from broker_deals import _build, _stage_of, item_price, next_buy
-from broker_talks import Talks, asks_back
+from broker_talks import Talks, asks_back, words_of
 
 ITEMS_FILE = Path(__file__).resolve().parent / "broker_items.json"
 STAGES = ("Lane", "Mid", "Late")
@@ -502,7 +503,7 @@ _BROKEN = re.compile(r"\b(?:as an ai|language model|assistant|i can(?:'t|not) (?
                      r"fictional|video game|the user|the customer)\b", re.IGNORECASE)
 # What he never says, and what he does not say to somebody he likes.
 _NEVER = re.compile(r"\bcancer\b|\b(?:kill|hang|hurt) yourself\b|\b(?:cut|slit|slash)\b.*\bthroats?\b", re.IGNORECASE)
-_HARSH = re.compile(r"\bshut (?:up|it|your)\b|\bget (?:lost|out)\b|\bgo away\b|\bstop (?:talking|bothering)\b|\bbeat it\b|\bpiss off\b|\bnobody asked\b|\bleave me alone\b|\b(?:you're|you are) (?:done|useless|pathetic|worthless)\b", re.IGNORECASE)
+_HARSH = re.compile(r"\bshut (?:up|it|your)\b|\bget (?:lost|out)\b|\bgo away\b|\bstop (?:talking|bothering)\b|\bbeat it\b|\bpiss off\b|\bnobody asked\b|\bleave me alone\b|\b(?:is|are|'s) (?:a |just a |your )?liabilit|\b(?:can|could|might|will|'ll) be (?:a )?(?:problem|trouble)\b|\bin the way\b|\b(?:you're|you are) (?:done|useless|pathetic|worthless)\b", re.IGNORECASE)
 # Nor does he tell you what you are: he can't know, and the model guesses.
 _MAN_OR_WOMAN = re.compile(r"\b(?:you're|you are|such|what|my|good|lucky|smart) (?:an? )?(?:\w+ )?(?:man|woman|boy|girl|lad|lady|gentleman|guy)\b(?! (?:who|that|with|in|on|at)\b)", re.IGNORECASE)
 # In a match "Mag is sold" would be taken for the truth about the shop. What he has no list for, he says nothing about.
@@ -532,7 +533,7 @@ _EVERYDAY_NAMES = set("""monday tuesday wednesday thursday friday saturday sunda
     america american english italian french irish chinese mexican german russian greek i'd god jesus lord hell heaven knicks yankees mother""".split())
 # A plain question about the world, which has one right answer. "Who killed him" and "what's good tonight" are not.
 # Answered from what you told him, when you told him something that fits: "what colour was her coat"
-_A_DETAIL = re.compile(r"(?:(?:so|and|but|hey|ok|okay|wait) )*(?:what colou?r|what (?:did|does|was|were) (?!i do\b|we do\b)\w+|who(?:'s| is| was| wears| has| had| owns| took| drives| did)|which|where(?:'s| is| was| did| are| were)|how (?:many|much)|when(?:'s| is| was| did))\b", re.IGNORECASE)
+_A_DETAIL = re.compile(r"(?:(?:so|and|but|hey|ok|okay|wait) )*(?:what colou?r|what(?:'s| is) in(?:side)?\b|what (?:did|does|was|were) (?!i do\b|we do\b)\w+|who(?:'s| is| was| wears| has| had| owns| took| drives| did)|which|where(?:'s| is| was| did| does| do| are| were)|how (?:many|much)|when(?:'s| is| was| did))\b", re.IGNORECASE)
 _LEADS_IN = re.compile(r"^(?:(?:hey|so|and|but|ok|okay|well|broker|do you know|can you tell me|could you tell me|tell me|quick question) )+|\b(?:to|for) me$", re.IGNORECASE)
 _WORLD = re.compile(
     r"^(?:what|whats|what's|who|who's|whos|where|where's|when|when's|which|why|how (?:many|much|far|tall|big|old|long|fast|deep|heavy|hot|high|does|do|did|is|are|was)|is|are|was|were|did|does|explain|spell|define|name the)\b",
@@ -725,7 +726,7 @@ class Tongue:
     def told_me(self, text: str) -> str:
         """What you told him about that, in your own words. "" when you don't ask, or never said."""
         line = self.talks.told(text)
-        return f"You told me: \"{line}\"" if line and self._asks_back(text, [line]) else ""
+        return f"{random.choice(('You told me', 'Your own words', 'You said it yourself'))}: \"{line}\"" if line and self._asks_back(text, [line]) else ""
 
     def read_less(self):
         """He was too slow: next time he reads only the last lines again. The rest he still finds when you touch on it."""
@@ -822,6 +823,7 @@ class Tongue:
         said_before = self.recent()
         told = self.talks.recall(text, len(said_before), manner)
         asks = self._asks_back(text, told)
+        line = self.talks.told(text) if asks else ""
         facts = [*facts, *told]
         messages = [{"role": "system", "content": self.persona(me, call, tone, mood, manner, self.samples(me) if manner == "friend" else ())}]
         if not ENGINE.running():
@@ -851,6 +853,8 @@ class Tongue:
             if asks and len(raw.split()) == 1:  # "Red." is all it takes, if that is what you told him
                 word = raw.strip(" .!?")
                 said = word[:1].upper() + word[1:] + "." if re.search(rf"(?<!\w){re.escape(word)}(?!\w)", given, re.IGNORECASE) else ""
+            if line and said and not words_of(said) & (words_of(" ".join([line, *(re.sub(r" You answered: .*", "", x) for x in told)])) - words_of(text)):
+                return ""  # a small model makes up what it does not find, so you get your own words back
             said = self.fit(said, manner, call, [him for _, him in said_before], any("match is on" in fact for fact in facts), me)
             if said and said not in [him for _, him in said_before] and not self._copied(said, text, manner, self.samples(me)):
                 return said
@@ -951,7 +955,7 @@ class Tongue:
     def fit(said: str, manner: str, call: str, before: list[str], in_match: bool, me: str = "") -> str:
         """Without the sentences that are out of tone, and without your name when he used it a moment ago."""
         kept = [x.strip() for x in re.findall(r"[^.!?]+(?:[.!?]+|$)", re.sub(r"(?<=\d)\.(?=\d)", "\u2024", said)) if x.strip() and not (
-            _NEVER.search(x) or _MAN_OR_WOMAN.search(x) or manner in ("friend", "gentle") and _HARSH.search(x) or in_match and _STOCK.search(x.strip()))]
+            _NEVER.search(x) or re.search(r"\b(\w+)\b(?:,? \1\b){2}", x, re.IGNORECASE) or in_match and re.search(r"\bmatch (?:is )?(?:on|going|running)\b", x, re.IGNORECASE) or _MAN_OR_WOMAN.search(x) or manner in ("friend", "gentle") and _HARSH.search(x) or in_match and _STOCK.search(x.strip()))]
         said = " ".join(kept).replace("\u2024", ".")
         for name in {call, me, "kid"} - {""}:  # he would end every line with it
             if any(re.search(rf"\b{re.escape(name)}\b", old, re.IGNORECASE) for old in before[-CALL_AGAIN:]):

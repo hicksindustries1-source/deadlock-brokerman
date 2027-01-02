@@ -3247,11 +3247,12 @@ class BrokermanOverlay(QWidget):
         """The story goes on, and it only sounds like business: "okay deal" after you two haggled, "how many shoes did I buy", "where should he go"."""
         if _parse_hero_names(note)[0] or self.judge.named(note) or re.search(r"\b(?:souls?|heat|lanes?|items?)\b", note, re.IGNORECASE):
             return False
-        before = self.tongue.said[-1][0]
         return bool(
-            re.search(r"\bdeal\b", note, re.IGNORECASE) and len(note.split()) < 5 and not re.search(r"\?|\b(?:any|no|what|new|make)\b", note, re.IGNORECASE) and haggles(before + " " + (self.tongue.said[-2][0] if len(self.tongue.said) > 1 else ""))
+            re.search(r"\bdeal\b", note, re.IGNORECASE) and len(note.split()) < 5 and not re.search(r"\?|\b(?:any|no|what|new|make)\b", note, re.IGNORECASE) and haggles(". ".join(you for you, *_ in self.tongue.said[-4:]))
             or re.search(r"\b(?:where|what|when|how|who) (?:should|would|could|can) (?:he|she|it)\b", note, re.IGNORECASE)
-            or re.search(r"\bdid (?:i|we)\b", note, re.IGNORECASE) and self.tongue.told_me(note))
+            or re.search(r"\bat (?:dawn|noon|midnight|sunset)\b|\b(?:on|until|next|this) (?:mon|tues|wednes|thurs|fri|satur|sun)day\b", note, re.IGNORECASE)
+            or re.search(r"\b(?:did (?:i|we)|(?:does|did|is|was) (?:he|she|it|his|her|they))\b", note, re.IGNORECASE) and self.tongue.told_me(note)
+            or _about_a_thing(note) and re.search(r"\b(?:who|what|where|when|how many)(?:'s| is| was| were| did) (?:my|the|in)\b", note, re.IGNORECASE) and self.tongue.told_me(note))
 
     def _tone(self) -> str:
         mood = self.back_room.mood()
@@ -3853,7 +3854,7 @@ class BrokermanOverlay(QWidget):
         if not exact and mood in ("friend", "regular") and not is_sad:
             manners = self.back_room.manners
             world = self.tongue.kind_of(note) == "fact"
-            sure = written if known and manners.is_new(written) else manners.greeting(self._who(), note) or manners.joke(note) or manners.tale(note) or ("" if world else manners.own_story(self._who(), note)) or (
+            sure = "" if told else written if known and manners.is_new(written) else manners.greeting(self._who(), note) or manners.joke(note) or manners.tale(note) or ("" if world else manners.own_story(self._who(), note)) or (
                 manners.improvise(note, sure=True) if TIMELY.search(note) else "")
             if sure:  # a line that is right beats one that is new
                 self._stop_thinking()

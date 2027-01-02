@@ -28,9 +28,17 @@ _ASKS = re.compile(
     r"\b(?:remember|recall|remind me|last (?:time|game|match|night)|earlier|a while ago|(?:i|we|you) (?:\w+ )?(?:told|said|mentioned|promised|talked|spoke)|"
     r"(?:did|have) (?:i|we|you) (?:\w+ )?(?:say|said|tell|told|talk|talked|mention|promise|call)|what(?:'s| is| was) my|what(?:'s| is| was) (?:his|her|their|its) name|who am i|where (?:were|was) (?:we|i)|what were we|forg[eo]t)\b", re.IGNORECASE)
 _A_NAME = re.compile(r"\bwhat(?:'s| is| was|s| were) (?:my|his|her|their|its|the) (?:[\w']+ )?names?\b|\bwhat (?:did|do) (?:i|we|you) (?:call|name)\b|\b(?:his|her|their|its) name again\b", re.IGNORECASE)
-_NAMES = re.compile(r"\bnames?(?:'s| is| was|d)\b|\bcalled\b|\bcall (?:him|her|it|them)\b|\bnamed\b", re.IGNORECASE)
+_NAMES = re.compile(r"\bnames?(?:'s| is| was|d)\b|\bcalled\b|\bcall (?:me|him|her|it|them)\b|\bnamed\b", re.IGNORECASE)
 _QUESTION = re.compile(r"\?|^(?:(?:so|and|but|hey|ok|okay|well|then|broker|wait) )*(?:who|what|where|when|how|which|why|whose|do|does|did|is|are|was|were|can|will)\b", re.IGNORECASE)
 _ABOUT_ME = re.compile(r"\b(?:i|i'm|my|i've|call me|name(?:'s| is)?|our|we're|we are)\b", re.IGNORECASE)
+# What kind of answer a question wants: "where is it" is better served by "under the bed" than by "I love that hat"
+_WANTS = ((re.compile(r"\bwhere\b", re.IGNORECASE), re.compile(r"\b(?:in|on|under|behind|at|near|inside|beside|by|street|upstairs|downstairs)\b", re.IGNORECASE)),
+          (re.compile(r"\bhow (?:many|much)\b", re.IGNORECASE), re.compile(r"\d|\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|dozen|hundred|thousand|million|half)\b", re.IGNORECASE)),
+          (re.compile(r"\bwhat colou?r\b", re.IGNORECASE), re.compile(r"\b(?:red|blue|green|yellow|black|white|gr[ae]y|brown|purple|pink|orange|gold(?:en)?|silver)\b", re.IGNORECASE)),
+          (re.compile(r"\bwhen\b", re.IGNORECASE), re.compile(r"\b(?:\w+day|dawn|noon|midnight|night|morning|evening|tomorrow|tonight|week|month|year|o'?clock|ago)\b", re.IGNORECASE)),
+          (re.compile(r"\bwhat(?:'s| is| was) in(?:side)?\b", re.IGNORECASE), re.compile(r"\b(?:inside|in it|full of|there(?:'s| is| was| were))\b", re.IGNORECASE)),
+          (re.compile(r"\b(?:my name|who am i)\b", re.IGNORECASE), re.compile(r"\b(?:my name|call me)\b", re.IGNORECASE)))
+_GOES_ON = re.compile(r"^(?:and )?(?:it|its|it's|he|his|he's|she|her|she's|they|inside)\b", re.IGNORECASE)
 _SMALL_WORDS = set("""a an the and or but if so then than that this these those there here it its it's he she they them his her their him you your you're yours i i'm im
     me my mine we us our ours be is are was were been being am do does did done don't dont didn't have has had haven't will would can could can't cant should shall may might must
     to of in on at by for from with without into onto over under up down out off about as not no yes yeah yep nope ok okay oh ah uh um hmm well just like really very
@@ -149,14 +157,11 @@ class Talks:
 
     # --- What he still knows of it ---
 
-    def recall(self, text: str, fresh: int, manner: str = "friend", most: int = 3) -> list[str]:
-        """
-        What was said before the last `fresh` lines, which he has in front of him anyway, and fits what you say now.
-        His own words come back only when he still sounds the same: a warm line would spoil a cold answer.
-        """
+    def _find(self, text: str, fresh: int, manner: str, most: int) -> tuple[list, list[int]]:
+        """Everything he may look through, and where in it the lines are that fit."""
         asks, about, is_question = asks_back(text), words_of(text), bool(_QUESTION.search(text))
-        if not (asks or about):
-            return []
+        if not (asks or about or is_question):
+            return [], []
         lines = self.now["lines"]
         if asks or is_question or not fresh:
             fresh = 0  # a small model finds a thing from ten lines ago far better when it is put in front of him
@@ -164,9 +169,9 @@ class Talks:
         if self.keeps():
             pool = [(f"{_when(talk['at'])}{', as ' + talk['hero'] if talk['hero'] and talk['hero'] != self.now['hero'] else ''}", talk["hero"], line)
                     for talk in self.before for line in talk["lines"]] + pool
-        pool = [x for x in pool if x[2][0] and not _QUESTION.search(x[2][0])]  # what you asked is nothing you told him
+        pool = [x for x in pool if x[2][0] and not _QUESTION.search(x[2][0]) and not re.match(r"you (?:got|have|sell|want|know|like|remember)\b", x[2][0], re.IGNORECASE)]  # what you asked is nothing you told him
         if not pool:
-            return []
+            return [], []
         bags = [words_of(line[0]) | (words_of(line[1]) if line[2] == manner[:1] else set()) for _, _, line in pool]
         often: dict[str, int] = {}
         for bag in bags:
@@ -174,10 +179,19 @@ class Talks:
                 often[word] = often.get(word, 0) + 1
         found = []
         for i, bag in enumerate(bags):
-            rare = [word for word in bag & about if often[word] <= max(3, len(pool) // 12)]
+            rare = [word for word in bag & about if asks or is_question or often[word] <= max(3, len(pool) // 12)]
             score = sum(1 / often[word] for word in rare)
             if score and (asks or is_question or len(rare) > 1 or len(max(rare, key=len)) > 4):
-                found.append((score + (0.5 if _ABOUT_ME.search(pool[i][2][0]) else 0), i))
+                line = pool[i][2][0]
+                wants = sum(0.6 for question, answer in _WANTS if question.search(text) and answer.search(line))
+                same = 0.3 * len({w for w in re.findall(r"[a-z']{4,}", text.lower()) if w in _SMALL_WORDS} & set(re.findall(r"[a-z']{4,}", line.lower())) - {"what", "that", "this", "with", "from", "have"})  # "who took it"
+                found.append((score + wants + same + (0.5 if _ABOUT_ME.search(line) else 0), i))
+        wants = [answer for question, answer in _WANTS if question.search(text)]
+        if wants and found and not any(x.search(pool[i][2][0]) for x in wants for _, i in found):  # "I lost my umbrella", "red silk with a silver handle"
+            found += [(score + 0.6, j) for score, i in found for j in range(i + 1, min(i + 4, len(pool))) if wants[0].search(pool[j][2][0])][:1]
+        has = re.search(r"\bwho (has|got|took|stole|made|sent|gave) (it|him|her|them|that|this)\b", text, re.IGNORECASE)
+        if not found and has:  # "a cab driver has it"
+            found = [(i, i) for i in range(len(pool)) if re.search(rf"\b{has[1]} (?:it|him|her|them|that|this)\b", pool[i][2][0], re.IGNORECASE)][-1:]
         if found and _A_NAME.search(text):  # "my butler disagrees", "his name is Percival"
             found += [(score + 1, j) for score, i in found for j in range(i + 1, min(i + 3, len(pool))) if _NAMES.search(pool[j][2][0]) and j not in {k for _, k in found}]
         if not found and _A_NAME.search(text):  # "what was his name again": the last one you gave
@@ -187,13 +201,26 @@ class Talks:
         best = sorted(i for _, i in sorted(found, reverse=True)[:most if asks else 1])
         if is_question and most > 1:  # "there was a note in it", "it said help me": a story goes on in the next line
             best = sorted({*best, *(i + 1 for i in best if i + 1 < len(pool) and pool[i + 1][0] == pool[i][0])})
+        return pool, best
+
+    def recall(self, text: str, fresh: int, manner: str = "friend", most: int = 3) -> list[str]:
+        """
+        What was said before the last `fresh` lines, which he has in front of him anyway, and fits what you say now.
+        His own words come back only when he still sounds the same: a warm line would spoil a cold answer.
+        """
+        pool, best = self._find(text, fresh, manner, most)
         return [f"{when} they said: \"{line[0].rstrip('.')}\"." + (f" You answered: \"{line[1]}\"" if line[1] and line[2] == manner[:1] else "")
                 for when, _, line in (pool[i] for i in best)]
 
     def told(self, text: str) -> str:
         """The one thing you said that fits best, short enough for a card."""
-        best = self.recall(text, 0, "-", 1)
-        words = re.sub(r"^[^\"]*\"|\"\.$", "", best[0]).split() if best else []
+        pool, best = self._find(text, 0, "-", 1)
+        if not best:
+            return ""
+        line, i = pool[best[0]][2][0].rstrip("."), best[0] + 1
+        if i < len(pool) and pool[i][0] == pool[i - 1][0] and _GOES_ON.search(pool[i][2][0]):  # "There was a note in it. It said help me"
+            line += ". " + pool[i][2][0][:1].upper() + pool[i][2][0][1:].rstrip(".")
+        words = line.split()
         return " ".join(words[:22]) + ("..." if len(words) > 22 else "")
 
     # --- The file ---

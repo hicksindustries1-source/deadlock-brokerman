@@ -190,7 +190,8 @@ _NOT_A_HERO = re.compile(
     r"\bpocket (?:watch\w*|kni(?:fe|ves)|money|change|squares?|books?|full|lint|mirror)\b|\b(?:in|from|into|inside|out of|off) (?:my|his|her|your|their|the|a) (?:\w+ )?pocket\b|"
     r"\b(?:at|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)[ -]seven\b|\bseven (?:of (?:them|those|these|us|the)|o'?clock|hundred|thousand|times|years?|days?|weeks?|months?|hours?|minutes?|"
     r"seconds?|people|guys|guards|men|women|kids|bucks|dollars|souls|kills?|deaths|watches|knives|bags|blocks|floors)\b|"
-    r"\bsilver (?:watch\w*|rings?|spoons?|forks?|kni(?:fe|ves)|coins?|bullets?|necklaces?|dollars?|plates?|jewel\w*|chains?|lighter|tongue|lining|platter|screen)\b", re.IGNORECASE)
+    r"\b(?:call me|(?:my|his|her|its|their) name(?:'s| is| was)) \w+\b|\b(?:an?|his|her|my|its|of|in) silver (?!(?:is|was|has|had|got|and|or|on|in|at|to|with|again|player|main|ult\w*|just|keeps?|lane|diff|gank\w*|push\w*)\b)[a-z]+\b|"
+    r"\bsilver (?:handle|watch\w*|rings?|spoons?|forks?|kni(?:fe|ves)|coins?|bullets?|necklaces?|dollars?|plates?|jewel\w*|chains?|lighter|tongue|lining|platter|screen)\b", re.IGNORECASE)
 
 
 def _find_heroes_in_text(text: str) -> dict:
