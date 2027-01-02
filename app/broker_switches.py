@@ -26,6 +26,7 @@ ROWS = (
     ("small_talk", "Chatter between matches", True, ""),
     ("own_words", "Makes up his own replies", True, ""),
     ("match_talk", "Own replies in a match", True, ""),
+    ("talks", "Remembers our old talks", True, "broker_talks.py"),
     ("motion", "Paper and eyes move", True, ""),
     ("voice", "Hears me when I talk", True, "broker_ears.json"),
 )

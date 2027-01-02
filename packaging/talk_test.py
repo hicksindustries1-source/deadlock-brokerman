@@ -75,6 +75,19 @@ took, _, said = say("will i get banned for using you")
 assert took < 0.5 and "approved" in said, f"about bans: {said}"
 took, _, said = say("how many planets are there")
 assert "eight" in said.lower() or "8" in said, f"planets: {said}"
+# A whole match later he still knows what he was told, and it is in a small file.
+say("my parrot is called Biscuit")
+for i in range(70):
+    him.tongue.remember(f"that was fight number {i} in this lane", "Count your fingers.")
+took, _, said = say("what's my parrot's name")
+assert "biscuit" in said.lower(), f"forgot the parrot: {said}"
+talk.append(f"70 lines later: {said} ({took:.1f} s)")
+took, _, said = say("is he a good parrot")
+talk.append(f"and then: {said} ({took:.1f} s)")
+him.tongue.talks.save()
+size = (APP / "broker_talks.json").stat().st_size
+assert 0 < size <= 64 * 1024, f"his memory takes {size} bytes"
+talk.append(f"his memory takes {size} bytes")
 him.back_room._pay(heat=5)
 _, title, said = say("my dog died")
 assert title != "HOSTILE", f"hostile about a dead dog: {said}"
