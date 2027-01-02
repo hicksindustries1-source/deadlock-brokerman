@@ -98,6 +98,7 @@ _ABOUT_IT = re.compile(r"\b(?:good|better|best|worth|buy|get|need|does|do|cost|c
 _REFUSES = re.compile(r"\b(?:not|never|won't|wont|don't|dont|ain't|isn't) (?:\w+ ){0,2}?(?:buy\w*|get\w*|want\w*|need\w*|tak\w+)\b|\bskip(?:ping)?\b|\bforget (?:about )?\b|^no\b|\bno thanks\b")
 _ASKS = re.compile(r"\?|\b(?:should|shall|why|what|how|when|which|would|could|can|do i|am i|is|are|if|sure)\b")
 _AFTER_BUY = re.compile(r"^(?:.*\b(?=(?:buy|buying|get|getting|take|taking|build|building|skip|sell)\b))?.*?\b(?:buy|buying|bought|get|getting|got|take|taking|skip|skipping|want|need|sell|selling|build|building) (?:a |an |the |my |some |that |this )?(.+)$")
+_WANTS_ONE = re.compile(r"\b(?:something|anything|(?:what|which)(?: item)?|an item|any item) (?:\w+ ){0,3}?(?:against|stops?|counters?|beats?|for|helps?)\b (?!(?:it|this|that)\b *\??$)")
 _WHY = re.compile(r"^(?:(?:but|and|ok|okay|so|wait|no|really|huh) )?(?:why|how come|how so|what for|are you sure|you sure|says who|explain|really)\b")
 _EFFECT = re.compile(r"\bwhat(?:'?s| is| does| do)\b.*\b(?:do|for|does)\b|\bhow does\b.*\bwork\b|\bwhat is\b")
 _COST = re.compile(r"\bhow much\b|\bcosts?\b|\bprice\b")
@@ -437,6 +438,8 @@ class ItemJudge:
         if _SUFFERS.search(low):
             items = []  # "I keep getting silenced" is no order for a Silencer
         named = [name for name in agent._parse_hero_names(text)[0] if name != me]
+        if not items and not named and _WANTS_ONE.search(low) and (answer := self.against(low, me, owned, clock)):
+            return answer  # "that healing" is theirs, and no word about the item from before
         if not items and about:
             if len(words) <= 5 and _WHY.search(low) and not re.search(r"\b(?:you|your|are|i|me|my)\b(?! sure)", low):
                 _, rival, why, _ = self._topic

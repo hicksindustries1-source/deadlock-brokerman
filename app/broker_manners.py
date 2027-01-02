@@ -20,7 +20,7 @@ ANYONE = "Any"        # his manners towards a hero he does not know
 
 # What you are doing when you talk to him in character. The first that fits wins.
 _MOODS = (
-    ("rude", r"\bshut up\b|\bidiots?\b|\bfools?\b|\bthie(?:f|ves)\b|\bcrooks?\b|\bliars?\b|\bswindl\w*|\bcheat(?:er|s|ing)?\b|\bscum\w*|"
+    ("rude", r"\bshut up\b(?! you (?:\w+ )?(?:love|like|miss|adore|need|want) me\b)|\bidiots?\b|\bfools?\b|\bthie(?:f|ves)\b|\bcrooks?\b|\bliars?\b|\bswindl\w*|\bcheat(?:er|s|ing)?\b|\bscum\w*|"
              r"\bfrauds?\b|\bcowards?\b|\bstupid\b|\bugly\b|\bpathetic\b|\bhow dare\b|\bout of my way\b|\b(?:hate|damn|screw|curse) you\b|"
              r"\b(?:kill|hurt|gut|burn|rob|end|arrest|crush|break|stab|shoot) (?:you|your)\b|\bsleaz\w*|\bget lost\b"),
     ("bye", r"^(?:bye|goodbye|good bye|farewell|so long|good ?night|see you|see ya|later|i must go|i have to go|i'?m (?:off|leaving)|until (?:next|we))\b"),
@@ -33,7 +33,7 @@ _MOODS = (
                  r"\bshow me (?:what|your|the)\b|\byour (?:finest|best)\b|\btrade\b|\bhere to buy\b|\bbuy something\b|\bneed (?:a|some|something|new) ?\w*$|\bgoods\b"),
     ("cause", r"\bfight\w*|\bbattles?\b|\bwar\b|\bcrush\b|\bdestroy\b|\bdefeat\b|\bconquer\b|\bslay\b|\bready\b|\britual\b|\bglory\b|\bvictory\b|\bfor my\b|"
               r"\brevenge\b|\bvengeance\b|\bblood\b|\bwin\b|\bkill (?:them|him|her|every\w*)\b|\bhunt(?:ing)?\b|\blet'?s go\b"),
-    ("hello", r"^(?:hello|hi|hey|yo|greetings|salutations|howdy|good (?:evening|morning|day|afternoon)|evening|well met)\b|\bshopkeep\w*|\bhow are you\b|\bbroker\w*"),
+    ("hello", r"^(?:hello|hi|hey|yo|greetings|salutations|howdy|good (?:evening|morning|day|afternoon)|evening|well met)\b|\bshopkeep\w*|\bhow are you\b|^(?:\w+ )?broker\w*$"),
 )
 _MOODS = tuple((mood, re.compile(words)) for mood, words in _MOODS)
 _WHO = dict(_MOODS)["who"]
@@ -66,7 +66,7 @@ _TEMPER = tuple((kind, re.compile(words)) for kind, words in (
                rf"\b(?:your|this) {_SHOP}(?: is| are|'s)?{_ADDS} (?:sucks?|stinks?|blows?|{_BAD})|"
                r"(?:^|\bi |\bwe |\band |\bbut |\bbecause )(?:really |still |do |fucking |fuckin |truly |just |so )*(?:hate|despise|loathe|can'?t stand|don'?t (?:like|trust|respect)) (?:you|u|ya|your|this (?:shop|place))\b|"
                r"\b(?:fuck|fuk|screw|damn|curse|eff|f) (?:you|u|ya|off|your|this shop)\b(?! (?:are|re|were|got|look|have|had|can|know|should|said|really|did|guys)\b)(?!')|"
-               r"\bgo to hell\b|\bget lost\b|\bpiss off\b|\bshut (?:up|your)\b|\bstfu\b|\beat shit\b|\bsuck my\b|\bkiss my ass\b|\bup yours\b|\bbite me\b|\byou (?:suck|stink|smell)\b|\bwhy do you suck\b|\bnobody (?:likes|loves|needs) you\b|"
+               r"\bgo to hell\b|\bget lost\b|\bpiss off\b|\bshut (?:up|your)\b(?! you (?:\w+ )?(?:love|like|miss|adore|need|want) me\b)|\bstfu\b|\beat shit\b|\bsuck my\b|\bkiss my ass\b|\bup yours\b|\bbite me\b|\byou (?:suck|stink|smell)\b|\bwhy do you suck\b|\bnobody (?:likes|loves|needs) you\b|"
                r"\bbrother(?:'s)?\b.*\b(?:better|nicer|cheaper|smarter|funnier)\b|\b(?:prefer|like) your brother\b"),
     ("sorry", r"(?<!not )\bsorry\b(?! (?:for|about) (?:you|your|him|her|them)\b)|\bmy bad\b|\bmy apologies\b|\bapologi[sz]e\b|\bforgive me\b|\bdidn'?t mean (?:it|that|to)\b|\btake (?:it|that) back\b|\btruce\b|\bmake it up to you\b|\bno hard feelings\b|\blet'?s (?:be friends|make up)\b"),
     ("bribe", r"\bbribe\b|\bkeep the change\b|\bhere'?s (?:\w+ ){0,3}souls\b|\bfor your troubles?\b|\bbuy you a (?:drink|coffee|beer|round|whisk\w+)\b|\bsmooth (?:it|this|things) over\b|\bpay (?:you off|for the trouble|my debt|the fine|my fine)\b|\bcool (?:it|things|the heat|this) (?:down|off)\b"),
