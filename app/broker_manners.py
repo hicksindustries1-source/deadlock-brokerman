@@ -141,7 +141,7 @@ def read_file() -> dict:
         print(f"[manners] broker_manners.json could not be read: {e!r}", flush=True)
         data = {}
     data = data if isinstance(data, dict) else {}
-    return {part: data[part] if isinstance(data.get(part), dict) else {} for part in ("heroes", "names", "anything", "plans", "temper")} | {"town": data.get("town")}
+    return {part: data[part] if isinstance(data.get(part), dict) else {} for part in ("heroes", "names", "anything", "plans", "temper", "trade")} | {"town": data.get("town")}
 
 
 def _lines(found) -> list[str]:
@@ -189,6 +189,7 @@ class Manners:
         data = read_file()
         self._heroes, self._names, self._any = data["heroes"], data["names"], data["anything"]
         self._plans, self._temper = data["plans"], data["temper"]
+        self._trade = data["trade"]
         self._town: list[tuple[re.Pattern, list[tuple[str, str]]]] = []
         for number, entry in enumerate(data["town"] if isinstance(data["town"], list) else []):
             try:
@@ -314,6 +315,10 @@ class Manners:
     def comfort(self) -> str:
         """The first thing he says to bad news, not one you heard a moment ago. "" when he has said them all."""
         return next((line for line in _lines(self._temper.get("sorrow")) if self.is_new(line)), "")
+
+    def on_trade(self, kind: str) -> str:
+        """What he says over his counter, about contracts and what you bought."""
+        return self._pick(f"trade/{kind}", _lines(self._trade.get(kind))) or "Done."
 
     # --- Places in his New York ---
 

@@ -43,6 +43,12 @@ N    Hold to talk to him, once you switched it on in "Change settings".
 HOUSE RULES
 Open his shop and press "House rules" to switch parts of him on or off. Asking
 him directly always works.
+"Ranked hero swaps" and "His shelf and Soul limits" are off at first.
+
+WHEN DEADLOCK CHANGES
+His builds and counters come from matches in December 2026. Every few days he
+looks up today's prices and what the shop no longer sells, and uses that from
+his next start on. About a brand new hero or item he knows nothing yet.
 
 WHAT HE READS
 - The log file Deadlock writes with -condebug.

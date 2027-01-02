@@ -18,6 +18,8 @@ ROWS = (
     ("foe_tips", "Tips on your enemies", True, ""),
     ("next_buys", "Next buys", True, ""),
     ("past_builds", "Reads my past builds", True, "broker_habits.py"),
+    ("ranked", "Ranked hero swaps", False, "broker_odds.json"),
+    ("souls", "His shelf and Soul limits", False, "broker_goods.py"),
     ("fights", "Rift and Mid-Boss calls", True, ""),
     ("timers", "Buff and Urn timers", True, ""),
     ("remarks", "Remarks about heroes", True, ""),
@@ -27,6 +29,8 @@ ROWS = (
     ("motion", "Paper and eyes move", True, ""),
     ("voice", "Hears me when I talk", True, "broker_ears.json"),
 )
+# Off at first, but whoever used one of these before keeps it: its own saved file says so.
+USED_BEFORE = {"ranked": "broker_ranked.json", "souls": "broker_goods.json"}
 SEASONS = ("date", "winter", "spring", "summer", "autumn", "off")  # what his shop looks like
 FIRST_VOLUME = 50  # of 100, his boops. 0 is silence
 _FIRST = {key: first for key, _, first, _ in ROWS}
@@ -50,6 +54,7 @@ def _read() -> dict:
 
 
 _chosen.update(_read())
+_chosen.update({key: True for key, name in USED_BEFORE.items() if key not in _chosen and (HERE / name).exists()})
 
 
 def on(key: str) -> bool:

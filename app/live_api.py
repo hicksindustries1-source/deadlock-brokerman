@@ -9,6 +9,7 @@ import urllib.error
 import urllib.request
 import winreg
 from ctypes import wintypes
+from email.utils import formatdate
 from pathlib import Path, PureWindowsPath
 from typing import Optional
 
@@ -33,6 +34,9 @@ BASE_DIR = Path(__file__).resolve().parent
 ASSETS_CACHE = BASE_DIR / "deadlock_heroes_cache.json"
 ITEMS_CACHE_DIR = BASE_DIR / "assets" / "items"
 ITEMS_INDEX_FILE = BASE_DIR / "deadlock_items_cache.json"
+SHOP_FILE = BASE_DIR / "deadlock_shop_cache.json"  # what the shop sells and for how much, read by broker_live
+ITEMS_KEPT_S = 2 * 86400  # a patch changes the shop, so the list is asked for again after this
+PICTURES_KEPT_S = 7 * 86400  # and whether a picture on disk is still the newest one after this
 DEMO_MATCH_FILE = BASE_DIR / "demo_match.json"
 PORTRAITS_DIR = BASE_DIR / "assets" / "heroes"
 PORTRAITS_INDEX_FILE = BASE_DIR / "deadlock_portraits_cache.json"
@@ -386,7 +390,8 @@ def _get_list(url: str, timeout: int = 15) -> list:
     if time.monotonic() - _list_failed_at.get(url, -LIST_RETRY_S) < LIST_RETRY_S:
         return []
     data = _get_json(url, timeout=timeout)
-    if isinstance(data, list) and data:
+    data = [entry for entry in data if isinstance(entry, dict)] if isinstance(data, list) else []
+    if data:
         _list_failed_at.pop(url, None)
         return data
     _list_failed_at[url] = time.monotonic()
@@ -394,10 +399,12 @@ def _get_list(url: str, timeout: int = 15) -> list:
 
 
 def _save_picture(url: str, path: Path) -> bool:
-    """Downloads one picture. Anything that is no picture, or only half of one, is not kept."""
+    """Downloads one picture, when there is none yet or a newer one. Anything that is no picture, or only half of one, is not kept."""
     temp = path.with_name(f"{path.name}.{threading.get_ident()}.tmp")
     try:
         req = urllib.request.Request(url, headers={"User-Agent": "DeadlockBrokerman/1.0"})
+        if path.exists():
+            req.add_header("If-Modified-Since", formatdate(path.stat().st_mtime, usegmt=True))
         with urllib.request.urlopen(req, timeout=5) as resp:
             raw = resp.read()
         if cv2.imdecode(np.frombuffer(raw, dtype=np.uint8), cv2.IMREAD_UNCHANGED) is None:
@@ -405,6 +412,10 @@ def _save_picture(url: str, path: Path) -> bool:
         temp.write_bytes(raw)
         os.replace(temp, path)
         return True
+    except urllib.error.HTTPError as e:
+        if e.code == 304:  # still the newest
+            os.utime(path)
+        return e.code == 304
     except (OSError, http.client.HTTPException, ValueError, cv2.error):
         return False
     finally:
@@ -415,8 +426,11 @@ def _save_picture(url: str, path: Path) -> bool:
 
 
 def _save_pictures(wanted: list[tuple[str, Path]]) -> set[Path]:
-    """Downloads what is not on disk yet, a few at a time. Returns the ones that are there afterwards."""
-    todo = iter([(url, path) for url, path in wanted if not path.exists()])
+    """Downloads what is not on disk yet or has not been looked at for a week, a few at a time. Returns the ones that are there afterwards."""
+    def _is_old(path: Path) -> bool:
+        return not path.exists() or abs(time.time() - path.stat().st_mtime) > PICTURES_KEPT_S
+
+    todo = iter([(url, path) for url, path in wanted if _is_old(path)])
     turn, failed = threading.Lock(), [0]
 
     def _work():
@@ -503,8 +517,8 @@ def load_hero_id_map() -> dict[int, str]:
         for h in data:
             hid = h.get("id")
             name = h.get("name")
-            if hid is not None and name:
-                mapping[int(hid)] = str(name)
+            if isinstance(hid, int) and name:
+                mapping[hid] = str(name)
         if mapping:
             write_json(ASSETS_CACHE, mapping)
             return mapping
@@ -524,7 +538,7 @@ def _read_saved_item_index() -> dict[str, dict]:
         saved = json.loads(ITEMS_INDEX_FILE.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
-    return saved if isinstance(saved, dict) else {}
+    return {name: meta for name, meta in saved.items() if isinstance(meta, dict)} if isinstance(saved, dict) else {}
 
 
 def _icon_file(meta: dict) -> Path:
@@ -536,11 +550,26 @@ def _icons_on_disk(index: dict) -> bool:
     return all(_icon_file(m).is_file() for m in index.values() if isinstance(m, dict) and m.get("slot_type"))
 
 
+def _save_shop(data: list[dict]):
+    """Name and price of everything the shop sells now, for broker_live at the next start."""
+    shop = {
+        item["name"]: item["cost"] for item in data
+        if item.get("type") == "upgrade" and item.get("shopable") and not item.get("disabled")
+        and isinstance(item.get("name"), str) and type(item.get("cost")) is int
+    }
+    if len(shop) < 100:
+        return  # the list looks different than expected
+    try:
+        write_json(SHOP_FILE, shop)
+    except OSError as e:
+        print(f"[live_api] Could not save the shop's prices: {e}", flush=True)
+
+
 def sync_item_icons(force: bool = False, verbose: bool = True) -> dict[str, dict]:
     ITEMS_CACHE_DIR.mkdir(parents=True, exist_ok=True)
     if not force and ITEMS_INDEX_FILE.exists():
         age = time.time() - ITEMS_INDEX_FILE.stat().st_mtime
-        saved = _read_saved_item_index() if age < 86400 * 7 else {}
+        saved = _read_saved_item_index() if age < ITEMS_KEPT_S else {}
         if saved and _icons_on_disk(saved):
             return saved
 
@@ -552,6 +581,7 @@ def sync_item_icons(force: bool = False, verbose: bool = True) -> dict[str, dict
         # API down or limited: an expired item list still beats detecting nothing.
         return _read_saved_item_index()
 
+    _save_shop(data)
     wanted: dict[str, tuple[str, Path, dict]] = {}
     for item in data:
         if item.get("type") != "upgrade":
@@ -560,11 +590,11 @@ def sync_item_icons(force: bool = False, verbose: bool = True) -> dict[str, dict
             continue
 
         name = item.get("name")
-        if not name or name.startswith("upgrade_") or ("_" in name and name.islower()):
+        if not isinstance(name, str) or not name or name.startswith("upgrade_") or ("_" in name and name.islower()):
             continue
 
         img_url = item.get("shop_image_small") or item.get("shop_image") or item.get("image")
-        if not img_url or "panorama:" in img_url:  # two retired items point at no picture
+        if not isinstance(img_url, str) or not img_url or "panorama:" in img_url:  # two retired items point at no picture
             continue
 
         safe_name = re.sub(r"[^a-zA-Z0-9_-]", "_", name).lower()
@@ -572,7 +602,7 @@ def sync_item_icons(force: bool = False, verbose: bool = True) -> dict[str, dict
         wanted[name] = (img_url, icon_path, {
             "id": item.get("id"),
             "tier": item.get("item_tier", 0),
-            "slot_type": item.get("item_slot_type", ""),
+            "slot_type": str(item.get("item_slot_type", "")),
             "icon_path": str(icon_path),
         })
 
@@ -586,7 +616,7 @@ def sync_item_icons(force: bool = False, verbose: bool = True) -> dict[str, dict
 
     write_json(ITEMS_INDEX_FILE, index)
     if not complete:
-        soon = time.time() - 86400 * 7 + 3600  # expires in an hour, so the missing pictures are tried again
+        soon = time.time() - ITEMS_KEPT_S + 3600  # expires in an hour, so the missing pictures are tried again
         os.utime(ITEMS_INDEX_FILE, (soon, soon))
     if verbose:
         print(f"[live_api] Done! Cached {len(index)} shop items.", flush=True)
@@ -869,8 +899,11 @@ def _parse_players(
     players = [p for p in players if isinstance(p, dict)] if isinstance(players, list) else []
     if not players:
         return None
-    if not isinstance(start_time, (int, float)):
+    players = [p if isinstance(p.get("assigned_lane"), (int, type(None))) else {**p, "assigned_lane": None} for p in players]
+    if not (isinstance(start_time, (int, float)) and 0 <= start_time < 1e11):
         start_time = 0
+    if not (isinstance(duration_s, (int, float)) and 0 <= duration_s < 1e7):
+        duration_s = 0
 
     if hero_map is None:
         hero_map = load_hero_id_map()
@@ -945,6 +978,8 @@ def fetch_match_metadata(match_id: str | int, steam32_id: str, finished: bool = 
         return None
 
     info = data.get("match_info", data)
+    if not isinstance(info, dict):
+        return None
     return _parse_players(
         match_id,
         info.get("players", []),
@@ -998,6 +1033,10 @@ def read_text(picture) -> str:
         return reader.GetUTF8Text()
 
 
+SAME_MATCH_WITHIN = 1000  # numbers this close are one match: about 4 new ones start every second
+MATCH_ID_MISSES = 12  # looks without a number, one every 5 seconds, before the match counts as over
+
+
 def ocr_match_id_from_screen() -> str:
     try:
         with _open_screen() as sct:
@@ -1020,6 +1059,55 @@ def ocr_match_id_from_screen() -> str:
     except Exception:
         pass
     return ""
+
+
+def is_same_match_id(a: str, b: str) -> bool:
+    """Two readings of one number: a digit or two lost, added or misread, or a few last digits."""
+    if a == b or len(a) == len(b) and abs(int(a) - int(b)) < SAME_MATCH_WITHIN:
+        return True
+    row = list(range(len(b) + 1))  # how many digits apart they are
+    for i, x in enumerate(a, 1):
+        last, row[0] = row[0], i
+        for j, y in enumerate(b, 1):
+            last, row[j] = row[j], min(row[j] + 1, row[j - 1] + 1, last + (x != y))
+    return row[-1] <= 2
+
+
+class MatchIdWatch:
+    """
+    Without the game's log the match number comes off the screen, over a moving picture. One wrong digit must
+    not start a new match, and a moment without a number must not end one.
+    """
+
+    def __init__(self):
+        self.match_id, self._reads, self._new, self._missed = "", {}, "", 0
+
+    def feed(self, read: str) -> str:
+        """Takes one reading ("" when there was none) and returns the match he is in, "" when there is none."""
+        if not read:
+            self._missed += 1
+            self._new = ""
+            if self._missed >= MATCH_ID_MISSES:
+                self.forget()
+            return self.match_id
+        if self.match_id and any(is_same_match_id(read, known) for known in self._reads):
+            self._missed, self._new = 0, ""
+            self._reads[read] = self._reads.get(read, 0) + 1
+            best = max(self._reads, key=self._reads.get)
+            if self._reads[best] >= self._reads[self.match_id] + 2:  # the first reading was the wrong one
+                self.match_id = best
+            return self.match_id
+        if read == self._new:  # the same number twice in a row
+            self.match_id, self._reads, self._new, self._missed = read, {read: 2}, "", 0
+        else:
+            self._new = read
+        return self.match_id
+
+    def forget(self):
+        self.__init__()
+
+
+_match_id_watch = MatchIdWatch()  # used by the match poller only
 
 
 def ocr_loading_hero_from_screen() -> str:
@@ -1153,6 +1241,8 @@ class GameStateReader:
       is_local    the match runs on this PC (sandbox, local bots), so no API can list it
       hero        the user's hero, "" when unknown
       started_at  clock start as a Unix time, 0 when the log does not show it
+      waiting     in the waiting area before the match starts
+      newest_hero the last hero shown while the match loaded, which may be a swap
     """
 
     def __init__(self, log_path: Optional[Path] = None):
@@ -1180,6 +1270,8 @@ class GameStateReader:
         self.hero = ""
         self.started_at = 0.0
         self._saw_pregame = False
+        self.waiting = False    # in the area before the match, where Ranked lets you swap hero once
+        self.newest_hero = ""   # the last hero shown while the match was still loading
         self._custom = False
         self._bots = False
 
@@ -1311,6 +1403,7 @@ class GameStateReader:
             return
         if self.phase in ("SPECTATING", "LEFT_MATCH") and not self.map_name:
             return
+        self.waiting = name == "PreGameWait" and not self.started_at
         if name == "GameInProgress":
             self.phase = "IN_MATCH"
             # Without the pre-game states this is a rejoin, and the real start is unknown.
@@ -1372,7 +1465,10 @@ class GameStateReader:
             return
         if self.map_name == "dl_hideout" and self._players > 1:
             return  # a party shares the hideout, so this may be someone else's hero
-        # The user can swap hero in the hideout and the sandbox, but not in a real match.
+        if self.phase == "LOADING":
+            self.newest_hero = name
+        # The user can swap hero in the hideout and the sandbox. In Ranked once before the match, but there
+        # the log may also mean somebody else: overlay.py checks newest_hero against the faces on screen.
         if not self.hero or self.map_name in ("dl_hideout", "new_player_basics"):
             self.hero = name
 
@@ -1398,6 +1494,8 @@ class GameStateReader:
             "is_local": bool(known and self._local_server and self.map_name),
             "hero": self.hero if known else "",
             "started_at": self.started_at if known else 0,
+            "waiting": bool(known and self.waiting and self.phase == "LOADING"),
+            "newest_hero": self.newest_hero if known else "",
         }
 
 
@@ -1420,8 +1518,9 @@ def sync_hero_portraits() -> dict[str, str]:
     PORTRAITS_DIR.mkdir(parents=True, exist_ok=True)
     wanted: dict[str, tuple[str, str]] = {}
     for hero in data:
-        name, url = hero.get("name"), (hero.get("images") or {}).get("icon_hero_card")
-        if not hero.get("player_selectable") or not name or not url:
+        images = hero.get("images")
+        name, url = hero.get("name"), images.get("icon_hero_card") if isinstance(images, dict) else ""
+        if not hero.get("player_selectable") or not (isinstance(name, str) and name and isinstance(url, str) and url):
             continue
         wanted[name] = (url, re.sub(r"[^a-zA-Z0-9_-]", "_", name).lower() + ".png")
     there = _save_pictures([(url, PORTRAITS_DIR / file_name) for url, file_name in wanted.values()])
@@ -1868,6 +1967,11 @@ def build_current_match(game: dict, listed: Optional[dict] = None, seen: Optiona
     in_progress = game["phase"] == "IN_MATCH"
     start_time = game["started_at"] or listed.get("start_time") or 0
     lanes = listed.get("lanes") or seen.get("lanes", [])
+    if seen.get("after_swap"):  # the public list may still show who everybody was before the swaps
+        listed = {**listed, "user_hero": seen.get("hero", "")}
+        if seen.get("complete"):
+            listed.update(allies=seen["allies"], enemies=seen["enemies"], lanes=seen["lanes"])
+            lanes = seen["lanes"]
     if game["mode"] == "Street Brawl" or listed.get("game_mode") == "Street Brawl":
         lanes = listed.get("lanes", [])
     return {
@@ -1896,7 +2000,7 @@ def fetch_active_match(steam32_id: str) -> Optional[dict]:
     if not acct:
         return None
 
-    hud_match_id = ocr_match_id_from_screen()
+    hud_match_id = _match_id_watch.feed(ocr_match_id_from_screen())
     loading_hero = ocr_loading_hero_from_screen()
 
     if hud_match_id:
@@ -1972,9 +2076,7 @@ def get_steam_match_history(steam32_id: str | int, limit: int = 10) -> list[dict
         return []
 
     data = _get_json(f"{API_BASE}/players/{acct}/match-history?limit={limit}")
-    if isinstance(data, list):
-        return data
-    return []
+    return [match for match in data if isinstance(match, dict)] if isinstance(data, list) else []
 
 
 if __name__ == "__main__":

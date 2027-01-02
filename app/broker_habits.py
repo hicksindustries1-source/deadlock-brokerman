@@ -11,6 +11,8 @@ import math
 import time
 from pathlib import Path
 
+import broker_live
+
 HERE = Path(__file__).resolve().parent
 COUNTERS_FILE = HERE / "broker_counters.json"
 HABITS_FILE = HERE / "broker_habits.json"  # your own games: stays on this PC, never ships with the app
@@ -45,11 +47,11 @@ def _read_json(path: Path, default):
         return default
 
 
-_DATA = _read_json(COUNTERS_FILE, {})
+_DATA = broker_live.fix_counters(_read_json(COUNTERS_FILE, {}))
 _BY_ID = {int(i): row[0] for i, row in _DATA.get("items", {}).items()}
 COST = {row[0]: row[1] for row in _DATA.get("items", {}).values()}
 if not COST:  # without the counters he still knows your build and what things cost
-    for _shelf, _names in _read_json(HERE / "deadlock_data.json", {}).get("shop_items", {}).items():
+    for _shelf, _names in broker_live.fix_ledger(_read_json(HERE / "deadlock_data.json", {})).get("shop_items", {}).items():
         COST.update({_name: int(_shelf.split("_")[0]) for _name in _names})
 _PARTS = {row[0]: row[2] for row in _DATA.get("items", {}).values()}
 
@@ -176,10 +178,12 @@ class Habits:
         return True
 
     def games(self, hero: str) -> list:
-        return self._book["heroes"].get(hero, {}).get("games", [])
+        games = self._book["heroes"].get(hero, {}).get("games", [])
+        return [[start, [buy for buy in buys if buy[1] in COST]] for start, buys in games]  # saved before an item went
 
     def builds(self, hero: str) -> list:
-        return self._book["heroes"].get(hero, {}).get("builds", [])
+        builds = self._book["heroes"].get(hero, {}).get("builds", [])
+        return [[updated, name, [item for item in items if item in COST]] for updated, name, items in builds]
 
     # --- What you would buy next ---
 

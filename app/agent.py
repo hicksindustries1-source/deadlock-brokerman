@@ -4,6 +4,8 @@ import zlib
 from datetime import datetime, timezone
 from pathlib import Path
 from fight_calls import lane_order, suits
+import broker_live
+import broker_switches
 from broker_engine import ENGINE
 from live_api import (
     detect_items_in_slots,
@@ -20,12 +22,12 @@ def _load_json(path: Path, default):
     """The saved data, or the default when the file is missing, damaged or of another kind."""
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return default
     return data if isinstance(data, type(default)) else default
 
 
-GAME_DATA = _load_json(BASE_DIR / "deadlock_data.json", {})
+GAME_DATA = broker_live.fix_ledger(_load_json(BASE_DIR / "deadlock_data.json", {}))
 COUNTER_MATRIX = _load_json(BASE_DIR / "counter_matrix.json", {})
 
 HISTORY_PATH = BASE_DIR / "match_history.jsonl"
@@ -145,7 +147,7 @@ def _save_json(path: Path, data):
 def _load_stash() -> dict:
     stash = {"souls": 400, "heat": 0, "strikes": 0, "intel_sold": 0, "tips_bought": 0}
     for key, value in _load_json(STASH_PATH, {}).items():
-        if key not in stash or (isinstance(value, (int, float)) and not isinstance(value, bool)):
+        if key not in stash or (isinstance(value, (int, float)) and not isinstance(value, bool) and abs(value) < 1e12):
             stash[key] = value
     return stash
 
@@ -430,7 +432,7 @@ def log_match_note(note: str):
 # Word on the map counts as intel too, even when no hero is named.
 MAP_WORDS = re.compile(r"\b(?:guardians?|walkers?|shrines?|patron|urn|mid-?\s?boss|rift|rejuv\w*)\b", re.IGNORECASE)
 MAP_SUBJECT = "the map"
-MAP_PAYOUT = 150
+MAP_PAYOUT = 15
 
 
 def _validate_intel(note: str) -> tuple[bool, str, str]:
@@ -576,8 +578,9 @@ def analyze_auto_lobby(hero: str, allies: list[str], enemies: list[str]) -> tupl
     return reply, stash
 
 
-def submit_match_intel(note: str, chatty: bool = True, stash: dict | None = None) -> tuple[str, dict]:
+def submit_match_intel(note: str, chatty: bool = True, stash: dict | None = None, pay: int | None = None, unpaid: str = "") -> tuple[str, dict]:
     """
+    pay: what broker_goods says it is worth, with your purse already counted. unpaid: what he says when that is 0.
     chatty=False answers at once instead of asking the local model, for use during a match.
     With a stash given nothing is saved: that is the demo's play money.
     """
@@ -593,20 +596,24 @@ def submit_match_intel(note: str, chatty: bool = True, stash: dict | None = None
         if saved:
             log_match_note(note)
             patches = _load_json(PATCHES_PATH, {})
-            patches.setdefault(hero, []).append({
+            if not isinstance(patches.get(hero), list):
+                patches[hero] = []
+            patches[hero].append({
                 "timestamp": datetime.now(timezone.utc).isoformat(),
                 "tip": note.strip(),
             })
             patches[hero] = patches[hero][-5:]
             _save_json(PATCHES_PATH, patches)
 
-        payout = MAP_PAYOUT if hero == MAP_SUBJECT else 400 if len(note.split()) >= 6 else 250
+        payout = pay if pay is not None else (1 if broker_switches.on("souls") else 10) * (MAP_PAYOUT if hero == MAP_SUBJECT else 40 if len(note.split()) >= 6 else 25)
         stash["souls"] = int(stash.get("souls", 0)) + payout
         stash["heat"] = max(0, int(stash.get("heat", 0)) - 1)
         stash["intel_sold"] = int(stash.get("intel_sold", 0)) + 1
         if saved:
             _save_json(STASH_PATH, stash)
 
+        if not payout:
+            return unpaid or f"Good word on {hero}.", stash
         reply = _reply(
             note,
             stash["heat"],
@@ -616,8 +623,11 @@ def submit_match_intel(note: str, chatty: bool = True, stash: dict | None = None
         )
         return reply, stash
 
-    penalty = 300 if reason == "insult" else 200
-    stash["souls"] = max(0, int(stash.get("souls", 0)) - penalty)
+    penalty = 75 if reason == "insult" else 50
+    if not broker_switches.on("souls"):
+        penalty *= 4  # where everything pays more, this costs more too
+    has = int(stash.get("souls", 0))
+    stash["souls"] = max(min(0, has), has - penalty)  # a debt is not forgiven for bad manners
     stash["heat"] = min(MAX_HEAT, int(stash.get("heat", 0)) + 1)
     stash["strikes"] = int(stash.get("strikes", 0)) + 1
     if saved:
