@@ -19,6 +19,7 @@ import agent
 import fight_calls
 from broker_engine import ENGINE, missing
 from broker_deals import _build, _stage_of, item_price, next_buy
+from broker_talks import Talks, asks_back
 
 ITEMS_FILE = Path(__file__).resolve().parent / "broker_items.json"
 STAGES = ("Lane", "Mid", "Late")
@@ -483,7 +484,10 @@ RESTART_S = 120         # when the model did not start, how long he leaves it al
 SAY_WORDS = 26
 SAY_TOKENS = 60         # he stops here at the latest: nobody reads more than that
 CALL_AGAIN = 3          # answers in a row without your name before he may use it again
-KEPT, KEPT_MOST = 3, 6   # exchanges he remembers: at six he forgets the oldest three at once, so the model rarely has to read them again
+# He has your whole talk in front of him, up to this many tokens. Then the oldest lines go until KEPT is left: half at
+# once, so the model rarely has to move them. What went is not lost: broker_talks finds it again when you touch on it.
+HISTORY, KEPT = 1500, 900
+AFTER_START = 400       # a model that just started has to read it all first, so then it is only the last lines
 THINKING = ("Hm.", "Let me think on that.", "Hold that thought.", "Give me a second.")
 STILL_THINKING = ("Still thinking. Good answers take a minute.", "One moment. It's at the back of the shelf.")
 _NUMBERS = re.compile(r"\b(?:dozen|hundred|thousand|million|percent|gold|dollars?|bucks|coins?)\b", re.IGNORECASE)
@@ -542,11 +546,13 @@ _SLANG = tuple((re.compile(rf"\b(?:{words})\b", re.IGNORECASE), plain) for words
 MANNER = {
     "friend": (
         ("how are you", "Open, unpaid and in a good mood. Pick one to worry about."),
-        ("my team won't stop insulting me", "Mute them. Nobody ever won a fight by reading insults."),
+        ("i robbed a jeweller last night", "Which one? If it's the one on Canal, half of that's already mine."),
         ("what's the tallest mountain", "Everest. Cold, crowded, no resale value."),
+        ("my partner is called rose", "Rose. Can she keep her mouth shut? That's the rare part."),
+        ("does that make me a bad person", "Makes you a busy one. Bad's a different shelf."),
+        ("my team won't stop insulting me", "Mute them. Nobody ever won a fight by reading insults."),
         ("is 30 too old to learn piano", "No. The piano's older, and nobody complains."),
         ("do you have it", "Might. Depends who's asking, and how quietly."),
-        ("i made dinner", "Good. Save me a plate. What is it?"),
     ),
     "customer": (
         ("how are you", "Open. What do you need?"),
@@ -579,6 +585,10 @@ _COMMAND = re.compile(
     r"(?:(?:so|ok|okay|hey|well|and|please) )*(?:what (?:do|should|can|must) (?:i|we) do(?: now| next| here| first)?|what now|now what|what'?s next|whats next|what next|next|next buy|"
     r"help|help me|any help|give me help|any tips?|tips?|got any tips|any advice|how do (?:i|we) (?:play|win)(?: this| it| now| here| him| her| them)?|who do i play|what do i play|counter|counters|any counters?)"
 )
+# They offer something of their own, or ask what he would give for it.
+_HAGGLE = re.compile(
+    r"\b(?:what|how much) (?:will|would|can|do|could|you) (?:you )?(?:give|pay|offer)\b|\bhow much (?:for|is it worth|are (?:they|these|those) worth)\b|\bmake me an offer\b|\bwhat(?:'s| is| are) (?:it|this|that|they|these|those) worth\b|"
+    r"\b(?:sell|trade) (?:it |them |this |these |that |those )?(?:to )?you\b|\b(?:buy|take) (?:it|them|this|these|those) off (?:me|my hands)\b", re.IGNORECASE)
 _MATCH_TALK = re.compile(
     r"\b(?:buy|items?|counter\w*|enem(?:y|ies)|heroe?s?|laning|my lane|against|versus|vs|spirit|weapon|vitality|"
     r"build(?! (?:a|an|the|some|my own) )|win (?:this|the|my|a) (?:game|match|fight|lane|round)|play (?:safe|aggressive\w*|passive\w*|around|from behind)|(?:their|the other) team|first item)\b")
@@ -604,7 +614,8 @@ class Tongue:
         self.state = "missing"
         self._looked = self._failed = 0.0
         self._turn = 0
-        self.said: list[tuple[str, str, float]] = []  # (you, him, when)
+        self.talks = Talks(practice=True)  # overlay.py puts the real one in
+        self._from = 0      # the first line of the talk that the model reads word for word
         # What he reads ahead: how he sounds right now, one of MANNER, and who you are: (hero, what he calls you, how he treats you, what he thinks of you)
         self.manner, self.before_me = "friend", ("", "", "", "")
         self.samples = lambda me: ()  # overlay.py sets it: Manners.samples
@@ -641,7 +652,9 @@ class Tongue:
             return
         if turn == self._turn:
             try:  # he reads his own part while you are still talking, so your answer waits only for what you said
-                ENGINE.chat([{"role": "system", "content": self.persona(*self.before_me, self.manner, self.samples(self.before_me[0]) if self.manner == "friend" else ())}, {"role": "user", "content": "Hm."}], THINK_S, 0.0, 1, ahead=True)
+                self._fit(AFTER_START, AFTER_START)
+                ENGINE.chat([{"role": "system", "content": self.persona(*self.before_me, self.manner, self.samples(self.before_me[0]) if self.manner == "friend" else ())},
+                             *self._history(self.recent()), {"role": "user", "content": "Hm."}], THINK_S, 0.0, 1, ahead=True)
             except Exception as e:
                 if turn == self._turn:
                     print(f"[mind] Reading ahead did not work: {e!r}", flush=True)
@@ -666,11 +679,47 @@ class Tongue:
 
     # --- Talking ---
 
-    def remember(self, you: str, him: str):
-        self.said = (self.said[-KEPT:] if len(self.said) >= KEPT_MOST else list(self.said)) + [(you, him, time.monotonic())]
+    @property
+    def said(self) -> list[tuple[str, str, str]]:
+        return self.talks.now["lines"]
+
+    def meet(self, me: str, match: str = "") -> bool:
+        """Who you are and which match it is. True when that starts another talk."""
+        other = self.talks.meet(me, match)
+        if other:
+            self._from = 0
+        return other
+
+    def remember(self, you: str, him: str, manner: str = ""):
+        """him: "" when he never got to answer that."""
+        whole = len(self.said)
+        self.talks.add(you, him, manner or self.manner)
+        self._from = max(0, self._from - max(0, whole + 1 - len(self.said)))
+        self._fit(HISTORY, KEPT)
+
+    def change_tone(self):
+        """He sounds different from now on. His old lines would set the tone, so the model does not read them any more; what you said he still knows."""
+        self._from = len(self.said)
+
+    def _fit(self, most: int, left: int):
+        sizes = [12 + len((you + him).encode("utf-8")) / 3.6 for you, him, _ in self.said[self._from:]]
+        if sum(sizes) > most:
+            while len(sizes) > 1 and sum(sizes) > left:
+                sizes.pop(0)
+                self._from += 1
 
     def recent(self) -> list[tuple[str, str]]:
-        return [(you, him) for you, him, at in self.said if time.monotonic() - at < 600]
+        return [(you, him) for you, him, _ in self.said[self._from:]]
+
+    def _history(self, pairs: list[tuple[str, str]]) -> list[dict]:
+        """As the model wants it: you and him by turns. What he never answered goes together with your next line."""
+        messages, waiting = [], ""
+        for you, him in pairs:
+            you = f"{waiting} {self.plainer(you)}".strip()
+            waiting = "" if him else f"{you.rstrip('.')}."
+            if him:
+                messages += [{"role": "user", "content": you}, {"role": "assistant", "content": him}]
+        return messages + ([{"role": "user", "content": waiting}] if waiting else [])
 
     @staticmethod
     def _ask(messages: list[dict], timeout: float, heat: float) -> str:
@@ -692,18 +741,22 @@ class Tongue:
             "Deadlock, where magic, spirits and monsters are everyday life. You deal in goods nobody asks questions about. "
             "You distrust cops, and you think your brother's curiosity shop is for tourists.\n"
             "You talk in short, plain sentences: one, at most two, 16 words in all. First you answer exactly what was said, with an opinion. "
+            + ("When they tell you a story or play a part, play along: pick up what they just said, add your own angle or ask what happened next. You remember this whole talk. "
+               if manner == "friend" else "") +
             "No stage directions, no lists, no quotation marks. Never make up facts about Deadlock's people, items, prices or fights. "
             "Never guess whether the customer is a man or a woman. This is how you sound:\n"
-            + "\n".join(f"They say: {they}\nYou say: {you}" for they, you in [*MANNER.get(manner, MANNER["friend"])[:4 if samples else None], *samples])
+            + "\n".join(f"They say: {they}\nYou say: {you}" for they, you in [*MANNER.get(manner, MANNER["friend"])[:5 if samples else None], *samples])
             + f"\nThose are only examples: never repeat them.\n{who}"
         )
 
     @staticmethod
-    def notes(facts: list[str], loose: bool | str = False, others: bool = False) -> str:
+    def notes(facts: list[str], loose: bool | str = False, others: bool = False, asks: bool = False) -> str:
         """What he needs for this one answer. It comes after all that was said, so nothing before it has to be read again."""
         if loose == "fact":
             rule = ("They ask about the real world, outside the game. Say the true answer first, the way a good encyclopedia has it, with the real "
                     "name or number. Then at most one dry remark. If you are not sure, say that you don't know.")
+        elif loose == "haggle":
+            rule = "They want to sell you something of their own. Haggle: name a low price in dollars, or a swap, and say what is wrong with it. Never offer Souls."
         elif loose is True:
             rule = "They want a place. Make one up that fits this haunted New York and say its name, never a real business."
         elif loose:
@@ -712,12 +765,16 @@ class Tongue:
             rule = "Name no item, person, place, price or number that is not written here, and give no fight advice. What you don't know, you only heard of: say so."
             if others:
                 rule += " Say \"they\" for anyone whose he or she is not written here."
+        if asks:
+            rule = "They ask about something from this talk or an older one. Say exactly what it was, from their own words above or below. If it isn't there, say you don't recall it. " + rule
         known = "\n".join(f"- {fact}" for fact in facts if fact)
         return rule + (f"\nWhat you know, and may use when it fits:\n{known}" if known else "")
 
     @staticmethod
     def kind_of(text: str) -> bool | str:
         """What may he say to talk about the world outside? "fact": real names and numbers. True: a place he makes up. "some": neither."""
+        if _HAGGLE.search(text.replace("\u2019", "'")):
+            return "haggle"
         bare = _LEADS_IN.sub("", " ".join(re.sub(r"[^\w\s']", " ", text.replace("\u2019", "'")).split())).strip()
         bare = re.sub(r"\b(are|is|were|was) there\b", r"\1", bare, flags=re.IGNORECASE)
         if _ASKS_PLACE.search(text):
@@ -740,11 +797,16 @@ class Tongue:
         if loose is True:
             loose = self.kind_of(text)
         said_before = self.recent()
+        asks = asks_back(text)
+        facts = [*facts, *self.talks.recall(text, len(said_before), manner)]
         messages = [{"role": "system", "content": self.persona(me, call, tone, mood, manner, self.samples(me) if manner == "friend" else ())}]
-        for you, him in said_before:
-            messages += [{"role": "user", "content": self.plainer(you)}, {"role": "assistant", "content": him}]
-        messages += [{"role": "system", "content": self.notes(facts, loose, others)}, {"role": "user", "content": self.plainer(text)}]
-        given = " ".join([text, me, call, tone, mood, *facts, *(x for pair in said_before for x in pair)])
+        if not ENGINE.running():
+            self._fit(AFTER_START, AFTER_START)
+            said_before = self.recent()
+        messages += self._history(said_before)
+        messages += [{"role": "system", "content": self.notes(facts, loose, others, asks)}, {"role": "user", "content": self.plainer(text)}]
+        # What you said he may always say back. Of his own lines only the last ones: an order from ten minutes ago is no advice now.
+        given = " ".join([text, me, call, tone, mood, *facts, *(you for you, _ in said_before), *(him for _, him in said_before[-3:])])
         started, turn = time.monotonic(), self._turn
         limit = THINK_S if ENGINE.running() else LOAD_S
         for heat in (0.2, 0.5) if loose == "fact" else (0.7, 0.5):  # one more try when nothing of the first was fit to say

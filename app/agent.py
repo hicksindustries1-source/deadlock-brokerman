@@ -185,8 +185,16 @@ def _get_live_items_str() -> str:
         return "None detected yet"
 
 
+# A pocket watch is no Pocket, and seven guards are no Seven.
+_NOT_A_HERO = re.compile(
+    r"\bpocket (?:watch\w*|kni(?:fe|ves)|money|change|squares?|books?|full|lint|mirror)\b|\b(?:in|from|into|inside|out of|off) (?:my|his|her|your|their|the|a) (?:\w+ )?pocket\b|"
+    r"\b(?:at|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)[ -]seven\b|\bseven (?:of (?:them|those|these|us|the)|o'?clock|hundred|thousand|times|years?|days?|weeks?|months?|hours?|minutes?|"
+    r"seconds?|people|guys|guards|men|women|kids|bucks|dollars|souls|kills?|deaths|watches|knives|bags|blocks|floors)\b|"
+    r"\bsilver (?:watch\w*|rings?|spoons?|forks?|kni(?:fe|ves)|coins?|bullets?|necklaces?|dollars?|plates?|jewel\w*|chains?|lighter|tongue|lining|platter|screen)\b", re.IGNORECASE)
+
+
 def _find_heroes_in_text(text: str) -> dict:
-    lower = text.lower()
+    lower = _NOT_A_HERO.sub(" ", text.lower())
     heroes = GAME_DATA.get("heroes", {})
     found = {}
 
@@ -237,7 +245,10 @@ def _parse_hero_names(text: str) -> tuple[list[str], list[str]]:
                 missing.append(part)
 
     pos = 0
+    everyday = [x.span() for x in _NOT_A_HERO.finditer(text)]
     for m in pattern.finditer(text):
+        if any(start <= m.start() and m.end() <= end for start, end in everyday):
+            continue
         _add_leftover(text[pos:m.start()])
         pos = m.end()
         name = lookup[m.group(0).lower()]

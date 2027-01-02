@@ -164,6 +164,10 @@ _PLAIN = (
 # What you say you are doing or about to do. Only when you talk about yourself or your team.
 _DOING = r"(?:ing|in'?|in)?"
 _GOING = r"\b(?:going|gonna|heading|head|headed|about to|tak(?:e|ing)|do|doing|start|starting|run|running|pick(?:ing)? up|getting|get|contest\w*|let'?s|carrying|want to|on my way|i have|we have|i'?ve got|at)\b"
+# Part of a story and no plan for the match: "I'll go in through the skylight", "you're hiding something", "we split it sixty forty".
+_STORY = re.compile(
+    r"\b(?:go|going|went|break|breaking|run|running) in (?:through|with|by|as|there|disguise)\b|\b(?:hiding|hid|hide) (?:something|anything|it|that|this|her|him|them|from|the|a|an|my|his|under|behind (?:the|a) (?:door|curtain|painting))\b|"
+    r"\byou(?:'re| are) (?:hiding|lurking|waiting|farming|running)\b|\bsplit\w* (?:it|that|the (?:money|loot|take|cash|bill|profit)|everything|fifty|sixty|half)\b|\bmissing (?:girl|boy|kid|child|man|woman|person|people|husband|wife|brother|sister|cat|dog|something)\b")
 _PLANS = (
     ("rift", rf"^(?!.*\b(?:they|enemy|enemies)\b).*{_GOING}.*\brift\b"),
     ("mid", rf"^(?!.*\b(?:they|enemy|enemies)\b).*{_GOING}.*\b(?:mid ?boss|rejuv\w*|mid$)(?! lane)"),
@@ -768,6 +772,8 @@ class BackRoom:
         """"going to farm" -> "farm". "" for a question, a named hero, or anything that is no plan."""
         low = " ".join(re.sub(r"[^\w\s']", " ", text.lower().replace("\u2019", "'")).split())
         if not low or len(low.split()) > 14 or _QUESTION.search(low) or "?" in text or agent._parse_hero_names(text)[0]:
+            return ""
+        if _STORY.search(low) and not re.search(r"\b(?:lane|walker|guardian|patron|urn|rift)\b", low):
             return ""
         plan = next((plan for plan, words in _PLANS if re.search(words, low)), "")
         theirs = re.search(r"\b(?:he|she|they|enem(?:y|ies))\b|\b(?:he|she|they)'", low)

@@ -42,6 +42,7 @@ from broker_auto import GEAR_SETTLES_S, AutoPilot
 from broker_habits import BuyAdvisor, Habits, PurchaseWatch, reason, speak
 from broker_ranked import BETTER_BY, DRAFT_S, ENOUGH_FOES, PATIENCE_S, UNLOCK_POINTS, DraftReader, Odds, Shelf, advise
 from broker_manners import is_about_the_match, is_feeling
+from broker_talks import Talks
 from broker_mind import LOAD_S, STILL_THINKING, THINKING, ItemJudge, Tongue, is_chat, is_lore
 from agent import MAX_HEAT
 from broker_goods import CURSE, GOOD_PAY, GREAT_PAY, MAP_NEWS, PACTS, RANKS, SIGNED_AT, WARES, WORK, effect_words, is_open
@@ -142,7 +143,9 @@ SWAP_ASK = re.compile(
     re.IGNORECASE,
 )
 ITS_LANE = re.compile(r"\blanes?\b|\bitems?\b|\bbuilds?\b", re.IGNORECASE)
-IN_A_MATCH = "A match is on right now, and you want this customer to win it. Keep it to one short sentence."
+# Said in full, because it cannot be taken back: "forget our talks", "forget everything I told you".
+FORGET = re.compile(r"^(?:(?:hey|ok|okay|please|broker|brokerman|just) )*(?:forget|delete|erase|wipe) (?:about )?(?:(?:all )?(?:of )?our (?:old |last |previous )?(?:talks?|conversations?|chats?)|(?:everything|all) (?:that )?(?:i(?:'ve| have)? (?:ever )?(?:told|said)|we(?:'ve| have)? (?:ever )?(?:said|talked))(?: to)?(?: you)?(?: about)?)[.!]?$", re.IGNORECASE)
+IN_A_MATCH = "A match is on right now, and you want this customer to win it. Keep it short: they are playing while you talk."
 MATCH_THINK_MS = 7000  # in a match he gives his written line when his own words take longer than this
 FIGHT_SOON_S = 120     # a fight this close is worth a word whatever you are doing
 READ_MS = 3500       # an answer stays at least this long before a timer may take its place
@@ -236,6 +239,11 @@ SHOP_ITEM_PATTERN = re.compile(
 
 
 IS_UP = "He is up."  # launcher.py waits for this line in overlay_start.log
+
+
+def _in_short(says: str) -> str:
+    """An order the way he remembers it: without the price, and only its first sentence."""
+    return re.split(r"(?<=[.!?])\s", re.sub(r"\s*\([^)]*\)", "", " ".join(str(says).split())))[0][:120]
 
 
 def log_error(kind, value, tb):
@@ -874,6 +882,8 @@ class BrokermanOverlay(QWidget):
         self.judge.passed_on = self._pass_on
         self.judge.claimed = self._claim
         self.tongue = Tongue()          # his own words, when the local model is there
+        self.tongue.talks = Talks(practice=demo)  # and what you two said, this match and before
+        self.tongue.talks.keeps = lambda: broker_switches.on("talks")
         self._thinking: tuple = ()      # (which question, what you said, his written line for it)
         self._told_why = False          # he has said once why he is on written lines
         self._talked_as = "friend"  # how he sounded when you last talked, one of broker_mind.MANNER
@@ -1725,11 +1735,12 @@ class BrokermanOverlay(QWidget):
     def _on_game_state(self, game: dict):
         """UI thread: the game's own log reported a change."""
         if game.get("hero") and self._game.get("hero") not in ("", None, game["hero"]):
-            self.tongue.said.clear()  # somebody else walked in: what the last one said is not theirs
-            self.judge.moved_on()
+            self.judge.moved_on()  # somebody else walked in: what the last one said is not theirs
             self._gentle_left = 0
         self._game = game
         phase = game["phase"]
+        self.tongue.talks.is_out = self.tongue.talks.is_out or phase not in MATCH_PHASES
+        QTimer.singleShot(0, self._meet)  # once it is known who you play now
         if self.tongue.make_room(phase in MATCH_PHASES):  # he was awake, so he comes back with fewer threads, or with all of them
             QTimer.singleShot(3000, self.get_ready_to_talk)
         QTimer.singleShot(0, self._set_motion)
@@ -3129,7 +3140,38 @@ class BrokermanOverlay(QWidget):
         """From the microphone, which may have misheard: that never costs you more than an hour."""
         self.hear(text, spoken=True)
 
+    def _meet(self):
+        """Another hero or another match is another talk. Costs nothing when it is still the same one."""
+        match = str(self._game.get("match_id") or "") if self._game.get("phase") in MATCH_PHASES else ""
+        if self.tongue.meet(self._who(), match):
+            self._gentle_left = 0
+
     def hear(self, text: str, spoken: bool = False) -> bool:
+        """What you say to him, typed or spoken: see _hear. Whatever he does with it, he remembers that you said it."""
+        note = " ".join(str(text).split())[:200]
+        if not note or IN_TROUBLE.search(note) or self._is_locked():
+            return self._hear(note, spoken)
+        self._meet()
+        if FORGET.search(note):
+            self._stop_thinking()
+            self.tongue.talks.forget()
+            self.tongue.change_tone()
+            self._chat("THE BROKER", "What talks? Never met you.")
+            return True
+        if self._thinking and not self._thinking[4]:  # you said more before he could answer
+            self.tongue.remember(self._thinking[1], "", self._talked_as)
+            self._thinking = (*self._thinking[:1], "", *self._thinking[2:])
+        said, shown = self.tongue.said[-1:], self.toast._shown_at
+        dealt_with = self._hear(note, spoken)
+        if dealt_with and not self._thinking and self.tongue.said[-1:] == said and self.toast._shown_at != shown:
+            self.tongue.remember(note, _in_short(self.toast._said[1]), self._tone())
+        return dealt_with
+
+    def _tone(self) -> str:
+        mood = self.back_room.mood()
+        return {"regular": "friend"}.get(mood, mood)
+
+    def _hear(self, text: str, spoken: bool = False) -> bool:
         """
         One line of plain words, typed or spoken: a question gets an answer, anything else is intel for
         sale. UI thread only. Works with the panel closed and never takes the keyboard from the game.
@@ -3281,7 +3323,8 @@ class BrokermanOverlay(QWidget):
         self._selling = (note, verdict)
         self.note_input.setEnabled(False)
         self.log_btn.setEnabled(False)
-        chatty = self._may_think()
+        # In a match the answer to news is an order, so he only looks for words of his own when they will be shown.
+        chatty = self._may_think() and (not self._teams or not verdict[0] or verdict[2] == MAP_SUBJECT or read_tag(note) == "got_them")
         practice = room.stash() if self.demo else None
         about = "" if verdict[2] == MAP_SUBJECT else verdict[2]
         pay, why = room.goods.quote(about, room.worth(note) if about else MAP_NEWS, self._is_live(), int(room.stash().get("souls", 0)))
@@ -3596,7 +3639,7 @@ class BrokermanOverlay(QWidget):
         orders = [says, order] if order else [says]
         title = self._your_title()
         self._say_orders(title, orders, "", "plan")
-        self.tongue.remember(note, " ".join(orders))
+        self.tongue.remember(note, re.sub(r"\s*\([^)]*\)", "", " ".join(orders)))
         if self._may_think() and self.back_room.mood() != "enemy":
             me = self._who()
             turn = self.tongue.think(note, me, manners.call(me), manners.tone(me), [
@@ -3651,6 +3694,7 @@ class BrokermanOverlay(QWidget):
             (self._teams or self.demo)
             and re.search(r"\b(?:should|do|can|must|could) (?:i|we)\b|\b(?:where|when|how) (?:to|do)\b|\bare we\b", note, re.IGNORECASE)
             and not self.back_room.manners.is_about_something(note)
+            and not re.search(r"\bshould (?:i|we) (?:wear|eat|drink|cook|name|call|say|tell|steal|rob|bring|trust|marry|kiss|sing|watch|read|listen)\b", note, re.IGNORECASE)
         )
 
     def _may_think(self) -> bool:
@@ -3699,7 +3743,7 @@ class BrokermanOverlay(QWidget):
             if sorry:  # the small model may miss that it is sad, so the first thing he says is written
                 self._stop_thinking()
                 if self._talked_as != "gentle":
-                    self.tongue.said.clear()
+                    self.tongue.change_tone()
                 self._talked_as = self.tongue.manner = "gentle"
                 self._chat(title, sorry)
                 self.tongue.remember(note, sorry)
@@ -3736,7 +3780,7 @@ class BrokermanOverlay(QWidget):
         room, me = self.back_room, self._who()
         manner = "gentle" if is_sad else {"regular": "friend"}.get(mood, mood)
         if manner != self._talked_as:  # his own warm words from before would set the tone for the cold ones
-            self.tongue.said.clear()
+            self.tongue.change_tone()
         self._talked_as = self.tongue.manner = manner
         stash = room.stash()
         manners = room.manners
@@ -3790,6 +3834,7 @@ class BrokermanOverlay(QWidget):
             return
         if in_match and self.toast.isVisible() and (self.toast.is_showing_orders or self.toast.is_held()):
             self._after_call(time.monotonic() + STALE_S, title, said or written)  # a call came in meanwhile
+            self.tongue.remember(note, said or written)
             return
         self._in_turn(lambda: bool(self._teams) != in_match or (
             self.toast.show_insight(title, said) if said else self._say_written(title, written)))
@@ -3819,8 +3864,9 @@ class BrokermanOverlay(QWidget):
         """The model is still loading: he shows that he has not forgotten you."""
         if self._thinking and self._teams:
             _, _, written, title, _ = self._thinking
-            self._thinking = ()
+            note, self._thinking = self._thinking[1], ()
             self.tongue.forget()  # nobody waits seven seconds in a fight: what he had in mind comes too late
+            self.tongue.remember(note, written)
             if not (self.toast.isVisible() and self.toast.is_showing_orders):
                 self._chat(title, written)
         elif self._thinking:
@@ -3912,9 +3958,11 @@ class BrokermanOverlay(QWidget):
                 heal = self.judge.against("lifesteal", self._hero, self._owned | room.tired(), self._clock())
                 order = heal.order if heal else order
             self._say_orders(f"{hero} • +{pay} Souls" if pay else f"{hero} • purse full" if why == "full" else f"{hero} • noted", [order], self._remark("aside", hero), "foe")
+            self.tongue.remember(note, _in_short(order), self._tone())
         else:
             heat = min(MAX_HEAT, stash.get("heat", 0))
             self.bridge.trigger_toast.emit(f"SOULS: {stash['souls']} | HEAT {heat}/{MAX_HEAT}", reply)
+            self.tongue.remember(note, reply, self._tone())
         self._refresh_street()
 
     def refresh_steam_async(self):
@@ -4051,6 +4099,7 @@ if __name__ == "__main__":
         log_error(*sys.exc_info())
     QTimer.singleShot(0, lambda: print(IS_UP, file=sys.stderr, flush=True) if sys.stderr else None)
     exit_code = app.exec()
+    overlay.tongue.talks.save()
     overlay.tongue.close()  # the model does not stay behind
     # The worker threads may still be waiting on the network. Saved files are replaced in one
     # step, so stopping here at once cannot damage them, and nothing is left running.

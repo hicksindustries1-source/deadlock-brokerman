@@ -46,7 +46,8 @@ MOST_THREADS = 6        # more hardly helps, the memory is the slow part
 # for holds up the whole picture, and a low priority does not change that. Two threads answered just as fast on a test PC.
 MATCH_THREADS = 2
 FREE_NEEDED = 3 * 2**30 # with less memory free than this he keeps to his written lines: the game would be pushed out to disk
-KEEP_PROMPTS_MB = 128   # what he has read before, so the next answer starts sooner. The server's own limit is 8 GB
+CONTEXT = 3072          # tokens: who he is, about forty lines of your talk, his notes and his answer (broker_mind.HISTORY)
+KEEP_PROMPTS_MB = 256   # what he has read before, so the next answer starts sooner. The server's own limit is 8 GB
 START_S = 60            # a slow disk needs a while for 2 GB
 IDLE_S = 10 * 60        # nobody talked for this long: the memory goes back
 _LOCAL = urllib.request.build_opener(urllib.request.ProxyHandler({}))  # never through a proxy
@@ -194,8 +195,10 @@ class Engine:
         env = {k: v for k, v in os.environ.items() if not k.upper().startswith(("LLAMA_ARG_", "OMP_", "KMP_"))}
         try:
             server = subprocess.Popen(
-                [str(program), "-m", str(model), "--host", "127.0.0.1", "--port", str(port), "-c", "2048", "-np", "1",
+                [str(program), "-m", str(model), "--host", "127.0.0.1", "--port", str(port), "-c", str(CONTEXT), "-np", "1",
                  "-t", str(MATCH_THREADS if self._match else threads()), "-tb", str(MATCH_THREADS if self._match else threads()), "--cache-ram", str(KEEP_PROMPTS_MB),
+                 # When he forgets the oldest lines, the rest moves up instead of being read again: 3 s and not 12 on a test PC.
+                 "--cache-reuse", "32",
                  # Read into memory once. Mapped, the file stays there next to the rearranged copy the processor works with.
                  "--load-mode", "none",
                  "--no-webui", "--reasoning", "off", "--log-disable", *(("--device", "none") if no_card else ())],
