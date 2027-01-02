@@ -3251,7 +3251,7 @@ class BrokermanOverlay(QWidget):
             re.search(r"\bdeal\b", note, re.IGNORECASE) and len(note.split()) < 5 and not re.search(r"\?|\b(?:any|no|what|new|make)\b", note, re.IGNORECASE) and haggles(". ".join(you for you, *_ in self.tongue.said[-4:]))
             or re.search(r"\b(?:where|what|when|how|who) (?:should|would|could|can) (?:he|she|it)\b", note, re.IGNORECASE)
             or re.search(r"\bat (?:dawn|noon|midnight|sunset)\b|\b(?:on|until|next|this) (?:mon|tues|wednes|thurs|fri|satur|sun)day\b", note, re.IGNORECASE)
-            or re.search(r"\b(?:did (?:i|we)|(?:does|did|is|was) (?:he|she|it|his|her|they))\b", note, re.IGNORECASE) and self.tongue.told_me(note)
+            or re.search(r"\b(?:did (?:i|we)|do (?:i|we) (?:still|owe)|(?:does|did|is|was) (?:he|she|it|his|her|they))\b", note, re.IGNORECASE) and self.tongue.told_me(note)
             or _about_a_thing(note) and re.search(r"\b(?:who|what|where|when|how many)(?:'s| is| was| were| did) (?:my|the|in)\b", note, re.IGNORECASE) and self.tongue.told_me(note))
 
     def _tone(self) -> str:

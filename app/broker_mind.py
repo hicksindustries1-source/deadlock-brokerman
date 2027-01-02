@@ -955,7 +955,7 @@ class Tongue:
     def fit(said: str, manner: str, call: str, before: list[str], in_match: bool, me: str = "") -> str:
         """Without the sentences that are out of tone, and without your name when he used it a moment ago."""
         kept = [x.strip() for x in re.findall(r"[^.!?]+(?:[.!?]+|$)", re.sub(r"(?<=\d)\.(?=\d)", "\u2024", said)) if x.strip() and not (
-            _NEVER.search(x) or re.search(r"\b(\w+)\b(?:,? \1\b){2}", x, re.IGNORECASE) or in_match and re.search(r"\bmatch (?:is )?(?:on|going|running)\b", x, re.IGNORECASE) or _MAN_OR_WOMAN.search(x) or manner in ("friend", "gentle") and _HARSH.search(x) or in_match and _STOCK.search(x.strip()))]
+            _NEVER.search(x) or re.search(r"\bthrow (?:the|this|your|a) (?:match|game)\b", x, re.IGNORECASE) or re.search(r"\b(\w+)\b(?:,? \1\b){2}", x, re.IGNORECASE) or in_match and re.search(r"\bmatch (?:is )?(?:on|going|running)\b", x, re.IGNORECASE) or _MAN_OR_WOMAN.search(x) or manner in ("friend", "gentle") and _HARSH.search(x) or in_match and _STOCK.search(x.strip()))]
         said = " ".join(kept).replace("\u2024", ".")
         for name in {call, me, "kid"} - {""}:  # he would end every line with it
             if any(re.search(rf"\b{re.escape(name)}\b", old, re.IGNORECASE) for old in before[-CALL_AGAIN:]):
