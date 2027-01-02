@@ -6,27 +6,33 @@ A free companion overlay for Deadlock. The Broker spots who you're up against an
 
 ![His card for a lane against Haze and Lash](docs/card.webp)
 
-## Run it
+## Play with him
 
-Windows 10 or 11, with [Python 3.12](https://www.python.org/downloads/release/python-31210/).
+[Download him for Windows 10 or 11](https://github.com/hicksindustries1-source/deadlock-brokerman/releases/latest/download/Deadlock-Brokerman-Setup.exe), open the file, press Install, then Start. Everything he needs is inside. Windows may warn that it doesn't know the app, because it isn't signed: "More info", then "Run anyway". There is also [a zip](https://github.com/hicksindustries1-source/deadlock-brokerman/releases/latest/download/Deadlock-Brokerman-Windows.zip) that installs nothing.
+
+![His window, with Start in the middle](docs/start.webp)
+
+"Change settings" shows every piece he uses:
+
+![The settings](docs/setup.webp)
+
+- **Deadlock's game log** (needed): `-condebug` in the game's Steam launch options.
+- **Pictures** (needed): download by themselves.
+- **His own words** (optional): a small language model that runs on your PC, about 2 GB, fetched after you say yes. No account, nothing goes online. If you already have Ollama with `llama3.2:3b`, he uses that copy. It runs on the processor and leaves the graphics card to the game. During a match it uses at most two processor threads, but you can still lose frames while he thinks. It takes about 2.3 GB of memory, also during a match, and doesn't start with less than 3 GB free. His calls and timers never wait for it. To keep it out of matches, switch off "Own replies in a match" in House rules. Without it he keeps to written lines.
+- **Talking to him** (optional): a quick microphone test. The speech part is in the download. From the source it is about 85 MB more, from this repository's `speech-model` branch.
+
+Play in borderless windowed. "Try the demo" shows a saved example match, without the game.
+
+## Run it from the source
+
+With [Python 3.12](https://www.python.org/downloads/release/python-31210/):
 
 ```
 setup.bat
 run_brokerman.bat
 ```
 
-`setup.bat` installs the Python packages into this folder. `run_brokerman.bat` starts him. The first time it opens a window that shows what is ready and helps with the rest:
-
-![The setup window](docs/setup.webp)
-
-- **Deadlock's game log** (needed): `-condebug` in the game's Steam launch options.
-- **Pictures** (needed): download by themselves.
-- **His own words** (optional): a small language model that runs on your PC, about 2 GB, fetched after you say yes. No account, nothing goes online. If you already have Ollama with `llama3.2:3b`, he uses that copy. It runs on the processor and leaves the graphics card to the game. During a match it uses at most two processor threads, but you can still lose frames while he thinks. It takes about 2.3 GB of memory, also during a match, and doesn't start with less than 3 GB free. His calls and timers never wait for it. To keep it out of matches, switch off "Own replies in a match" in House rules. Without it he keeps to written lines.
-- **Talking to him** (optional): about 85 MB, then a microphone test. The speech model comes from this repository's `speech-model` branch, so that download works for others once the repository is public.
-
-`run_brokerman.bat --setup` opens the window again. Play in borderless windowed. `run_brokerman_demo.bat` shows a saved example match, without the game.
-
-Players don't need any of this: `py -3.12 packaging/build_zip.py . out` builds one zip with Python, the packages and the speech model inside. The code is in `app`.
+`setup.bat` installs the Python packages into this folder, `run_brokerman.bat` starts him. `py -3.12 packaging/build_zip.py . out` builds the download, with Python, the packages and the speech model inside. It needs MinGW's gcc for the small program in `packaging/program`. The code is in `app`.
 
 ## What he can do
 
