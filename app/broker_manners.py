@@ -28,7 +28,7 @@ _MOODS = (
     ("won", r"\b(?:i|we)(?:'?ve)? (?:just )?won\b|\bvictory is (?:ours|mine)\b"),
     ("lost", r"\b(?:i|we)(?:'?ve)? (?:just )?lost\b(?! (?:my|our|a|the|all|some) (?!(?:last )?(?:game|match|lane|round|fight|bout|duel)))|\bdefeated (?:me|us)\b|"
              r"\b(?:had|was|what) (?:a |such a |my |the )?(?:really |so )?(?:bad|terrible|awful|horrible|rough|worst) (?:match|game|round)\b|\b(?:match|game) was (?:bad|terrible|awful|horrible|rough)\b"),
-    ("who", r"\bwho (?:am i|are you|do you think)\b|\bdo you (?:know|remember|recogni[sz]e) (?:who|me|my)\b|\bremember me\b|\bmy name(?:'?s| is)\b|\bcall me\b"),
+    ("who", r"\bwho (?:am i|are you|do you think)\b|\bdo you (?:know|remember|recogni[sz]e) (?:who|me|my)\b|\bremember me\b|\bmy name(?:'?s| is)\b|\bcall me\b|\bwhat(?:'?s| is) my (?:own )?name\b"),
     ("business", r"\bwares\b|\bfor sale\b|\bbusiness\b|\bmerchandise\b|\bshopping\b|\bpurchase\b|\bwhat (?:do|have|are) you (?:have|sell|selling|got)\b|"
                  r"\bshow me (?:what|your|the)\b|\byour (?:finest|best)\b|\btrade\b|\bhere to buy\b|\bbuy something\b|\bneed (?:a|some|something|new) ?\w*$|\bgoods\b"),
     ("cause", r"\bfight\w*|\bbattles?\b|\bwar\b|\bcrush\b|\bdestroy\b|\bdefeat\b|\bconquer\b|\bslay\b|\bready\b|\britual\b|\bglory\b|\bvictory\b|\bfor my\b|"
