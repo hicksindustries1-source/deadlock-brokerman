@@ -24,7 +24,7 @@ PYTHON_SHA256 = "0eb85c2dfccccf1b17352de4c397f69194035b7d37149eacc16f1147d93de3b
 CODE = """overlay.py live_api.py agent.py fight_calls.py broker_deals.py broker_auto.py broker_style.py
 broker_lore.py broker_manners.py broker_ears.py broker_mind.py
 broker_switches.py broker_habits.py broker_live.py setup_voice.py launcher.py broker_engine.py broker_mark.py broker_season.py
-broker_sound.py broker_meep.py broker_ranked.py broker_goods.py broker_skins.py""".split()
+broker_sound.py broker_meep.py broker_ranked.py broker_goods.py broker_curses.py broker_skins.py""".split()
 DATA = """broker_lore.json broker_odds.json broker_ties.json broker_manners.json broker_items.json broker_counters.json fight_calls.json deadlock_data.json counter_matrix.json
 deadlock_heroes_cache.json demo_match.json voice_pieces.txt tessdata/eng.traineddata assets/logo/brokerman.ico""".split()
 FONTS = ["Laila-OFL.txt", "Laila-SemiBold.ttf", "Piedra-OFL.txt", "Piedra-Regular.ttf"]

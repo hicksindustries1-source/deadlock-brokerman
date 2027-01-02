@@ -11,6 +11,8 @@ import random
 import sys
 from functools import lru_cache
 
+from broker_curses import PACTS
+
 _QT = next(name for name in ("PyQt6", "PySide6", "PyQt5") if f"{name}.QtWidgets" in sys.modules)
 _core, _gui = importlib.import_module(f"{_QT}.QtCore"), importlib.import_module(f"{_QT}.QtGui")
 _widgets = importlib.import_module(f"{_QT}.QtWidgets")
@@ -611,7 +613,9 @@ def draw_piece(painter: QPainter, name: str, tick: int = 0):
             brush("#15170F")
             painter.drawRect(QRectF(12.3, 12.2, 1, 3.6))
             painter.drawRect(QRectF(18.7, 12.2, 1, 3.6))
-    elif name in ("bent_penny", "hollow_bell", "blood_ink", "dead_watch"):
+    elif name in RANKED_MARKS:
+        _draw_ranked(painter, name)
+    elif name in PACTS:
         aura = QRadialGradient(QPointF(20, 22), 20)
         glow = 75 + round(35 * math.sin(tick * 0.12))
         aura.setColorAt(0, _ink("#5BE36A", glow))
@@ -665,6 +669,8 @@ def _draw_cursed(painter: QPainter, name: str, tick: int):
         brush("#E5394F")
         fall = tick % 30 / 30  # one drop runs down the glass
         painter.drawEllipse(QPointF(29, 25 + 13 * fall), 1.5, 2.1)
+    elif name in _CURSED_ART:
+        _CURSED_ART[name](painter, brush, tick)
     else:
         brush("#B8923A")
         _put(painter, _pen(_oval(20, 6.5, 3.2), 1.6))
@@ -677,6 +683,229 @@ def _draw_cursed(painter: QPainter, name: str, tick: int):
         _put(painter, _all(_at(_turn(_box(-.07, -.55, .14, .6), 330), 20, 25, 10.4), _at(_turn(_box(-.05, -.85, .1, .95), -tick * 6 % 360), 20, 25, 10.4)))  # it runs backwards
         brush("#B3182B")
         painter.drawEllipse(QPointF(20, 25), 1.5, 1.5)
+
+
+def _ferry_coin(painter, brush, tick):
+    bob = math.sin(tick * 0.14) * 1.2
+    brush("#C9CED8")  # the coin stands on the boat like a moon
+    painter.drawEllipse(QPointF(20, 14 + bob), 10.5, 10.5)
+    brush("#8D94A3")
+    _put(painter, _pen(_oval(20, 14 + bob, 8.3), 1))
+    _put(painter, _at(print_of("skull"), 20, 14 + bob, 5.4))
+    brush("#4A2E1C")
+    _put(painter, _curve((2, 24 + bob), (8, 28 + bob, 20, 28 + bob), (32, 28 + bob, 38, 23 + bob), (35, 35 + bob, 20, 35 + bob), (6, 35 + bob, 2, 24 + bob)))
+    brush("#7A5233")
+    _put(painter, _pen(_curve((3.5, 26 + bob), (9, 30 + bob, 20, 30 + bob), (31, 30 + bob, 36.5, 25.5 + bob)), 1.3))
+    brush("#2F7F86")
+    _put(painter, _pen(_curve((1, 37), (6, 34, 11, 37), (16, 40, 21, 37), (26, 34, 31, 37), (35, 39.5, 39, 37)), 2))
+
+
+def _bone_dice(painter, brush, tick):
+    for x, y, size, turn, pips, color in ((13, 15, 8.2, -16, ((-.5, -.5), (.5, .5), (0, 0)), "#D9CFB4"), (26, 27, 9.6, 14, ((-.5, -.5), (.5, .5), (-.5, .5), (.5, -.5), (-.5, 0), (.5, 0)), "#F0E8D2")):
+        turn += math.sin(tick * 0.3 + x) * 3
+        brush("#6E6350")
+        _put(painter, _at(_box(-1, -1, 2, 2, .35), x + 1.2, y + 1.6, size, turn))
+        brush(color)
+        _put(painter, _at(_box(-1, -1, 2, 2, .35), x, y, size, turn))
+        brush("#7A1020")
+        _put(painter, _at(_all(*(_oval(a, b, .17) for a, b in pips)), x, y, size, turn))
+
+
+def _wax_mask(painter, brush, tick):
+    brush("#8E6B3E")
+    _put(painter, _pen(_curve((7, 16), (2, 20, 3, 30)), 1.4))
+    _put(painter, _pen(_curve((33, 16), (38, 20, 37, 30)), 1.4))
+    brush("#EAD9B0")
+    _put(painter, _curve((7, 10), (20, -1, 33, 10), (35, 24, 27, 33), (20, 41, 13, 33), (5, 24, 7, 10)))
+    brush("#C9AE7C")
+    _put(painter, _curve((20, 15), (17.5, 25), (22.5, 25), closed=True))
+    brush("#1C1420")
+    _put(painter, _all(_curve((10, 16), (14, 12, 18, 17), (14, 20, 10, 16)), _curve((30, 16), (26, 12, 22, 17), (26, 20, 30, 16)), _curve((14, 29), (20, 32, 26, 29), (20, 36, 14, 29))))
+    drip = tick % 44 / 44
+    brush("#F7ECCB")
+    _put(painter, _pen(_line([(28, 26), (28, 30 + 5 * drip)], False), 2.2))
+    painter.drawEllipse(QPointF(28, 31 + 6 * drip), 1.9, 2.4)
+
+
+def _glass_eye(painter, brush, tick):
+    look = math.sin(tick * 0.07) * 4.5
+    brush("#8FA3A8")
+    painter.drawEllipse(QPointF(20, 22), 16, 16)
+    brush("#EFF4EE")
+    painter.drawEllipse(QPointF(20, 21), 15, 15)
+    brush("#C14B57")
+    _put(painter, _all_pens(((6, 19), (11, 20), (13, 18)), ((34, 24), (30, 23), (28, 25)), ((14, 34), (16, 30), (15, 28))))
+    for color, r in (("#1D5C4A", 7.6), ("#48B98A", 6.2), ("#0E0B12", 3.2)):
+        brush(color)
+        painter.drawEllipse(QPointF(20 + look, 21), r, r)
+    brush("#FFFFFF")
+    painter.drawEllipse(QPointF(17 + look, 17.5), 2, 1.6)
+
+
+def _shark_tooth(painter, brush, tick):
+    brush("#5A4632")
+    _put(painter, _pen(_curve((3, 2), (20, 15, 37, 2)), 1.6))
+    brush("#8D8674")
+    _put(painter, _curve((8, 11), (20, 17, 32, 11), (30, 27, 21, 39.5), (11, 29, 8, 11)))
+    brush("#F2EEDF")
+    _put(painter, _curve((10, 14), (20, 19, 29.5, 13.5), (28, 27, 21, 36.5), (13, 28, 10, 14)))
+    brush("#8D8674")
+    for i in range(4):
+        _put(painter, _line([(10.6 + i * 1.9, 18 + i * 4), (13.2 + i * 1.9, 19 + i * 4), (11.6 + i * 1.9, 21 + i * 4)]))
+    brush("#B3182B")
+    _put(painter, _curve((17.5, 30), (20, 32, 24.5, 29.5), (23, 34, 21, 36.5), (18.5, 34, 17.5, 30)))
+
+
+def _black_candle(painter, brush, tick):
+    sway = math.sin(tick * 0.5) * 0.9
+    painter.setBrush(_ink("#FFB648", 60))
+    painter.drawEllipse(QPointF(20, 9), 9, 9)
+    brush("#FF8A2B")
+    _put(painter, _curve((20 + sway, 1), (26, 9, 20, 14), (14, 9, 20 + sway, 1)))
+    brush("#FFF0B0")
+    _put(painter, _curve((20 + sway / 2, 6), (22.5, 10, 20, 13), (17.5, 10, 20 + sway / 2, 6)))
+    brush("#2A2433")
+    painter.drawRect(QRectF(13, 16, 14, 21))
+    _put(painter, _curve((13, 17), (11, 18, 11.5, 25), (13, 29, 14.5, 24), (15, 19), (22, 19), (23, 31, 25, 31), (27.5, 30, 28, 20), (27.5, 15, 20, 15), (14, 15, 13, 17)))
+    brush("#5D5272")
+    painter.drawRect(QRectF(15, 20, 1.6, 14))
+    brush("#B8923A")
+    painter.drawRoundedRect(QRectF(7, 36, 26, 3.6), 1.6, 1.6)
+
+
+def _crooked_ladder(painter, brush, tick):
+    brush("#6B4526")
+    _put(painter, _all(_pen(_curve((10, 39), (14, 26, 9, 15), (8, 8, 12, 1)), 2.6), _pen(_curve((27, 39), (30, 27, 26, 15), (25, 8, 30, 1)), 2.6)))
+    for i, (a, b) in enumerate((((11.5, 34), (28, 33)), ((11.8, 26), (28.6, 24.5)), ((9.6, 17), (26.6, 18.5)), ((9.6, 8), (26.2, 9.5)))):
+        brush("#A97442" if i != 1 else "#7A5233")
+        if i == 1:  # the one that gives way
+            _put(painter, _all_pens((a, (18.5, 27.5)), ((21.5, 23), b), width=2.4))
+        else:
+            _put(painter, _pen(_line([a, b], False), 2.4))
+    brush("#E9C44D")
+    _put(painter, _at(print_of("star"), 34, 5, 3.6 + math.sin(tick * .2) * .5))
+
+
+def _sealed_letter(painter, brush, tick):
+    brush("#B9A57C")
+    painter.drawRoundedRect(QRectF(2, 9, 36, 25), 1.5, 1.5)
+    brush("#E6D8B4")
+    painter.drawRect(QRectF(3.4, 10.4, 33.2, 22.2))
+    brush("#B9A57C")
+    _put(painter, _all_pens(((3.5, 10.5), (20, 23), (36.5, 10.5)), ((3.5, 32.5), (15, 20)), ((36.5, 32.5), (25, 20)), width=1.2))
+    brush("#7A1020")
+    _put(painter, _at(_all(*(_oval(math.cos(a) * .25, math.sin(a) * .25, .85) for a in (0, 1.3, 2.5, 3.8, 5.1))), 20, 23, 7))
+    brush("#B3182B")
+    painter.drawEllipse(QPointF(20, 23), 5.4, 5.4)
+    brush("#5E0A17" if tick % 37 > 2 else "#FF6A5A")
+    _put(painter, _at(print_of("skull"), 20, 23, 3.6))
+
+
+def _frayed_rope(painter, brush, tick):
+    pull = math.sin(tick * 0.16) * 2.2  # somebody is on the other end
+    for color, width in (("#5E4526", 6.4), ("#C49A5C", 4.8)):
+        brush(color)
+        _put(painter, _pen(_curve((1, 24), (10, 20, 17 + pull, 21)), width))
+        _put(painter, _pen(_curve((23 + pull, 21), (30, 20, 39, 24)), width))
+    brush("#8A673A")
+    for x in (3, 7.5, 12, 28, 32.5, 37):  # the twist in it
+        _put(painter, _pen(_line([(x - 1.2, 24.6), (x + 1.4, 19.6)], False), 1))
+    brush("#E8C88C")
+    _put(painter, _all_pens(*(((17 + pull, 21 + y * .5), (20 + pull, 21 + y), (23 + pull, 21 + y * .6)) for y in (-3, 0, 2.6)), width=.9))  # the last three threads
+    brush("#B3182B")
+    _put(painter, _curve((17 + pull, 17), (23 + pull, 17), (22.4 + pull, 25), (25 + pull, 37), (20 + pull, 33), (15.4 + pull, 37.5), (17.6 + pull, 25), closed=True))
+    brush("#E5394F")
+    _put(painter, _curve((17 + pull, 17), (23 + pull, 17), (22.6 + pull, 23), (17.4 + pull, 23), closed=True))
+
+
+def _two_calf(painter, brush, tick):
+    for side, color, dark in ((-1, "#C9B49A", "#8C7357"), (1, "#8C5A3C", "#5E3823")):
+        nod = math.sin(tick * 0.1 + side) * 2
+        place = lambda path: _at(path, 20 + side * 9.5, 18, 1, side * (14 + nod))
+        brush("#EFE6CF")
+        _put(painter, place(_all_pens(((-4, -8), (-7, -12), (-6, -15)), ((4, -8), (7, -12), (6, -15)), width=2)))
+        brush(dark)
+        _put(painter, place(_all(_oval(-8.5, -5, 4, 2), _oval(8.5, -5, 4, 2))))
+        brush(color)
+        _put(painter, place(_curve((-6, -8), (0, -11, 6, -8), (6.5, 2, 4.5, 9), (0, 13, -4.5, 9), (-6.5, 2, -6, -8))))
+        brush("#E8B9A6")
+        _put(painter, place(_oval(0, 8.5, 4.6, 3.2)))
+        brush("#1C1420")
+        _put(painter, place(_all(_oval(-3.3, -2, 1.2, 1.5), _oval(3.3, -2, 1.2, 1.5), _oval(-1.7, 8.5, .8), _oval(1.7, 8.5, .8))))
+    brush("#6E4A31")
+    _put(painter, _curve((11, 31), (20, 25, 29, 31), (32, 35, 32, 40), (8, 40), (8, 35, 11, 31)))
+
+
+def _moth_purse(painter, brush, tick):
+    brush("#4B3A5E")
+    _put(painter, _curve((9, 17), (1, 27, 6, 36), (20, 42, 34, 36), (39, 27, 31, 17)))
+    brush("#6D5688")
+    _put(painter, _curve((12, 20), (6, 28, 10, 34), (13, 27, 15, 20)))
+    brush("#B8923A")
+    painter.drawRoundedRect(QRectF(8, 14, 24, 4), 2, 2)
+    painter.drawEllipse(QPointF(18, 12.5), 2.2, 2.2)
+    painter.drawEllipse(QPointF(22.5, 12.5), 2.2, 2.2)
+    brush("#15101C")
+    _put(painter, _all(_oval(26, 29, 3, 2.3), _oval(17, 33.5, 1.7)))
+    flap = 1 - abs(math.sin(tick * 0.35)) * .55
+    brush("#D8C9A2")
+    _put(painter, _at(_all(*(_at(_all(_curve((0, 0), (s * 5, -6, s * 7.5, -3), (s * 6.5, 2, 0, 1)), _curve((0, 1), (s * 5, 2, s * 4.5, 5), (s * 1.5, 5.5, 0, 1))), 0, 0) for s in (-flap, flap))), 30, 8, 1.1, 18))
+    brush("#6B5A3A")
+    _put(painter, _at(_oval(0, 1, .9, 3.2), 30, 8, 1.1, 18))
+
+
+def _pawn_ticket(painter, brush, tick):
+    painter.save()
+    painter.translate(20, 25)
+    painter.rotate(-9)
+    brush("#8A7342")
+    painter.drawRoundedRect(QRectF(-16, -9, 32, 21), 1.5, 1.5)
+    brush("#E8D59A")
+    painter.drawRoundedRect(QRectF(-16, -10.5, 32, 21), 1.5, 1.5)
+    brush("#15101C")
+    for y in (-7.5, -3.5, .5, 4.5, 8):  # torn off along the holes
+        painter.drawEllipse(QPointF(8, y), .8, .8)
+    brush("#8C2F26")
+    _put(painter, _all_pens(((-13, -6), (4, -6)), ((-13, -2), (1, -2)), ((-13, 2), (3, 2)), width=1.5))
+    _put(painter, _at(print_of("skull"), 12, 0, 3.2))
+    _put(painter, _pen(_box(-13, 4.5, 13, 4, 1), 1))
+    painter.restore()
+    brush("#E0B23E")
+    swing = math.sin(tick * 0.12)
+    for x, y in ((13, 5), (27, 5), (20, 10.5)):  # the three balls over his door
+        painter.drawEllipse(QPointF(x + swing, y), 4.3, 4.3)
+    brush("#FFF0B0")
+    for x, y in ((11.6, 3.6), (25.6, 3.6), (18.6, 9.1)):
+        painter.drawEllipse(QPointF(x + swing, y), 1.1, 1.1)
+
+
+def _all_pens(*lines, width: float = 1.1) -> QPainterPath:
+    return _pen(_all_lines(*lines), width)
+
+
+_CURSED_ART = {
+    "ferry_coin": _ferry_coin, "bone_dice": _bone_dice, "wax_mask": _wax_mask, "glass_eye": _glass_eye, "shark_tooth": _shark_tooth, "black_candle": _black_candle,
+    "crooked_ladder": _crooked_ladder, "sealed_letter": _sealed_letter, "frayed_rope": _frayed_rope, "two_calf": _two_calf, "moth_purse": _moth_purse, "pawn_ticket": _pawn_ticket,
+}
+RANKED_MARKS = ("win", "stand", "hands")
+
+
+def _draw_ranked(painter: QPainter, name: str):
+    """The three contracts for Ranked, on clean medals: nothing cursed about them."""
+    brush = lambda color: painter.setBrush(QColor(color))
+    brush("#7A5AC8")
+    _put(painter, _all(_line([(9, 1), (17, 1), (23, 15), (16, 17)]), _line([(31, 1), (23, 1), (17, 15), (24, 17)])))
+    brush("#8C6A22")
+    painter.drawEllipse(QPointF(20, 26), 13.5, 13.5)
+    brush("#F0CE66")
+    painter.drawEllipse(QPointF(20, 26), 11.6, 11.6)
+    brush("#4A2F0E")
+    if name == "win":
+        _put(painter, _at(print_of("star"), 20, 26, 8))
+    elif name == "stand":  # a shield
+        _put(painter, _curve((13, 19), (20, 21, 20, 18), (20, 21, 27, 19), (28, 29, 20, 34.5), (12, 29, 13, 19)))
+    else:  # one lifts the other
+        _put(painter, _all(_oval(15.5, 20.5, 2.5), _oval(25, 24, 2.5), _pen(_line([(14, 33), (15.5, 25), (21, 28.5), (25, 28), (26.5, 33)], False), 2.6)))
 
 
 @lru_cache(maxsize=1)
