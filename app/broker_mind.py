@@ -532,7 +532,7 @@ _EVERYDAY_NAMES = set("""monday tuesday wednesday thursday friday saturday sunda
     america american english italian french irish chinese mexican german russian greek i'd god jesus lord hell heaven knicks yankees mother""".split())
 # A plain question about the world, which has one right answer. "Who killed him" and "what's good tonight" are not.
 # Answered from what you told him, when you told him something that fits: "what colour was her coat"
-_A_DETAIL = re.compile(r"(?:(?:so|and|but|hey|ok|okay|wait) )*(?:what colou?r|who(?:'s| is| was| wears| has| had| owns| took| drives| did)|which|where(?:'s| is| was| did| are| were)|how (?:many|much)|when(?:'s| is| was| did))\b", re.IGNORECASE)
+_A_DETAIL = re.compile(r"(?:(?:so|and|but|hey|ok|okay|wait) )*(?:what colou?r|what (?:did|does|was|were) (?!i do\b|we do\b)\w+|who(?:'s| is| was| wears| has| had| owns| took| drives| did)|which|where(?:'s| is| was| did| are| were)|how (?:many|much)|when(?:'s| is| was| did))\b", re.IGNORECASE)
 _LEADS_IN = re.compile(r"^(?:(?:hey|so|and|but|ok|okay|well|broker|do you know|can you tell me|could you tell me|tell me|quick question) )+|\b(?:to|for) me$", re.IGNORECASE)
 _WORLD = re.compile(
     r"^(?:what|whats|what's|who|who's|whos|where|where's|when|when's|which|why|how (?:many|much|far|tall|big|old|long|fast|deep|heavy|hot|high|does|do|did|is|are|was)|is|are|was|were|did|does|explain|spell|define|name the)\b",
@@ -595,10 +595,14 @@ _COMMAND = re.compile(
 # They offer something of their own, or ask what he would give for it.
 _HAGGLE = re.compile(
     r"\b(?:what|how much) (?:will|would|can|do|could|you) (?:you )?(?:give|pay|offer)\b|\bhow much (?:for|is it worth|are (?:they|these|those) worth)\b|\bmake me an offer\b|\bwhat(?:'s| is| are) (?:it|this|that|they|these|those) worth\b|"
-    r"\b(?:sell|trade) (?:it |them |this |these |that |those )?(?:to )?you\b|\b(?:buy|take) (?:it|them|this|these|those) off (?:me|my hands)\b", re.IGNORECASE)
+    r"\b(?:sell|trade) (?:it |them |this |these |that |those )?(?:to )?you\b|\b(?:buy|take) (?:it|them|this|these|those) off (?:me|my hands)\b|\b(?:do )?you (?:got|have|sell) (?:any |some |an? )?\w+\b(?! to\b)|\bi(?:'ll| will|'d| can) (?:trade|give) you\b|\bcan you get me\b", re.IGNORECASE)
 _MATCH_TALK = re.compile(
     r"\b(?:buy|items?|counter\w*|enem(?:y|ies)|heroe?s?|laning|my lane|against|versus|vs|spirit|weapon|vitality|"
     r"build(?! (?:a|an|the|some|my own) )|win (?:this|the|my|a) (?:game|match|fight|lane|round)|play (?:safe|aggressive\w*|passive\w*|around|from behind)|(?:their|the other) team|first item)\b")
+
+
+def haggles(text: str) -> bool:
+    return bool(_HAGGLE.search(text.replace("\u2019", "'")))
 
 
 def is_lore(text: str) -> bool:
@@ -715,6 +719,14 @@ class Tongue:
                 sizes.pop(0)
                 self._from += 1
 
+    def _asks_back(self, text: str, told: list[str]) -> bool:
+        return asks_back(text) or bool(told and _A_DETAIL.match(self.plainer(text)))
+
+    def told_me(self, text: str) -> str:
+        """What you told him about that, in your own words. "" when you don't ask, or never said."""
+        line = self.talks.told(text)
+        return f"You told me: \"{line}\"" if line and self._asks_back(text, [line]) else ""
+
     def read_less(self):
         """He was too slow: next time he reads only the last lines again. The rest he still finds when you touch on it."""
         self._fit(AFTER_START, AFTER_START)
@@ -767,7 +779,7 @@ class Tongue:
             rule = ("They ask about the real world, outside the game. Say the true answer first, the way a good encyclopedia has it, with the real "
                     "name or number. Then at most one dry remark. If you are not sure, say that you don't know.")
         elif loose == "haggle":
-            rule = "They want to sell you something of their own. Haggle: name a low price in dollars, or a swap, and say what is wrong with it. Never offer Souls."
+            rule = "You two are doing business over something from their story. Haggle: name a price in dollars, or a swap, and say what is wrong with the goods. Never offer Souls."
         elif loose is True:
             rule = "They want a place. Make one up that fits this haunted New York and say its name, never a real business."
         elif loose:
@@ -808,9 +820,8 @@ class Tongue:
         if loose is True:
             loose = self.kind_of(text)
         said_before = self.recent()
-        asks = asks_back(text)
         told = self.talks.recall(text, len(said_before), manner)
-        asks = asks or bool(told and _A_DETAIL.match(self.plainer(text)))
+        asks = self._asks_back(text, told)
         facts = [*facts, *told]
         messages = [{"role": "system", "content": self.persona(me, call, tone, mood, manner, self.samples(me) if manner == "friend" else ())}]
         if not ENGINE.running():
@@ -835,11 +846,12 @@ class Tongue:
                     if not ENGINE.running():
                         self._gave_up()
                 return ""
-            said = self._once(self.check(raw, given, others, loose), " ".join(him for _, him in said_before))
+            dealing = loose == "some" and any(_HAGGLE.search(you) for you, _ in said_before[-2:])  # a price may still come up
+            said = self._once(self.check(raw, given, others, "haggle" if dealing else loose), " ".join(him for _, him in said_before))
             if asks and len(raw.split()) == 1:  # "Red." is all it takes, if that is what you told him
                 word = raw.strip(" .!?")
                 said = word[:1].upper() + word[1:] + "." if re.search(rf"(?<!\w){re.escape(word)}(?!\w)", given, re.IGNORECASE) else ""
-            said = self.fit(said, manner, call, [him for _, him in said_before], any("match is on" in fact for fact in facts))
+            said = self.fit(said, manner, call, [him for _, him in said_before], any("match is on" in fact for fact in facts), me)
             if said and said not in [him for _, him in said_before] and not self._copied(said, text, manner, self.samples(me)):
                 return said
         return ""
@@ -889,7 +901,7 @@ class Tongue:
         for sentence in re.findall(r"[^.!?]+(?:\.{3}|[.!?])+(?=\s|$)|[^.!?]+\.{3}[^.!?]+[.!?]+", text):
             sentence = sentence.strip()
             low = sentence.lower()
-            numbers = re.findall(r"\d+", sentence)
+            numbers = re.findall(r"\d+(?!\d|st\b|nd\b|rd\b|th\b)" if loose else r"\d+", sentence)  # "on 33rd" is a street
             names = re.findall(r"(?<![.!?] )(?<!^)\b[A-Z][\w']*", sentence)
             made_up = (
                 (lost and re.match(r"(?:they|he|she|it|them|its|their|his|her|that|those)(?:'\w+)?\b", low))  # about the name he just lost
@@ -936,14 +948,15 @@ class Tongue:
         return said if len(said.split()) >= 2 or loose and whole and len(said) > 4 else ""  # "Never." will do, "You." will not
 
     @staticmethod
-    def fit(said: str, manner: str, call: str, before: list[str], in_match: bool) -> str:
+    def fit(said: str, manner: str, call: str, before: list[str], in_match: bool, me: str = "") -> str:
         """Without the sentences that are out of tone, and without your name when he used it a moment ago."""
         kept = [x.strip() for x in re.findall(r"[^.!?]+(?:[.!?]+|$)", re.sub(r"(?<=\d)\.(?=\d)", "\u2024", said)) if x.strip() and not (
             _NEVER.search(x) or _MAN_OR_WOMAN.search(x) or manner in ("friend", "gentle") and _HARSH.search(x) or in_match and _STOCK.search(x.strip()))]
         said = " ".join(kept).replace("\u2024", ".")
-        if call and any(re.search(rf"\b{re.escape(call)}\b", old, re.IGNORECASE) for old in before[-CALL_AGAIN:]):
-            said = re.sub(rf",\s*{re.escape(call)}(?=\s*[.!?,]|$)", "", said, flags=re.IGNORECASE)
-            said = re.sub(rf"(^|[.!?]\s+){re.escape(call)},\s*(\w)", lambda m: m.group(1) + m.group(2).upper(), said, flags=re.IGNORECASE)
+        for name in {call, me, "kid"} - {""}:  # he would end every line with it
+            if any(re.search(rf"\b{re.escape(name)}\b", old, re.IGNORECASE) for old in before[-CALL_AGAIN:]):
+                said = re.sub(rf",\s*{re.escape(name)}(?=\s*[.!?,]|$)", "", said, flags=re.IGNORECASE)
+                said = re.sub(rf"(^|[.!?]\s+){re.escape(name)},\s*(\w)", lambda m: m.group(1) + m.group(2).upper(), said, flags=re.IGNORECASE)
         return said
 
     def think(self, text: str, me: str, call: str, tone: str, facts: list[str], done, others: bool = False, loose: bool | str = False,
