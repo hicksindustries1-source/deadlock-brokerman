@@ -338,6 +338,8 @@ class BackRoom:
         has = int(stash.get("souls", 0))
         self.got = self.goods.fits(has + returned, souls) if souls > 0 else souls
         stash["souls"] = max(min(0, has), has + self.got + returned)  # below zero only when a curse put you there
+        if stash["souls"] >= 0 and self.goods.book["debt"]:
+            self.goods.owe(stash["souls"])  # news and jobs can pay off the rest of it too
         stash["heat"] = max(0, min(agent.MAX_HEAT, int(stash.get("heat", 0)) + heat))
         for key, more in counts.items():
             stash[key] = int(stash.get(key, 0)) + more
@@ -1041,6 +1043,14 @@ class BackRoom:
 
     def settle_work(self, match: dict, hero: str) -> tuple[str, str, dict] | None:
         """(title, what he says, stash) for a contract whose match turned up in the public history."""
+        mode = self.goods.mode
+        self.goods.mode = "Standard" if broker_goods.is_standard(match) else "Ranked"  # of that match, whatever you play by now
+        try:
+            return self._settle_work(match, hero)
+        finally:
+            self.goods.mode = mode
+
+    def _settle_work(self, match: dict, hero: str) -> tuple[str, str, dict] | None:
         was_boosted, had = self.goods.is_boosted() and broker_goods.is_standard(match), len(self.goods.book["lifted"])
         done = self.goods.settle(match, hero)
         if done is None:
@@ -1049,45 +1059,50 @@ class BackRoom:
         end, key, stake = self.goods.verdict or ("", "", 0)
         if end == "left":
             return "YOU LEFT, I WAITED", did, self.stash()
-        if end == "broken":
-            return self._broken(key, stake, did)
-        if end == "due":
-            souls = int(self.stash().get("souls", 0))
-            end = "lifted" if souls + (self.goods.fits(souls, pay) if pay else 0) >= stake else "broken"
-            if end == "broken":
-                return self._broken(key, stake, did)
-            self.goods.lift(key)
+        was_boosted = was_boosted and end != "broken"
         wiped, extra = 0, self._extra()
         if level:
             wiped = self.goods.wipe(level, int(self.stash().get("souls", 0)))
             stash = self._pay(returned=pay + wiped) if was_boosted else self._pay(pay, returned=wiped)
             self.got = pay if was_boosted else self.got
             self.warm(level)
-            says = f"{did} {self.manners.on_trade('work_great' if level == 2 else 'work_good')}" if not end else did
+            says = did
             if wiped:
                 says += f" And {wiped} off what you owe."
             if signed:
                 says += f" And I signed {signed}'s paper. No Souls buy that."
-            elif self.got < pay:
+            elif 0 < self.got < pay:
                 says += " Your purse's full, though."
+            elif says == did and not end and self.got and not extra:
+                says = self._chat(did, "work_great" if level == 2 else "work_good")
         else:
-            is_calm = end or not broker_goods.is_standard(match)  # a lost Ranked match is bad enough
-            stash, self.got, says = self.stash(), 0, did if is_calm else f"{did} {self.manners.on_trade('work_failed')}"
+            is_calm = end or not broker_goods.is_standard(match) or match.get("abandoned_time_s")  # a lost Ranked match is bad enough
+            stash, self.got, says = self.stash(), 0, did if is_calm else self._chat(did, "work_failed")
         side, got = self.goods.side, self.got
         if side:
             stash = self._pay(returned=side) if side > 0 else self._lose(-side)
         self.got = got
-        title = f"CONTRACT • {got + side:+} SOULS" if level or side else "CONTRACT"
+        title = f"CONTRACT • {got + side:+} SOULS" if got + side else "CONTRACT • PURSE FULL" if level and not side else "CONTRACT"
         if extra:
             stash, says = self.stash(), f"{says} And your things brought in {extra}."
+        if end == "due":
+            end = "lifted" if int(stash.get("souls", 0)) >= stake else "broken"
+            if end == "lifted":
+                self.goods.lift(key)
+        if end == "broken":  # what you did earn in that match stays yours
+            return self._broken(key, stake, f"{says} That still pays {got + side}." if got + side > 0 else says)
         if end:
             title, stash = self._lifted(key, stake, title)
-            says = f"{says} {self.manners.on_trade('curse_lifted')}"
+            says = self._chat(says, "curse_lifted")
             says += self._paper_words(had)
         leaks = int(stash.get("souls", 0)) * self.goods.leak // 100
         if leaks > 0:
             stash, says = self._lose(leaks), f"{says} {leaks} leaked out of the purse."
         return title, says, stash
+
+    def _chat(self, says: str, about: str) -> str:
+        """A word of his own after the facts, when they have left room for it."""
+        return says if len(says) > 75 else f"{says} {self.manners.on_trade(about)}".strip()
 
     def _extra(self) -> int:
         """What your things brought in beside the contract, as far as it fits."""
@@ -1099,7 +1114,7 @@ class BackRoom:
 
     def _broken(self, key: str, stake: int, did: str) -> tuple[str, str, dict]:
         """You failed a cursed deal. Each one takes what it was about."""
-        says = f"{did} {self.manners.on_trade('curse_broken')}"
+        says = self._chat(did, "curse_broken")
         if key == "hollow_bell":
             self.warm(BOND_FLOOR - self.book["bond"])
             self._bond_told = self.bond_level()
@@ -1113,6 +1128,8 @@ class BackRoom:
         gone = self.goods.take_back(and_best=False) if key == "shark_tooth" else []
         if gone:
             says += f" I'm taking back: {', '.join(gone)}."
+        if not stake:
+            return "CURSED • ALL GONE", says, self.stash()
         stash = self._lose(stake)
         return f"CURSED • -{stake} SOULS", f"{says} You're at {stash['souls']}.", stash
 
@@ -1172,6 +1189,8 @@ class BackRoom:
             return "Not in the middle of a match."
         if self.goods.was_signed_today(key):
             return "Once a day. Come back tomorrow."
+        if self.goods.was_lifted_this_week(key):
+            return "You've beaten that one. It's done for this week."
         if key == "bent_penny" and int(self.stash().get("souls", 0)) < broker_goods.LEAST_STAKE:
             return f"Bring at least {broker_goods.LEAST_STAKE} Souls."
         return "You own nothing worth taking yet." if key in ("dead_watch", "pawn_ticket") and not self.goods.dearest() else ""
@@ -1184,6 +1203,8 @@ class BackRoom:
     def curse_words(self, key: str) -> str:
         """The whole deal, with exactly what you win and what a failure costs."""
         terms, thing, price = self._deal(key)
+        if key in ("dead_watch", "pawn_ticket") and not price:  # you own nothing, so there is no deal to read out yet
+            return f"{broker_goods.PACTS[key].name}. {broker_goods.PACTS[key].says}"
         catch = " ".join(broker_goods.CATCHES[x] for x in self.goods.catch_of(key))
         return broker_curses.deal(key, terms, int(self.stash().get("souls", 0)), catch, self.goods.face(), thing, price)
 
