@@ -177,7 +177,7 @@ NOT_NAMES = {
 RARE_ITEMS = ("healbane", "fleetfoot", "spellbreaker", "counterspell", "lifestrike", "tankbuster", "witchmail", "ricochet", "knockdown")
 ITEM_FIXES = (
     (r"\bfleet ?(?:f\w*|clothes|club)(?!\w)", "Fleetfoot"),
-    (r"\bmer[ck]\w{0,3} ?m[aeu]gs?\b|\bmer[ck]mar[iy]\b", "merc mag"),
+    (r"\bmer[ck]\w{0,3} ?(?:m[aeu]gs?|mack?|mar(?:y|ie?))\b", "merc mag"),
     (r"\bmer[ck]ur\w* (?:m[aeu]gs?|magn\w+)\b", "Mercurial Magnum"),
 )
 ITEM_WORDS = ("merc mag", "mercurial mag")  # what players call them, listened for too
