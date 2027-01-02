@@ -8,6 +8,7 @@ Turn it on with setup_voice.bat. Settings are in broker_ears.json.
 import ctypes
 import importlib
 import json
+import queue
 import re
 import sys
 import threading
@@ -48,7 +49,8 @@ TAKEN_KEYS = ("F6", "F8", "F9", "F10")
 POLL_S = 0.02
 MIN_HOLD_S = 0.3     # shorter is a letter typed in chat
 SHOW_AFTER_S = 0.15  # so typing does not flash the card
-MAX_HOLD_S = 12.0
+MAX_HOLD_S = 45.0    # a long story is fine, a stuck key is not
+PIECE_S = 15.0       # the model was made for lines of up to about 20 s: longer ones are cut in a pause
 TAIL_S = 0.18        # people let go on the last syllable
 LOUD_ENOUGH = 0.004  # loudest 30 ms of speech; a muted or blocked microphone stays far below
 TARGET_LEVEL = 0.08
@@ -282,15 +284,32 @@ class Speech:
             modeling_unit="bpe", bpe_vocab=plain_path(PIECES_FILE),
         )
         names = [hero.replace("&", "and") for hero in GAME_DATA.get("heroes", {})]
-        words = [*names, "mid boss", "rift", "urn", "walker", "guardian", "patron", "geist", "talon", "krill"]
+        items = [item for group in GAME_DATA.get("shop_items", {}).values() for item in group]
+        words = [*names, *items, "mid boss", "rift", "urn", "walker", "guardian", "patron", "geist", "talon", "krill"]
         self._hints = "/".join(word.upper() for word in words)
 
     def words(self, sound, names: list[str] | tuple = ()) -> str:
-        """names: places and people from your hero's story, listened for on top of the hero names."""
-        stream = self._model.create_stream(hotwords="/".join([self._hints, *(name.upper() for name in names)]))
-        stream.accept_waveform(RATE, sound)
-        self._model.decode_stream(stream)
-        return stream.result.text.strip()
+        """names: places and people from your hero's story, listened for on top of the heroes and items."""
+        hints, said = "/".join([self._hints, *(name.upper() for name in names)]), []
+        for piece in in_pieces(sound):
+            stream = self._model.create_stream(hotwords=hints)
+            stream.accept_waveform(RATE, piece)
+            self._model.decode_stream(stream)
+            said.append(stream.result.text.strip())
+        return " ".join(x for x in said if x)
+
+
+def in_pieces(sound) -> list:
+    """A long line in parts he can follow, each cut where you were quietest."""
+    import numpy as np
+    parts, size, most = [], RATE // 5, int(PIECE_S * RATE)
+    while len(sound) > most + RATE:
+        late = sound[most // 2:most]
+        blocks = late[: len(late) // size * size].reshape(-1, size)
+        cut = most // 2 + int((blocks ** 2).mean(axis=1).argmin()) * size + size // 2
+        parts.append(sound[:cut])
+        sound = sound[cut:]
+    return [*parts, sound]
 
 
 def loudness(sound) -> float:
@@ -456,7 +475,8 @@ class EarCard(QWidget):
 
 class Ears(QObject):
     """
-    Emits heard(text) on the UI thread. One background thread does the rest: key, microphone, words.
+    Emits heard(text) on the UI thread. One background thread follows the key and the microphone, a second one
+    turns sound into words, so you can say the next thing while he still works on the last.
     """
 
     heard = pyqtSignal(str)
@@ -471,6 +491,7 @@ class Ears(QObject):
         self._stop = threading.Event()
         self.ready = threading.Event()
         self.busy = False  # from the key going down to the words; he does not speak up by himself then
+        self._holds = False  # the key is down
         self._silent = 0  # holds in a row without a sound
         self._manners = Manners()
         self.card = EarCard(overlay, toast)
@@ -478,10 +499,36 @@ class Ears(QObject):
         self.level.connect(self.card.set_level)
         self.heard.connect(self.card.echo)
         self.failed.connect(lambda why: toast.show_insight("THE BROKER", LINES[why]))
+        self._lines: queue.Queue = queue.Queue()  # what you said and he has not worked out yet
         self._thread = threading.Thread(target=self._run, daemon=True, name="ears")
 
     def start(self):
         self._thread.start()
+
+    def _step_back(self):
+        """The game comes first: this thread only gets the processor when nobody else needs it."""
+        try:
+            kernel32 = ctypes.WinDLL("kernel32")
+            kernel32.GetCurrentThread.restype = ctypes.c_void_p
+            kernel32.SetThreadPriority(ctypes.c_void_p(kernel32.GetCurrentThread()), -1)
+        except (AttributeError, OSError):
+            pass
+
+    def _work_out(self, speech):
+        self._step_back()
+        while not self._stop.is_set():
+            try:
+                sound = self._lines.get(timeout=1)
+            except queue.Empty:
+                continue
+            try:
+                self._understand(speech, sound)
+            except Exception as e:  # one bad line must not end the listening
+                print(f"[ears] {e!r}", flush=True)
+                self.failed.emit("unclear")
+            finally:
+                self._lines.task_done()
+                self.busy = self._holds or self._lines.unfinished_tasks > 0
 
     def stop(self):
         self._stop.set()
@@ -516,13 +563,6 @@ class Ears(QObject):
         return front == find_deadlock_window() or owner.value == ctypes.windll.kernel32.GetCurrentProcessId()
 
     def _run(self):
-        try:
-            # The game comes first: this thread only gets the processor when nobody else needs it.
-            kernel32 = ctypes.WinDLL("kernel32")
-            kernel32.GetCurrentThread.restype = ctypes.c_void_p
-            kernel32.SetThreadPriority(ctypes.c_void_p(kernel32.GetCurrentThread()), -1)
-        except (AttributeError, OSError):
-            pass
         user32 = ctypes.WinDLL("user32")
         user32.GetForegroundWindow.restype = ctypes.c_void_p
         user32.GetAsyncKeyState.argtypes, user32.GetAsyncKeyState.restype = [ctypes.c_int], ctypes.c_short
@@ -533,21 +573,23 @@ class Ears(QObject):
         speech, mic = self._wait_for_setup(user32, _down)
         if speech is None:
             return
+        threading.Thread(target=self._work_out, args=(speech,), daemon=True, name="ears words").start()
         code = VK[self._settings["key"]]
         was_down = _down(code)
         self.ready.set()
         while not self._stop.wait(POLL_S):
             down = _down(code)
             if down and not was_down and not _down(VK_ALT) and not _down(VK_CTRL) and self._may_listen(user32):
-                self.busy = True
+                self.busy = self._holds = True
                 try:
-                    self._one_line(speech, mic, lambda: _down(code))
+                    self._one_line(mic, lambda: _down(code))
                 except Exception as e:  # one bad line must not end the listening
                     print(f"[ears] {e!r}", flush=True)
                     self.listening.emit(False)
                     self.failed.emit("unclear")
                 finally:
-                    self.busy = False
+                    self._holds = False
+                    self.busy = self._lines.unfinished_tasks > 0
                 down = _down(code)
             was_down = down
 
@@ -584,7 +626,7 @@ class Ears(QObject):
             self._stop.wait(POLL_S)
         return None, None
 
-    def _one_line(self, speech, mic, held):
+    def _one_line(self, mic, held):
         start = time.monotonic()
         try:
             mic.open()
@@ -619,6 +661,9 @@ class Ears(QObject):
             mic.look_again()
             return
         self._silent = 0
+        self._lines.put(sound)
+
+    def _understand(self, speech, sound):
         enemies = self._enemies()
         me = self._me()
         text = self._manners.mend(me, repair(speech.words(level_out(sound), self._manners.names(me)), enemies))

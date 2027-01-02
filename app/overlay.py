@@ -3135,7 +3135,7 @@ class BrokermanOverlay(QWidget):
         sale. UI thread only. Works with the panel closed and never takes the keyboard from the game.
         Returns True once he has dealt with it, False if he could not or is still busy with the last one.
         """
-        note = " ".join(str(text).split())[:200]
+        note = " ".join(str(text).split())[:600]
         if not note:
             return False
         if IN_TROUBLE.search(note):
