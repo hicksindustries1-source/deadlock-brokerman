@@ -37,6 +37,7 @@ F9   One order per lane enemy, and your next buy. Again: the full play. Again: h
 F6   The next big fight. Again: the one after it. Again: hide.
 F8   Open or close his shop.
 F10  "The match starts now", if the timers have no clock.
+F11  Skip the item he named. Hold it: you already have that one.
 N    Hold to talk to him, once you switched it on in "Change settings".
 
 HOUSE RULES
