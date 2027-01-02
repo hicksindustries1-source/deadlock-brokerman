@@ -51,7 +51,9 @@ MIN_HOLD_S = 0.3     # shorter is a letter typed in chat
 SHOW_AFTER_S = 0.15  # so typing does not flash the card
 MAX_HOLD_S = 45.0    # a long story is fine, a stuck key is not
 PIECE_S = 15.0       # the model was made for lines of up to about 20 s: longer ones are cut in a pause
-TAIL_S = 0.18        # people let go on the last syllable
+TAIL_S = 0.3         # people let go on the last syllable: he listens until you were quiet this long
+TAIL_MOST_S = 0.8    # and never longer than this
+QUIET = 0.25         # of your loudest: below it you have stopped talking
 LOUD_ENOUGH = 0.004  # loudest 30 ms of speech; a muted or blocked microphone stays far below
 TARGET_LEVEL = 0.08
 MAX_GAIN = 30.0
@@ -171,6 +173,17 @@ NOT_NAMES = {
     "the enemy", "enemy", "the mid boss", "mid boss", "the urn", "the rift", "the walker", "the guardian", "the patron",
     "the shrine", "these guys", "those guys", "the team", "my team", "their team", "the lane", "my lane", "both", "all",
 }
+# Items whose one-word name is said about nothing else. The others only count when heard exactly.
+RARE_ITEMS = ("healbane", "fleetfoot", "spellbreaker", "counterspell", "lifestrike", "tankbuster", "witchmail", "ricochet", "knockdown")
+ITEM_FIXES = (
+    (r"\bfleet ?(?:f\w*|clothes|club)(?!\w)", "Fleetfoot"),
+    (r"\bmer[ck]\w{0,3} ?m[aeu]gs?\b|\bmer[ck]mar[iy]\b", "merc mag"),
+    (r"\bmer[ck]ur\w* (?:m[aeu]gs?|magn\w+)\b", "Mercurial Magnum"),
+)
+ITEM_WORDS = ("merc mag", "mercurial mag")  # what players call them, listened for too
+LIKELY_ITEM = 0.86     # measured on about 5,000 lines of talk: three came out as an item nobody had said
+HALF_ITEM = 0.74       # when one of its words was heard right: "middle skin"
+SAME_PLACE = 0.60      # both ways of listening have it at the same spot
 LIKELY = 0.60        # among the six enemies of this match
 LIKELY_ANYONE = 0.74  # among all heroes
 CLEAR_LEAD = 0.05
@@ -234,6 +247,96 @@ def _in_slot(text: str, slot, enemies: tuple[str, ...]) -> str:
     return f"{text[:match.start(1)]}{hero}{text[match.end(1):]}" if hero else text
 
 
+@lru_cache(maxsize=1)
+def _item_names() -> dict:
+    """{"metal skin": "Metal Skin"}, as they are written after repair()."""
+    every = [item for group in GAME_DATA.get("shop_items", {}).values() for item in group]
+    return {" ".join(re.sub(r"[^\w\s']", " ", item.lower()).split()): item for item in every}
+
+
+def _items_in(words: list[str]):
+    """(from, to, name) of every item said exactly."""
+    names, at = _item_names(), 0
+    while at < len(words):
+        for size in range(min(4, len(words) - at), 0, -1):
+            name = " ".join(words[at:at + size])
+            if name in names:
+                yield at, at + size, name
+                at += size
+                break
+        else:
+            at += 1
+
+
+def _nearest_item(heard: list[str]) -> str:
+    """The item these words were meant to be, or ""."""
+    said = " ".join(heard)
+    length = len(said.replace(" ", ""))
+    if min(map(len, heard)) < 3 or length < 7:
+        return ""
+    best, score = "", 0.0
+    for name in _item_names():
+        words, size = name.split(), len(name.replace(" ", ""))
+        if size < 8 or abs(size - length) > 3:
+            continue
+        if len(words) == 1:
+            if name not in RARE_ITEMS or len(heard) > 2 or heard[0][:2] != name[:2]:
+                continue
+            needed = LIKELY_ITEM if len(heard) == 1 else 0.80
+        elif len(words) != len(heard):
+            continue
+        else:
+            sure = any(len(word) > 3 and word != "long" and word in heard for word in words)
+            needed = HALF_ITEM if sure and all(_alike(a, b) >= LIKELY for a, b in zip(heard, words)) else LIKELY_ITEM
+        alike = _alike(said, name)
+        if alike >= max(needed, score):
+            best, score = name, alike
+    return best
+
+
+def mend_items(text: str) -> str:
+    """"Middle skin" is Metal Skin. Needs a line in small letters."""
+    for pattern, right in ITEM_FIXES:
+        text = re.sub(pattern, right, text)
+    words = text.split()
+    fixed = {at for start, end, _ in _items_in([word.lower() for word in words]) for at in range(start, end)}
+    for size in (4, 3, 2, 1):
+        for at in range(len(words) - size + 1):
+            here = range(at, at + size)
+            if fixed.isdisjoint(here) and (name := _nearest_item(words[at:at + size])):
+                words[at:at + size] = [_item_names()[name]] + [""] * (size - 1)
+                fixed.update(here)
+    return " ".join(word for word in words if word)
+
+
+def join_ears(plain: str, hinted: str) -> str:
+    """
+    One line heard twice: once with the heroes in mind and once with every item as well. Listening for
+    155 items bends ordinary words, so only the items come from the second, and only where both agree on the sound.
+    """
+    words, others = (" ".join(re.sub(r"[^\w\s']", " ", text.lower()).split()).split() for text in (plain, hinted))
+    steps = SequenceMatcher(None, words, others, autojunk=False).get_opcodes()
+
+    def _place(at: int, end: bool) -> int:
+        for kind, a, b, c, d in steps:
+            if c <= at < d or end and c < at <= d:
+                return a + at - c if kind == "equal" else b if end else a
+        return -1
+
+    for start, stop, name in _items_in(others):
+        a, b = _place(start, False), _place(stop, True)
+        if 0 <= a < b and _alike(" ".join(word for word in words[a:b] if word), name) >= SAME_PLACE:
+            words[a:b] = [name] + [""] * (b - a - 1)
+    return " ".join(word for word in words if word)
+
+
+def opening(text: str) -> str:
+    """"okay", "well": not needed to understand the line, but you said it, so the card shows it."""
+    text = " ".join(re.sub(r"[^\w\s'&]", " ", text.lower()).split())
+    front = OPENER.match(text)
+    return front.group() if front else ""
+
+
 def repair(text: str, enemies: list[str] | tuple = ()) -> str:
     """The heard line with hero and map names put right. Unsure means unchanged: a wrong name is worse than none."""
     text = " ".join(re.sub(r"[^\w\s'&]", " ", text.lower()).split())
@@ -242,6 +345,7 @@ def repair(text: str, enemies: list[str] | tuple = ()) -> str:
         text = re.sub(pattern, right, text)
     if enemies:
         text = LIFESTEAL.sub("lifesteal", text)
+    text = mend_items(text)
     for pattern, hero in _plain_variants():
         text = pattern.sub(hero, text)
     known = tuple(name for name in enemies if name in GAME_DATA.get("heroes", {}))
@@ -285,18 +389,20 @@ class Speech:
         )
         names = [hero.replace("&", "and") for hero in GAME_DATA.get("heroes", {})]
         items = [item for group in GAME_DATA.get("shop_items", {}).values() for item in group]
-        words = [*names, *items, "mid boss", "rift", "urn", "walker", "guardian", "patron", "geist", "talon", "krill"]
-        self._hints = "/".join(word.upper() for word in words)
+        words = [*names, "mid boss", "rift", "urn", "walker", "guardian", "patron", "geist", "talon", "krill"]
+        self._hints, self._items = ("/".join(word.upper() for word in group) for group in (words, [*items, *ITEM_WORDS]))
 
     def words(self, sound, names: list[str] | tuple = ()) -> str:
-        """names: places and people from your hero's story, listened for on top of the heroes and items."""
-        hints, said = "/".join([self._hints, *(name.upper() for name in names)]), []
-        for piece in in_pieces(sound):
-            stream = self._model.create_stream(hotwords=hints)
-            stream.accept_waveform(RATE, piece)
-            self._model.decode_stream(stream)
-            said.append(stream.result.text.strip())
+        """names: places and people from your hero's story, listened for on top of the heroes."""
+        hints = "/".join([self._hints, *(name.upper() for name in names)])
+        said = [join_ears(self._heard(piece, hints), self._heard(piece, f"{hints}/{self._items}")) for piece in in_pieces(sound)]
         return " ".join(x for x in said if x)
+
+    def _heard(self, piece, hints: str) -> str:
+        stream = self._model.create_stream(hotwords=hints)
+        stream.accept_waveform(RATE, piece)
+        self._model.decode_stream(stream)
+        return stream.result.text.strip()
 
 
 def in_pieces(sound) -> list:
@@ -329,7 +435,7 @@ def level_out(sound):
 
 
 class Microphone:
-    """Open only while the key is held, so Windows shows the microphone in use only then."""
+    """Open only while the key is held and for your last word, so Windows shows the microphone in use only then."""
 
     def __init__(self, wanted: str = ""):
         import sounddevice
@@ -480,6 +586,7 @@ class Ears(QObject):
     """
 
     heard = pyqtSignal(str)
+    said = pyqtSignal(str)  # the same line with its "okay" and "well", for the card
     failed = pyqtSignal(str)
     listening = pyqtSignal(bool)
     level = pyqtSignal(float)
@@ -497,7 +604,7 @@ class Ears(QObject):
         self.card = EarCard(overlay, toast)
         self.listening.connect(self.card.listen)
         self.level.connect(self.card.set_level)
-        self.heard.connect(self.card.echo)
+        self.said.connect(self.card.echo)
         self.failed.connect(lambda why: toast.show_insight("THE BROKER", LINES[why]))
         self._lines: queue.Queue = queue.Queue()  # what you said and he has not worked out yet
         self._thread = threading.Thread(target=self._run, daemon=True, name="ears")
@@ -562,6 +669,11 @@ class Ears(QObject):
             return True
         return front == find_deadlock_window() or owner.value == ctypes.windll.kernel32.GetCurrentProcessId()
 
+    @staticmethod
+    def _is_shortcut(user32, down) -> bool:
+        """Ctrl+N is a command elsewhere. In Deadlock you hold Ctrl to crouch and slide, and talk all the same."""
+        return (down(VK_ALT) or down(VK_CTRL)) and user32.GetForegroundWindow() != find_deadlock_window()
+
     def _run(self):
         user32 = ctypes.WinDLL("user32")
         user32.GetForegroundWindow.restype = ctypes.c_void_p
@@ -579,10 +691,11 @@ class Ears(QObject):
         self.ready.set()
         while not self._stop.wait(POLL_S):
             down = _down(code)
-            if down and not was_down and not _down(VK_ALT) and not _down(VK_CTRL) and self._may_listen(user32):
+            if down and not was_down and not self._is_shortcut(user32, _down) and self._may_listen(user32):
                 self.busy = self._holds = True
+                let_go = True
                 try:
-                    self._one_line(mic, lambda: _down(code))
+                    let_go = self._one_line(mic, lambda: _down(code))
                 except Exception as e:  # one bad line must not end the listening
                     print(f"[ears] {e!r}", flush=True)
                     self.listening.emit(False)
@@ -590,7 +703,7 @@ class Ears(QObject):
                 finally:
                     self._holds = False
                     self.busy = self._lines.unfinished_tasks > 0
-                down = _down(code)
+                down = _down(code) and not let_go  # pressed again while the microphone was closing: that is the next line
             was_down = down
 
     def _wait_for_setup(self, user32, down) -> tuple:
@@ -626,7 +739,8 @@ class Ears(QObject):
             self._stop.wait(POLL_S)
         return None, None
 
-    def _one_line(self, mic, held):
+    def _one_line(self, mic, held) -> bool:
+        """Returns False when it ended with the key still down."""
         start = time.monotonic()
         try:
             mic.open()
@@ -636,40 +750,59 @@ class Ears(QObject):
                 time.sleep(POLL_S)
             if held():
                 self.failed.emit("no_mic")
-            return
-        shown = False
+                return False
+            return True
+        shown, loudest, let_go = False, 0.0, False
         try:
-            while held() and time.monotonic() - start < MAX_HOLD_S and not self._stop.is_set():
-                time.sleep(POLL_S)
-                if not shown and time.monotonic() - start >= SHOW_AFTER_S:
-                    shown = True
-                    self.listening.emit(True)
-                if shown:
-                    self.level.emit(mic.level)
-            took = time.monotonic() - start
-            if took >= MIN_HOLD_S:
-                time.sleep(TAIL_S)
+            while True:
+                while held() and time.monotonic() - start < MAX_HOLD_S and not self._stop.is_set():
+                    time.sleep(POLL_S)
+                    loudest = max(loudest, mic.level)
+                    if not shown and time.monotonic() - start >= SHOW_AFTER_S:
+                        shown = True
+                        self.listening.emit(True)
+                    if shown:
+                        self.level.emit(mic.level)
+                let_go = not held()
+                took = time.monotonic() - start
+                if took < MIN_HOLD_S or not let_go or self._has_finished(mic, held, loudest):
+                    break
         finally:
             sound = mic.close()
             if shown:
                 self.listening.emit(False)
         if took < MIN_HOLD_S:
-            return
+            return let_go
         if loudness(sound - sound.mean() if len(sound) else sound) < LOUD_ENOUGH:
             self._silent += 1  # once is a key you let go of, or a word that came too late
             self.failed.emit("silent" if self._silent >= SILENT_TIMES else "unclear")
             mic.look_again()
-            return
+            return let_go
         self._silent = 0
         self._lines.put(sound)
+        return let_go
+
+    @staticmethod
+    def _has_finished(mic, held, loudest: float) -> bool:
+        """You let go while still talking: he hears you out. False when the key is down again, then the line goes on."""
+        let_go = spoke = time.monotonic()
+        while (now := time.monotonic()) - let_go < TAIL_MOST_S and now - spoke < TAIL_S:
+            if held():
+                return False
+            time.sleep(POLL_S)
+            if mic.level > loudest * QUIET:
+                spoke = time.monotonic()
+        return True
 
     def _understand(self, speech, sound):
         enemies = self._enemies()
         me = self._me()
-        text = self._manners.mend(me, repair(speech.words(level_out(sound), self._manners.names(me)), enemies))
+        raw = speech.words(level_out(sound), self._manners.names(me))
+        front, text = opening(raw), self._manners.mend(me, repair(raw, enemies))
         if re.search(r"\b(?:never ?mind|forget it)$", text):
             return
         if worth_passing_on(text):
+            self.said.emit(front + text)
             self.heard.emit(text)
         else:
             self.failed.emit("unclear")
