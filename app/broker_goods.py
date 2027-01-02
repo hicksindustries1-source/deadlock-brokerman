@@ -239,6 +239,10 @@ def _whole(value) -> bool:
     return isinstance(value, int) and not isinstance(value, bool) and abs(value) < 10**9
 
 
+def _one_of(value, names) -> bool:
+    return isinstance(value, str) and value in names
+
+
 def _number(value) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool) and abs(value) < 1e12
 
@@ -335,12 +339,12 @@ class Goods:
         book["done"] = {h: n for h, n in book["done"].items() if h in self.heroes and _whole(n) and n > 0}
         book["heard"] = {h: [at for at in ats if _number(at)] for h, ats in book["heard"].items() if isinstance(ats, list)}
         book["pending"] = [
-            p for p in book["pending"] if isinstance(p, dict) and isinstance(p.get("match_id"), str) and p.get("work") in WORK
+            p for p in book["pending"] if isinstance(p, dict) and isinstance(p.get("match_id"), str) and _one_of(p.get("work"), WORK)
             and _whole(p.get("news")) and _number(p.get("at"))
         ][-PENDING_MOST:]
         pact = book["pact"]
-        if not (pact.get("key") in PACTS and _whole(pact.get("loss")) and pact["loss"] > 0 and _whole(pact.get("kept")) and isinstance(pact.get("seen"), list)
-                and isinstance(pact.get("catch"), list) and all(x in CATCHES for x in pact["catch"]) and isinstance(pact.get("hero"), str)):
+        if not (_one_of(pact.get("key"), PACTS) and _whole(pact.get("loss")) and pact["loss"] > 0 and _whole(pact.get("kept")) and pact["kept"] >= 0 and isinstance(pact.get("seen"), list)
+                and isinstance(pact.get("catch"), list) and all(_one_of(x, CATCHES) for x in pact["catch"]) and isinstance(pact.get("hero"), str)):
             book["pact"] = pact = {}
         if pact:  # one signed before the numbers changed every week has none
             first = {name: values[0] for name, values in PACTS[pact["key"]].terms.items()}
@@ -352,8 +356,8 @@ class Goods:
         if pact and pact["key"] != "blood_ink" and not _whole(pact.get("played")):
             book["pact"] = pact = {}  # signed when all four were the same deal: that one is off, and nobody owes anything
         if pact:
-            pact["left"] = pact["left"] if _whole(pact.get("left")) else 0
-            pact["played"] = pact["played"] if _whole(pact.get("played")) else pact["kept"]
+            pact["left"] = max(0, pact["left"]) if _whole(pact.get("left")) else 0
+            pact["played"] = max(0, pact["played"]) if _whole(pact.get("played")) else pact["kept"]
             pact["bought"] = [x for x in pact["bought"] if isinstance(x, str)] if isinstance(pact.get("bought"), list) else []
             pact["cost"] = max(0, pact["cost"]) if _whole(pact.get("cost")) else 0
         book["signed_on"] = {k: day for k, day in book["signed_on"].items() if k in PACTS and isinstance(day, str)}
@@ -588,7 +592,7 @@ class Goods:
         self.book["pending"].remove(work)
         self.book["settled"] = [*self.book["settled"], match_id][-20:]
         in_standard = is_standard(match)
-        order = work["work"] if in_standard else work["ranked"] if work.get("ranked") in RANKED_WORK else "win"
+        order = work["work"] if in_standard else work["ranked"] if _one_of(work.get("ranked"), RANKED_WORK) else "win"
         was_judged = False
         level, did = grade(order, match) if in_standard else grade_ranked(order, match)
         pay, signed, self.verdict, self.extra, self.side, self.leak = 0, "", (), 0, 0, 0
