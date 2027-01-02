@@ -149,7 +149,7 @@ SWAP_ASK = re.compile(
 ITS_LANE = re.compile(r"\blanes?\b|\bitems?\b|\bbuilds?\b", re.IGNORECASE)
 # Said in full, because it cannot be taken back: "forget our talks", "forget everything I told you".
 FORGET = re.compile(r"^(?:(?:hey|ok|okay|please|broker|brokerman|just) )*(?:forget|delete|erase|wipe) (?:about )?(?:(?:all )?(?:of )?our (?:old |last |previous )?(?:talks?|conversations?|chats?)|(?:everything|all) (?:that )?(?:i(?:'ve| have)? (?:ever )?(?:told|said)|we(?:'ve| have)? (?:ever )?(?:said|talked))(?: to)?(?: you)?(?: about)?)[.!]?$", re.IGNORECASE)
-IN_A_MATCH = "A match is on right now, and you want this customer to win it. They are playing while you talk, so say it in six to twelve words."
+IN_A_MATCH = "A match is on and they are playing: six to twelve words."
 MATCH_THINK_MS = 7000  # in a match he gives his written line when his own words take longer than this
 FIGHT_SOON_S = 120     # a fight this close is worth a word whatever you are doing
 READ_MS = 3500       # an answer stays at least this long before a timer may take its place
@@ -3891,7 +3891,7 @@ class BrokermanOverlay(QWidget):
             IN_A_MATCH if self._teams else "",
             *(manners.knows(me, note)[:3] if mood != "enemy" and not is_sad else ()),
         ] if loose and not business else [
-            *(f"About {name}: {self._remark('known', name)}" for name in others),
+            *(f"About {name}: {self._remark('known', name)}" for name in others if not (self._teams and self._is_yours(name, note))),  # "my Dynamo died again" wants no gossip
             *(f"{name} is on their own team, so they fight side by side." for name in others if self._teams and self._is_yours(name, note)),
             self.judge.does(item) if item else "",
             f"They have {stash.get('souls', 0)} Souls with you, and Heat {room.heat()} of {MAX_HEAT}. Souls are earned by selling you intel{f' and with one contract a match. Their purse holds {room.goods.room()} and their rank is {RANKS[room.goods.rank()].name}' if is_open() else ', jobs and bets'}." if business else "",

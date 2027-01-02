@@ -27,7 +27,8 @@ Line = tuple[str, str, str]
 _ASKS = re.compile(
     r"\b(?:remember|recall|remind me|last (?:time|game|match|night)|earlier|a while ago|(?:i|we|you) (?:\w+ )?(?:told|said|mentioned|promised|talked|spoke)|"
     r"(?:did|have) (?:i|we|you) (?:\w+ )?(?:say|said|tell|told|talk|talked|mention|promise|call)|what(?:'s| is| was) my|what(?:'s| is| was) (?:his|her|their|its) name|who am i|where (?:were|was) (?:we|i)|what were we|forg[eo]t)\b", re.IGNORECASE)
-_A_NAME = re.compile(r"\bwhat(?:'s| is| was|s| were) (?:my|his|her|their|its|the) (?:[\w']+ )?names?\b|\bwhat (?:did|do) (?:i|we|you) (?:call|name)\b|\b(?:his|her|their|its) name again\b", re.IGNORECASE)
+_A_NAME = re.compile(r"\bwhat(?:'s| is| was|s| were) (?:my|his|her|their|its|the) (?:[\w']+ )?names?\b|\bwhat (?:did|do) (?:i|we|you) (?:call|name)\b|\b(?:his|her|their|its) name again\b|\b(?:remember|recall|know) (?:my|his|her|their|its|the) (?:[\w']+ )?names?\b", re.IGNORECASE)
+_WHOSE_NAME = re.compile(r"\b(?:my|his|her|their|our|the) ([a-z]+)'?s? names?\b", re.IGNORECASE)
 _NAMES = re.compile(r"\bnames?(?:'s| is| was|d)\b|\bcalled\b|\bcall (?:me|him|her|it|them)\b|\bnamed\b", re.IGNORECASE)
 _QUESTION = re.compile(r"\?|^(?:(?:so|and|but|hey|ok|okay|well|then|broker|wait) )*(?:who|what|where|when|how|which|why|whose|do|does|did|is|are|was|were|can|will)\b", re.IGNORECASE)
 _ABOUT_ME = re.compile(r"\b(?:i|i'm|my|i've|call me|name(?:'s| is)?|our|we're|we are)\b", re.IGNORECASE)
@@ -37,7 +38,7 @@ _WANTS = ((re.compile(r"\bwhere\b", re.IGNORECASE), re.compile(r"\b(?:in|on|unde
           (re.compile(r"\bwhat colou?r\b", re.IGNORECASE), re.compile(r"\b(?:red|blue|green|yellow|black|white|gr[ae]y|brown|purple|pink|orange|gold(?:en)?|silver)\b", re.IGNORECASE)),
           (re.compile(r"\bwhen\b", re.IGNORECASE), re.compile(r"\b(?:\w+day|dawn|noon|midnight|night|morning|evening|tomorrow|tonight|week|month|year|o'?clock|ago)\b", re.IGNORECASE)),
           (re.compile(r"\bwhat(?:'s| is| was) in(?:side)?\b", re.IGNORECASE), re.compile(r"\b(?:inside|in it|full of|there(?:'s| is| was| were))\b", re.IGNORECASE)),
-          (re.compile(r"\b(?:my name|who am i)\b", re.IGNORECASE), re.compile(r"\b(?:my name|call me)\b", re.IGNORECASE)))
+          (re.compile(r"\b(?:my name|who am i)\b", re.IGNORECASE), re.compile(r"\b(?:my name|call me|i am an?|i'm an?)\b", re.IGNORECASE)))
 _GOES_ON = re.compile(r"^(?:and )?(?:it|its|it's|he|his|he's|she|her|she's|they|inside)\b", re.IGNORECASE)
 _SMALL_WORDS = set("""a an the and or but if so then than that this these those there here it its it's he she they them his her their him you your you're yours i i'm im
     me my mine we us our ours be is are was were been being am do does did done don't dont didn't have has had haven't will would can could can't cant should shall may might must
@@ -66,6 +67,10 @@ def words_of(text: str) -> set[str]:
 def asks_back(text: str) -> bool:
     """ "Do you remember what I told you?", "what's my dog's name" """
     return bool(_ASKS.search(text.replace("\u2019", "'")))
+
+
+def asks_a_name(text: str) -> bool:
+    return bool(_A_NAME.search(text.replace("\u2019", "'")))
 
 
 def _when(at: float) -> str:
@@ -192,11 +197,19 @@ class Talks:
         has = re.search(r"\bwho (has|got|took|stole|made|sent|gave) (it|him|her|them|that|this)\b", text, re.IGNORECASE)
         if not found and has:  # "a cab driver has it"
             found = [(i, i) for i in range(len(pool)) if re.search(rf"\b{has[1]} (?:it|him|her|them|that|this)\b", pool[i][2][0], re.IGNORECASE)][-1:]
-        if found and _A_NAME.search(text):  # "my butler disagrees", "his name is Percival"
+        whose = _WHOSE_NAME.search(text.replace("\u2019", "'"))
+        if whose:  # "my sister Delilah is missing" has her name in it, "I should see my sister" has not
+            named = re.compile(rf"\b{re.escape(whose[1])},? (?!(?:is|was|has|had|said|says|who|and|but|or|in|on|at|to|needs?|wants?|again|lives?|works?|will|would|can|took|for|with|from|now|today|went|got|gets|did|does|thinks?|likes?|loves?|hates?|knows?)\b)[a-z']+|\b(?:called|named|name(?:'s| is| was)) ", re.IGNORECASE)
+            found = [(score + 2 * bool(named.search(pool[i][2][0])), i) for score, i in found]
+        if found and _A_NAME.search(text) and not (whose and any(named.search(pool[i][2][0]) for _, i in found)):  # "my butler disagrees", "his name is Percival"
             found += [(score + 1, j) for score, i in found for j in range(i + 1, min(i + 3, len(pool))) if _NAMES.search(pool[j][2][0]) and j not in {k for _, k in found}]
         if not found and _A_NAME.search(text):  # "what was his name again": the last one you gave
             found = [(i, i) for i in range(len(pool)) if _NAMES.search(pool[i][2][0])][-1:]
-        if not found and asks:  # "remember what I told you?": the lines that say the most about you
+        if whose and most == 1 and not any(named.search(pool[i][2][0]) for _, i in found):
+            found = []
+        if re.search(r"\bwho am i\b", text, re.IGNORECASE):
+            found = [(i, i) for i in range(len(pool)) if _WANTS[-1][1].search(pool[i][2][0])]
+        if not found and asks and (most > 1 or re.search(r"\bwhat (?:did )?(?:i|we) (?:just )?(?:told|tell|said|say|talked?)\b", text, re.IGNORECASE)):  # "remember what I told you?": the lines that say the most about you
             found = [(len(bags[i]), i) for i in range(len(pool)) if _ABOUT_ME.search(pool[i][2][0]) and len(bags[i]) > 1]
         best = sorted(i for _, i in sorted(found, reverse=True)[:most if asks else 1])
         if is_question and most > 1:  # "there was a note in it", "it said help me": a story goes on in the next line
@@ -218,7 +231,7 @@ class Talks:
         if not best:
             return ""
         line, i = pool[best[0]][2][0].rstrip("."), best[0] + 1
-        if i < len(pool) and pool[i][0] == pool[i - 1][0] and _GOES_ON.search(pool[i][2][0]):  # "There was a note in it. It said help me"
+        if not asks_a_name(text) and i < len(pool) and pool[i][0] == pool[i - 1][0] and _GOES_ON.search(pool[i][2][0]):  # "There was a note in it. It said help me"
             line += ". " + pool[i][2][0][:1].upper() + pool[i][2][0][1:].rstrip(".")
         words = line.split()
         return " ".join(words[:22]) + ("..." if len(words) > 22 else "")

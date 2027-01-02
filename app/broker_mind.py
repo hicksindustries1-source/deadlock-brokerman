@@ -20,7 +20,7 @@ import agent
 import fight_calls
 from broker_engine import ENGINE, missing
 from broker_deals import _build, _stage_of, item_price, next_buy
-from broker_talks import Talks, asks_back, words_of
+from broker_talks import Talks, asks_a_name, asks_back, words_of
 
 ITEMS_FILE = Path(__file__).resolve().parent / "broker_items.json"
 STAGES = ("Lane", "Mid", "Late")
@@ -728,6 +728,13 @@ class Tongue:
         line = self.talks.told(text)
         return f"{random.choice(('You told me', 'Your own words', 'You said it yourself'))}: \"{line}\"" if line and self._asks_back(text, [line]) else ""
 
+    @staticmethod
+    def _from_you(said: str, text: str, line: str, told: list[str]) -> bool:
+        """Is that answer what you told him, with no more than one word of his own? line: what fits best."""
+        said = words_of(re.sub(r",\s*(?:[A-Z][\w']*|champ|stranger|friend|kid|(?:Mister|Your) \w+)(?=[.!?,]|$)", "", said))
+        yours = words_of(" ".join([line, *(re.sub(r" You answered: .*", "", x) for x in told if not asks_a_name(text))]))
+        return bool(said & (yours - words_of(text))) and len(said - yours - words_of(text)) < 2
+
     def read_less(self):
         """He was too slow: next time he reads only the last lines again. The rest he still finds when you touch on it."""
         self._fit(AFTER_START, AFTER_START)
@@ -768,6 +775,7 @@ class Tongue:
             + ("When they tell you a story or play a part, play along: pick up what they just said, add your own angle or ask what happened next. You remember this whole talk. "
                if manner == "friend" else "") +
             "No stage directions, no lists, no quotation marks. Never make up facts about Deadlock's people, items, prices or fights. "
+            "Never make up the name of a person, a gang or a place. If they want advice, give one plain thing to do. Of heroes, items, prices and numbers you name only what is written for you; the rest you only heard of. "
             "Never guess whether the customer is a man or a woman. This is how you sound:\n"
             + "\n".join(f"They say: {they}\nYou say: {you}" for they, you in [*MANNER.get(manner, MANNER["friend"])[:5 if samples else None], *samples])
             + f"\nThose are only examples: never repeat them.\n{who}"
@@ -784,15 +792,15 @@ class Tongue:
         elif loose is True:
             rule = "They want a place. Make one up that fits this haunted New York and say its name, never a real business."
         elif loose:
-            rule = "Just answer them. If they want advice, give one plain thing to do. Never make up the name of a person, a gang or a place."
+            rule = "Just answer them."
         else:
-            rule = "Name no item, person, place, price or number that is not written here, and give no fight advice. What you don't know, you only heard of: say so."
+            rule = "Name nothing that is not written here, and give no fight advice."
             if others:
                 rule += " Say \"they\" for anyone whose he or she is not written here."
         if asks:
-            rule = "They ask about something from this talk or an older one. Say exactly what it was, from their own words above or below. If it isn't there, say you don't recall it. " + rule
+            rule = "They ask about something they told you. Say exactly what it was, in their own words. If it isn't there, say you don't recall it."
         known = "\n".join(f"- {fact}" for fact in facts if fact)
-        return rule + (f"\nWhat you know, and may use when it fits:\n{known}" if known else "")
+        return rule + (f"\nYou know:\n{known}" if known else "")
 
     @staticmethod
     def kind_of(text: str) -> bool | str:
@@ -853,7 +861,7 @@ class Tongue:
             if asks and len(raw.split()) == 1:  # "Red." is all it takes, if that is what you told him
                 word = raw.strip(" .!?")
                 said = word[:1].upper() + word[1:] + "." if re.search(rf"(?<!\w){re.escape(word)}(?!\w)", given, re.IGNORECASE) else ""
-            if line and said and not words_of(said) & (words_of(" ".join([line, *(re.sub(r" You answered: .*", "", x) for x in told)])) - words_of(text)):
+            if line and said and not self._from_you(said, text, line, told):
                 return ""  # a small model makes up what it does not find, so you get your own words back
             said = self.fit(said, manner, call, [him for _, him in said_before], any("match is on" in fact for fact in facts), me)
             if said and said not in [him for _, him in said_before] and not self._copied(said, text, manner, self.samples(me)):
@@ -955,7 +963,7 @@ class Tongue:
     def fit(said: str, manner: str, call: str, before: list[str], in_match: bool, me: str = "") -> str:
         """Without the sentences that are out of tone, and without your name when he used it a moment ago."""
         kept = [x.strip() for x in re.findall(r"[^.!?]+(?:[.!?]+|$)", re.sub(r"(?<=\d)\.(?=\d)", "\u2024", said)) if x.strip() and not (
-            _NEVER.search(x) or re.search(r"\bthrow (?:the|this|your|a) (?:match|game)\b", x, re.IGNORECASE) or re.search(r"\b(\w+)\b(?:,? \1\b){2}", x, re.IGNORECASE) or in_match and re.search(r"\bmatch (?:is )?(?:on|going|running)\b", x, re.IGNORECASE) or _MAN_OR_WOMAN.search(x) or manner in ("friend", "gentle") and _HARSH.search(x) or in_match and _STOCK.search(x.strip()))]
+            _NEVER.search(x) or re.search(r"\bthrow (?:the|this|your|a) (?:match|game)\b", x, re.IGNORECASE) or re.search(r"\b(\w+)\b(?:,? \1\b){2}", x, re.IGNORECASE) or in_match and re.search(r"\bmatch(?:'s| is)? (?:on|going|running)\b", x, re.IGNORECASE) or _MAN_OR_WOMAN.search(x) or manner in ("friend", "gentle") and _HARSH.search(x) or in_match and _STOCK.search(x.strip()))]
         said = " ".join(kept).replace("\u2024", ".")
         for name in {call, me, "kid"} - {""}:  # he would end every line with it
             if any(re.search(rf"\b{re.escape(name)}\b", old, re.IGNORECASE) for old in before[-CALL_AGAIN:]):
