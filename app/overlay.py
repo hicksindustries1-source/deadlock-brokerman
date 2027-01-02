@@ -3202,7 +3202,7 @@ class BrokermanOverlay(QWidget):
 
     def hear(self, text: str, spoken: bool = False) -> bool:
         """What you say to him, typed or spoken: see _hear. Whatever he does with it, he remembers that you said it."""
-        note = " ".join(str(text).split())[:200]
+        note = " ".join(str(text).split())[:600]
         if not note or IN_TROUBLE.search(note) or self._is_locked():
             return self._hear(note, spoken)
         self._meet()
